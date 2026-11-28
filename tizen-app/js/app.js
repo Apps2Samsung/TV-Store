@@ -3289,6 +3289,18 @@
     document.addEventListener('visibilitychange', function () {
         if (document.hidden || loading || problem || reviving) return;
         xhr('GET', '/ping', null, function (err, res) { if (err || !res) revive(); else setReady(res); }, null, 2500);
+        // What is on the TV, read again: TV-Store stays in the background while another app is in
+        // front, and an app that was updated from there (Vetro updating itself, Apps2Samsung on a
+        // phone) kept its old version and its Update here until TV-Store was started anew or
+        // installed it once more. This is the platform's own list, not the one over sdb.
+        if (job && job.running) return;
+        readInstalled(function (map) {
+            if (!map || !Object.keys(map).length || JSON.stringify(map) === JSON.stringify(installed)) return;
+            setInstalled(map); planDue = 0;
+            if (sheet) return;
+            var at = document.activeElement && document.activeElement !== searchEl ? document.activeElement.getAttribute('data-k') : null;
+            renderPage(); if (at) focusKey(at) || focusFirst();
+        });
     });
 
     // ---- opened on an app by another app (#102) ----------------------------------------------------

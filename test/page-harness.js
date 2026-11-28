@@ -107,6 +107,8 @@ function page(opts) {
         // What the remote's keyboard does to the search box, and one key of the remote.
         type: function (text) { var s = doc.getElementById('search'); s.value = text; if (s.on.input) s.on.input(); },
         key: function (code) { listeners.keydown({ keyCode: code, preventDefault: function () {} }); },
+        // TV-Store comes back to the front after another app.
+        wake: function () { if (listeners.visibilitychange) listeners.visibilitychange(); },
         html: function (id) { return els[id] ? els[id].innerHTML : ''; },
         stored: function (k) { return store.hasOwnProperty(k) ? JSON.parse(store[k]) : null; },
         installs: installs, uninstalls: uninstalls, acks: acks, reloads: reloads, window: win,
