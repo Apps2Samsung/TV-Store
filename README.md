@@ -623,9 +623,10 @@ Press **▲** at the top of the list to reach **Settings**. The switches are rem
   after a minute and it says whether the update landed. It goes before the apps' updates, which
   follow when TV-Store is open again, and it waits until the remote has rested for half a minute
   (right away when TV-Store was just opened). Once per version. Not for a copy
-  Apps2Samsung installed under another package id. Off, TV-Store sends you to
-  Apps2Samsung on a phone or PC to update it, as since 0.3.11. On, a newer TV-Store in the catalog
-  also has an **Update** button under On the TV like any other app. This switch took the place of
+  Apps2Samsung installed under another package id. Off, nothing installs by itself:
+  TV-Store asks when a newer version is out. On or off, a newer TV-Store in the catalog
+  has an **Update** button under On the TV and on its page like any other app (since 0.3.49;
+  before that only with the switch on). This switch took the place of
   **Let TV-Store update itself (experiment)** (#41, 0.3.21), which only gave that button; a TV
   where that one was on keeps the button, and nothing installs by itself there until this switch
   is turned on. 0.3.11 dropped updating itself on the theory

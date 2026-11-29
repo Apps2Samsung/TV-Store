@@ -125,6 +125,12 @@ function newer() {
             open(function (q) {
                 q.press('', { 'data-act': 'selflater' });
                 if (q.html('pop')) fail('Later left the question standing');
+                // Its own page has the Update button too, with "Update TV-Store automatically" off.
+                q.press('', { 'data-app': 'p:tvstore' });
+                var sh = q.html('sheet'), btn = sh.slice(sh.indexOf('data-act="install"'));
+                if (sh.indexOf('data-act="install"') < 0 || btn.slice(0, btn.indexOf('</button>')).indexOf('Update to v9.9.9') < 0 || / disabled/.test(btn.slice(0, btn.indexOf('>')))) fail('TV-Store\'s own page has no Update button without the switch: ' + btn.slice(0, 200));
+                if (sh.indexOf('from a phone or PC') >= 0 && sh.indexOf('another package id') >= 0) fail('TV-Store\'s own page still sends the user to a phone or PC');
+                q.key(10009);
                 q.wake();
                 q.settle(function () {
                     if (q.html('pop')) fail('the question came back after Later');

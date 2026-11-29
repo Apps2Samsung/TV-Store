@@ -1421,17 +1421,20 @@
         var me = self(), info = selfInfo();
         return !!(me && info && info.packageId && !me.variants.some(function (v) { return v.packageId === info.packageId; }));
     }
-    // TV-Store cannot replace itself from here: the installer stops every process of the package
-    // it updates, and that includes the service driving the install, so the install never lands
-    // (#41). A head on a phone or PC is outside the package and updates it fine.
+    // TV-Store's own entry in the catalog. It updates itself (#41): the installer stops the service
+    // that sent the install, and the install lands all the same.
     function isSelf(x) { return !!x && x === self(); }
-    var SELF_HOW = 'TV-Store cannot replace itself while it runs: the installer stops the service that drives the install. Update it from Apps2Samsung on a phone or PC (On the TV, Update).';
+    var SELF_HOW = 'This copy of TV-Store was installed under another package id by Apps2Samsung, so it is updated from there: Apps2Samsung on a phone or PC (On the TV, Update).';
     // With "Update TV-Store automatically" on (#154; before it the #41 switch "Let TV-Store update
     // itself", still honoured where it was on), the service installs TV-Store's own package
     // through sdbd and expects to be stopped by the installer on the way (Apps2Samsung#1005 saw
     // the install land anyway). Not for a copy a head installed under another package id: an
     // install from here would land a second TV-Store. Never part of Update all, which it would end.
-    function selfCan(x) { return isSelf(x) && (settings.selfUpdate || settings.autoUpdateSelf) && !selfRenamed(); }
+    // Update on TV-Store's own page and row installs it too, with or without the switch: it is a
+    // press on Update, and the question in the middle of the screen did the same already. The
+    // switch (selfSwitch) is about updates that start by themselves.
+    function selfCan(x) { return isSelf(x) && !selfRenamed(); }
+    function selfSwitch() { return !!(settings.selfUpdate || settings.autoUpdateSelf); }
     var SELF_AUTO = 'TV-Store is updating itself, because \u201cUpdate TV-Store automatically\u201d is on in Settings. It closes during the install; open it again after a minute and it says whether the update landed.';
     var SELF_TRY = 'TV-Store installs its own update. It closes during the install; open it again after a minute and it says whether the update landed.';
     // A self-update that did not land, from the marker the service found at start: { mark, outcome }.
@@ -2471,7 +2474,7 @@
             + opt('verboseLog', 'Verbose logging', 'Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.')
             + browserRow() + relayRow() + devicesRows() + installerRow()
             + opt('autoUpdateApps', 'Update apps automatically', 'Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.') + autoRows()
-            + opt('autoUpdateSelf', 'Update TV-Store automatically', 'Off: TV-Store only says that a newer version is out; update it from Apps2Samsung on a phone or PC. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.')
+            + opt('autoUpdateSelf', 'Update TV-Store automatically', 'Off: TV-Store asks when a newer version is out, and updates when you say so. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.')
             + opt('autoUpdateClosed', 'Update while TV-Store is closed (experiment)', 'Off: updates are only installed while TV-Store is open. On: TV-Store also looks for updates when the TV starts, without being opened, and installs them without a message. It only does something when “Update apps automatically” or “Update TV-Store automatically” is on. Whether a TV starts TV-Store by itself differs per model. ' + bootLine()) + '</div>' + browserNotice() + relayNotice() + installerNotice();
         if (confirmingAdult) h += '<div class="notice">These apps are meant for adults only. Turn them on only if you are 18 or older.</div>'
             + '<div class="btns" style="margin-top:16px"><button class="btn primary grow f" data-k="adultyes" data-act="adultyes" data-default>I am 18 or older</button><button class="btn f" data-k="adultno" data-act="adultno">Cancel</button></div>';
@@ -2729,7 +2732,7 @@
             var st = state(x);
             if (!st.installed || !st.known || st.unknown) return;
             var v = x.variants[st.variant], me = isSelf(x);
-            if (v.upload || v.needsHead || !fits(v) || signPlan(v).missing || settingsBlock(x, v, st) || (me ? !selfCan(x) : !autoChosen(x))) return;
+            if (v.upload || v.needsHead || !fits(v) || signPlan(v).missing || settingsBlock(x, v, st) || (me ? !(selfCan(x) && selfSwitch()) : !autoChosen(x))) return;
             items.push({ key: x.key, name: x.name, file: v.file, source: x.source || 'official', packageId: tvPkg(v), appId: tvAppId(v) || '', have: st.version || '', web: !!v.webVersion, certLevel: certChoiceOf(v), self: me });
         });
         return { settings: { apps: !!settings.autoUpdateApps, self: !!settings.autoUpdateSelf, closed: !!settings.autoUpdateClosed }, tizen: tvTizen, tvApps: tvNames, items: items };
@@ -2802,7 +2805,7 @@
     }
 
     function startInstall(x, vIdx, opts) {
-        if ((job && job.running) || (isSelf(x) && !selfCan(x) && !(opts && opts.selfNow))) return;
+        if ((job && job.running) || (isSelf(x) && !selfCan(x))) return;
         var v = x.variants[vIdx], st = state(x), replace = !!(opts && opts.replace);
         // The beta (#168) when the app's page asked for it, or when this is an update of a copy
         // that runs it; the stable file otherwise. It goes to the TV as the stable file, over it.
@@ -2987,7 +2990,7 @@
                 // An app's own update may have started behind the question (it runs without a sheet):
                 // that one first, and the question comes back when it is done.
                 if (job && job.running) { selfAsked = ''; toast(job.app.name + ' is being installed. TV-Store asks again when that is done.'); focusKey(popReturn) || focusFirst(); return; }
-                if (pn && pn.here) startInstall(pn.app, pn.vIdx, { selfNow: true });
+                if (pn && pn.here) startInstall(pn.app, pn.vIdx);
                 return;
             case 'allvars': sheet.all = true; renderSheet(); focusKey('var:' + sheet.v); return;
             case 'install': if (!el.disabled) startInstall(sheet.app, sheet.v, { switchSource: !!heldElsewhere(sheet.app, sheet.app.variants[sheet.v]), channel: betaOf(sheet.app.variants[sheet.v]) ? (sheet.beta ? 'beta' : 'stable') : '' }); return;
