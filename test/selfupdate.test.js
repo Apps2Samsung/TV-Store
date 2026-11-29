@@ -155,20 +155,22 @@ function afterKill() {
 function survive() {
     fs.writeFileSync(MARK, JSON.stringify({ from: '0.3.18', to: '0.3.19', at: '2026-11-01T00:00:00.000Z', lines: [] }));
     mode = 'survive';
-    installSelf({ selfUpdate: true, fromVersion: '0.3.20' }, function (e, j) {
-        if (e || !j || !j.ok) fail('the install that leaves the service running: ' + JSON.stringify(j));
-        call('GET', '/ping', null, function (e, code, j) {
-            var s = j && j.selfUpdate;
-            if (!s || s.from !== '0.3.20' || s.to !== '0.3.21' || !s.lines || !s.lines.some(function (l) { return l.indexOf('self-update: still running after vd_appinstall answered') >= 0; })) fail('/ping of the service that was left running: ' + JSON.stringify(s));
-            // The new copy's service starts while the old one still has the port.
-            start(function () {
+    // The new copy's service starts while the old one still has the port, and before the update is
+    // sent: it reads the older marker at its start, and must not answer with that one once the
+    // port is its own (#41: "sent an update to v0.3.45 and now runs v0.3.48").
+    start(function () {
+        installSelf({ selfUpdate: true, fromVersion: '0.3.20' }, function (e, j) {
+            if (e || !j || !j.ok) fail('the install that leaves the service running: ' + JSON.stringify(j));
+            call('GET', '/ping', null, function (e, code, j) {
+                var s = j && j.selfUpdate;
+                if (!s || s.from !== '0.3.20' || s.to !== '0.3.21' || !s.lines || !s.lines.some(function (l) { return l.indexOf('self-update: still running after vd_appinstall answered') >= 0; })) fail('/ping of the service that was left running: ' + JSON.stringify(s));
                 var waited = 0;
                 (function mine() {
                     logs(function (text) {
-                        if (text.indexOf('service: port 8077 is taken') < 0 || text.indexOf('service: port 8077 came free after') < 0) { if (++waited > 100) fail('the new service never took the port over:\n' + text); return setTimeout(mine, 100); }
+                        if (text.indexOf('service: port 8077 is taken') < 0 || text.indexOf('service: port 8077 came free after') < 0) { if (++waited > 100) fail('the waiting service never took the port over:\n' + text); return setTimeout(mine, 100); }
                         call('GET', '/ping', null, function (e, code, j) {
                             var s = j && j.selfUpdate;
-                            if (!s || s.to !== '0.3.21' || !s.lines || !s.lines.length) fail('/ping of the new service: ' + JSON.stringify(s));
+                            if (!s || s.to !== '0.3.21' || !s.lines || !s.lines.length) fail('/ping of the service that waited for the port: ' + JSON.stringify(s));
                             finish();
                         });
                     });
