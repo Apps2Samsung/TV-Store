@@ -629,8 +629,8 @@ Press **▲** at the top of the list to reach **Settings**. The switches are rem
   start finds the marker and shows whether the update landed, with the last log lines of the run
   that sent it on `/ping` (`selfUpdate: { from, to, at, certificate, lines }`) until **Got it**
   (`POST /selfupdate/ack`). It is never part of **Update all**, and not offered for a copy
-  Apps2Samsung installed under another package id. An update that landed says so in one line;
-  only one that did not land, or whose outcome is unknown, asks for the log on GitHub issue #41.
+  Apps2Samsung installed under another package id. The notice says in one line whether the update
+  landed; one that did not land adds the last log line and says to update from Apps2Samsung.
 
 Below the switches, **Signing certificates** (above) and **Sources**
 ([independent repositories](#settings-sources)) list what the TV holds.
