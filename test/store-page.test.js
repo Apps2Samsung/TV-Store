@@ -7,6 +7,7 @@
  *     and so does an app on the TV that is not in the catalog. */
 'use strict';
 var harness = require('./page-harness.js'), page = harness.page, fail = harness.fail;
+var VERSION = /var VERSION = '([^']+)'/.exec(require('fs').readFileSync(require('path').join(__dirname, '..', 'tizen-app', 'js', 'app.js'), 'utf8'))[1];
 
 function asset(name, pkg, version) {
     return { name: name, browser_download_url: 'https://dl.test/' + name, digest: 'sha256:' + new Array(65).join('a'), package_id: pkg, app_id: pkg + '.App', package_version: version };
@@ -17,7 +18,7 @@ WITH_ICON.releases[0].assets[0].icon = 'https://dl.test/litefin.png';
 WITH_ICON.releases[0].assets[0].icon_digest = 'sha256:' + new Array(65).join('b');
 var CATALOG = { schemaVersion: 1, generatedAt: '2026-11-24T10:00:00Z', providers: [provider('moonfin', 'Moonfin.wgt', 'MoonPkg001', '1.1.0'), provider('tizentube', 'TizenTube.wgt', 'TubePkg001', '2.0.0'), WITH_ICON] };
 var PING = { ok: true, certReady: true, certificates: [{ name: 'PC', level: 'public' }], browser: { enabled: true }, sourceOf: {}, remembered: {}, userSettings: {},
-             selfUpdate: { from: '0.0.1', to: '0.0.2', lines: [] } };
+             selfUpdate: { from: '0.0.1', to: VERSION, lines: [] } };
 
 function count(html, what) { return html.split(what).length - 1; }
 var WD = setTimeout(function () { fail('watchdog (10 s)'); }, 10000);

@@ -128,6 +128,9 @@
   /* a row of cards per category, scrolling sideways with the focus */
   .sect{margin-bottom:24px}
   .shead{display:flex;align-items:baseline;margin:0 4px 10px}
+  /* The heading of one category (Show all) and of a search stands above the list, not in it. There
+     it stood 4 px higher than the heading of the first row it took the place of (#126). */
+  .page>.shead{margin:4px 4px 7px}
   .shead .t{font-size:22px;font-weight:600;color:#9FB0C6}
   .shead .n{font-size:22px;color:#9FB0C6;opacity:.7;margin-left:10px}
   .link{margin-left:auto;font-size:19px;font-weight:600;color:#2DD4BF;border-radius:8px;padding:2px 8px;cursor:pointer}

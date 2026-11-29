@@ -172,12 +172,20 @@ try { if (WASCMD_MARK && fs.existsSync(WASCMD_MARK)) WASCMD_DIED = fs.readFileSy
 var OWN_PKG = process.env.A2S_PACKAGE_ID || PKG;
 var SELF_MARK = DATA_DIR ? path.join(DATA_DIR, '.a2s-self-update.json') : null;
 var SELF_UPDATE = null;
-try { if (SELF_MARK && fs.existsSync(SELF_MARK)) SELF_UPDATE = JSON.parse(fs.readFileSync(SELF_MARK, 'utf8')); } catch (e) { SELF_UPDATE = { at: '', lines: ['the marker could not be read: ' + e.message] }; }
-if (SELF_UPDATE && !Array.isArray(SELF_UPDATE.lines)) {
-    var prevLog = ''; try { prevLog = fs.readFileSync(LOG_PREV, 'utf8'); } catch (e) {}
-    SELF_UPDATE.lines = selfupdate.linesSince(prevLog, new Date(Date.parse(SELF_UPDATE.at) - 10 * 60 * 1000).toISOString(), 40);
-    try { fs.writeFileSync(SELF_MARK, JSON.stringify(SELF_UPDATE)); } catch (e) {}
+// At start, and again when a port that was taken comes free: the service that held it may have
+// acknowledged the marker read here and sent the next update since, and a marker kept from the
+// start then named an update that was long dealt with (#41: "sent an update to v0.3.45 and now
+// runs v0.3.48").
+function readSelfMark() {
+    SELF_UPDATE = null;
+    try { if (SELF_MARK && fs.existsSync(SELF_MARK)) SELF_UPDATE = JSON.parse(fs.readFileSync(SELF_MARK, 'utf8')); } catch (e) { SELF_UPDATE = { at: '', lines: ['the marker could not be read: ' + e.message] }; }
+    if (SELF_UPDATE && !Array.isArray(SELF_UPDATE.lines)) {
+        var prevLog = ''; try { prevLog = fs.readFileSync(LOG_PREV, 'utf8'); } catch (e) {}
+        SELF_UPDATE.lines = selfupdate.linesSince(prevLog, new Date(Date.parse(SELF_UPDATE.at) - 10 * 60 * 1000).toISOString(), 40);
+        try { fs.writeFileSync(SELF_MARK, JSON.stringify(SELF_UPDATE)); } catch (e) {}
+    }
 }
+readSelfMark();
 // In memory as well as on disk: a service the installer leaves running (below) answers /ping with
 // this marker, not with one an earlier update left unacknowledged.
 function writeSelfMark(entry) {
@@ -2152,6 +2160,7 @@ SERVER.on('error', function (e) {
 function listen() { SERVER.listen(PORT, '0.0.0.0'); }
 SERVER.on('listening', function () {
     LISTENING = true;
+    if (LISTEN_TRIES) readSelfMark();
     if (LISTEN_TRIES) log('service: port ' + PORT + ' came free after ' + Math.round((Date.now() - LISTEN_SINCE) / 1000) + ' s');
     log('TV-Store service on port ' + PORT + ', node ' + process.version + ' ' + process.arch + ', this TV ' + ownIp() + ', data ' + DATA_DIR + (VERBOSE ? ', verbose logging on' : ''));
     // A marker from the last run: it ended inside a wascmd call (the Tizen 9 start-up crash of

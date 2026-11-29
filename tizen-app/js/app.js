@@ -1410,9 +1410,8 @@
         if (!selfResult) return '';
         var m = selfResult.mark, o = selfResult.outcome, last = m.lines && m.lines.length ? m.lines[m.lines.length - 1].replace(/^\S+\s+/, '') : '';
         var text = o === 'landed' ? 'TV-Store updated itself to v' + VERSION + '.'
-            : o === 'not-landed' ? 'The update to v' + (m.to || '?') + ' did not land; this is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' Update it from Apps2Samsung on a phone or PC.'
-            : 'TV-Store sent an update of itself' + (m.to ? ' to v' + m.to : '') + ' and now runs v' + VERSION + '.';
-        return '<div class="notice row' + (o === 'landed' ? ' info' : o === 'not-landed' ? ' bad' : '') + '"><span>' + esc(text) + '</span><button class="btn f" data-k="selfack" data-act="selfack">Got it</button></div>';
+            : 'The update to v' + (m.to || '?') + ' did not land; this is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' Update it from Apps2Samsung on a phone or PC.';
+        return '<div class="notice row' + (o === 'landed' ? ' info' : ' bad') + '"><span>' + esc(text) + '</span><button class="btn f" data-k="selfack" data-act="selfack">Got it</button></div>';
     }
     function updates() { return catalogApps.filter(function (x) { return state(x).update; }); }
     function onTv() { return catalogApps.filter(function (x) { return state(x).installed; }); }
@@ -1684,6 +1683,7 @@
     // built again, it always matched, and Show all from a row further down opened the category
     // moved up by as much, through its first line of cards.
     var rowsMode = '';
+    var chipFrom = null;       // { key, at }: what opened one category from the rows, and where the rows stood
     function rowsPlace() {
         var rows = $('rows'), at = { mode: rowsMode, top: 0, strips: {} };
         if (!rows) return null;
@@ -1770,7 +1770,9 @@
             if (own && latest && newer(latest, own)) { selfLatest = latest; selfText = 'TV-Store v' + latest + ' is out (this is v' + own + '). This copy was installed under another package id by Apps2Samsung, so update it from Apps2Samsung (On the TV, Update) rather than from here.'; }
         }
         // What the store has to say goes where the greeting stands (#126): as a line of its own above
-        // it, one notice took the room of a whole row of cards. Only a second one still does.
+        // it, one notice took the room of a whole row of cards. One at a time: a second one waits
+        // until the first is answered, since as a line of its own it took that row after all
+        // ("TV-Store updated itself" left standing, and then "TV-Store v... is out").
         var notes = [];
         if (selfResult) notes.push(selfResultHtml());
         // A breaking change in the catalog's format is announced 30 days ahead, so an up-to-date
@@ -1784,8 +1786,7 @@
         });
         if (selfLatest && settings.hideSelfNotice !== selfLatest)
             notes.push('<div class="notice row"><span>' + esc(selfText) + '</span><button class="btn f" data-k="dismissself" data-act="dismissself" data-v="' + esc(selfLatest) + '">Got it</button></div>');
-        var lead = !query && notes.length ? notes.shift() : '';
-        h += notes.join('');
+        var lead = !query && notes.length ? notes[0] : '';
 
         if (!hover || apps.indexOf(hover) < 0) hover = apps[0] || null;
         // The Selected card stays put (with the greeting and the chips) and the rows scroll under it,
@@ -2863,7 +2864,13 @@
             if (ready && !ready.duid) xhr('GET', '/ping', null, function (err, res) { if (!err && res && res.duid && ready) { ready.duid = res.duid; if (sheet && sheet.mode === 'settings') renderSheet(); } }, null, 5000);
             return;
         }
-        if ((k = el.getAttribute('data-chip'))) { chip = k; renderPage(); focusKey('chip:' + k) || focusFirst(); return; }
+        if ((k = el.getAttribute('data-chip'))) {
+            // Where one category was opened from, a row's "Show all" or a chip, and where the rows
+            // stood: RETURN goes back there (#126). It went to the first card of the first row.
+            if (k === 'all') chipFrom = null;
+            else if (chip === 'all' && !query) chipFrom = { key: el.getAttribute('data-k'), at: rowsPlace() };
+            chip = k; renderPage(); focusKey('chip:' + k) || focusFirst(); return;
+        }
         if ((k = el.getAttribute('data-opt'))) { toggle(k); return; }
         if ((k = el.getAttribute('data-certrow'))) { selectCert(k); return; }
         if ((k = el.getAttribute('data-srcrow'))) { selectSource(k); return; }
@@ -3009,6 +3016,17 @@
         if (dir === 'left') return i > 0 ? cards[i - 1] : null;
         return i < cards.length - 1 ? cards[i + 1] : (link || null);
     }
+    // Up from the last card a row shows goes to that row's "Show all", which stands right above it,
+    // and down from "Show all" goes back to that card (#126). By distance it was a close call with
+    // the card in the row above: the first row has none, so it worked there, and on a TV that draws
+    // the link a few pixels differently it worked in no other row.
+    function rowTurn(cur, dir) {
+        var sect = closest(cur, 'sect'), link = sect && !sect.classList.contains('grid') ? sect.querySelector('.shead .link.f') : null;
+        if (!link) return null;
+        var shown = Array.prototype.slice.call(sect.querySelectorAll('.strip .card.f')).filter(inRow), last = shown.length ? shown[shown.length - 1] : null;
+        if (dir === 'up') return cur === last ? link : null;
+        return cur === link ? last : null;
+    }
     // Scroll whatever clips the element so that it shows: a row of cards sideways, the page and the
     // variant list vertically. Rows and the page have overflow hidden; their scroll offsets still work.
     function reveal(el) {
@@ -3091,6 +3109,7 @@
             if (dir === 'down' && cur === upd && pb.length) return focus(pb[0]);
         }
         if (!sheet && (dir === 'left' || dir === 'right')) { var step = rowStep(cur, dir); if (step !== undefined) { if (step) focus(step); return; } }
+        if (!sheet && (dir === 'up' || dir === 'down')) { var turn = rowTurn(cur, dir); if (turn) return focus(turn); }
         var a = cur.getBoundingClientRect(), ax = (a.left + a.right) / 2, ay = (a.top + a.bottom) / 2, best = null, bestScore = 1e9, curList = closest(cur, 'vscroll');
         all.forEach(function (el) {
             // A card its row does not show is not a place to go to from outside that row: from
@@ -3137,7 +3156,12 @@
         if (document.activeElement === searchEl && query) { query = ''; searchEl.value = ''; renderPage(); return; }
         if (view === 'tv' && query) { query = ''; searchEl.value = ''; renderPage(); focusFirst(); return; }
         if (view === 'tv') { view = 'install'; renderPage(); focusFirst(); return; }
-        if (chip !== 'all' || query) { chip = 'all'; query = ''; searchEl.value = ''; renderPage(); focusFirst(); return; }
+        if (chip !== 'all' || query) {
+            var from = chip !== 'all' && !query ? chipFrom : null;
+            chip = 'all'; query = ''; searchEl.value = ''; chipFrom = null; renderPage();
+            if (from) putRowsBack(from.at);
+            (from && focusKey(from.key)) || focusFirst(); return;
+        }
         try { tizen.application.getCurrentApplication().exit(); } catch (x) {}
     }
 
@@ -3347,7 +3371,13 @@
     startService(function (err, ping) {
         if (err) { loading = false; problem = { title: 'The TV-Store service did not start', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; renderPage(); focusFirst(); return; }
         ready = ping; renderFoot(); syncVerbose(); handPage();
-        if (ping && ping.selfUpdate) selfResult = { mark: ping.selfUpdate, outcome: selfOutcome(ping.selfUpdate) };
+        // A marker that names neither this version nor the one that sent it is about an update that
+        // was followed by another: nothing to say about it, so it is put away without a notice.
+        if (ping && ping.selfUpdate) {
+            var so = selfOutcome(ping.selfUpdate);
+            if (so === 'unknown') xhr('POST', '/selfupdate/ack', { version: VERSION }, function () {});
+            else selfResult = { mark: ping.selfUpdate, outcome: so };
+        }
         readInstalled(function (map) {
             setInstalled(map);
             xhr('GET', '/catalog', null, function (err, cat) {
