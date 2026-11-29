@@ -18,7 +18,7 @@ WITH_ICON.releases[0].assets[0].icon = 'https://dl.test/litefin.png';
 WITH_ICON.releases[0].assets[0].icon_digest = 'sha256:' + new Array(65).join('b');
 var CATALOG = { schemaVersion: 1, generatedAt: '2026-11-24T10:00:00Z', providers: [provider('moonfin', 'Moonfin.wgt', 'MoonPkg001', '1.1.0'), provider('tizentube', 'TizenTube.wgt', 'TubePkg001', '2.0.0'), WITH_ICON] };
 var PING = { ok: true, certReady: true, certificates: [{ name: 'PC', level: 'public' }], browser: { enabled: true }, sourceOf: {}, remembered: {}, userSettings: {},
-             selfUpdate: { from: '0.0.1', to: VERSION, lines: [] } };
+             selfUpdate: { from: VERSION, to: '9.9.9', lines: [] } };
 
 function count(html, what) { return html.split(what).length - 1; }
 var WD = setTimeout(function () { fail('watchdog (10 s)'); }, 10000);
@@ -30,7 +30,7 @@ var p = page({
 });
 p.settle(function () {
     var html = p.html('page');
-    // The notice about the self-update: in the greeting's place.
+    // The notice about a self-update that did not land: in the greeting's place.
     var greet = html.indexOf('<div class="greet">'), note = html.indexOf('data-act="selfack"'), sel = html.indexOf('id="selcard"');
     if (greet < 0 || note < 0 || sel < 0) fail('the store did not show with its notice: ' + html.slice(0, 300));
     if (!(greet < note && note < sel)) fail('the notice does not stand in the greeting\'s place');
@@ -77,14 +77,33 @@ p.settle(function () {
                 if (html.indexOf('<!--panel-->') >= 0) fail('the place of the panel was left in the page');
                 if (html.indexOf('id="tvpanel"') < 0) fail('the On the TV page has no panel');
                 if (html.indexOf('src="icon.png"') >= 0 || html.indexOf('file://icon.png') >= 0) fail('a path that is not absolute was used as an icon');
+                landed();
+            });
+        });
+    });
+});
+// A self-update that landed: said in a toast and put away, no notice. One that was followed by
+// another update (the marker names neither this version nor the one that sent it): nothing at all.
+function landed() {
+    function with_(mark, then) {
+        var q = page({ catalog: CATALOG, installed: { A2STVStore: '0.0.0' }, answer: function (method, path) { if (path !== '/ping') return null; var g = JSON.parse(JSON.stringify(PING)); g.selfUpdate = mark; return g; } });
+        q.settle(function () { then(q, q.html('page')); });
+    }
+    with_({ from: '0.0.1', to: VERSION, lines: [] }, function (q, html) {
+        if (html.indexOf('class="notice') >= 0) fail('an update that landed still shows a notice');
+        if (q.el('toast').textContent !== 'TV-Store updated itself to v' + VERSION + '.') fail('an update that landed is not said in the toast: ' + q.el('toast').textContent);
+        if (q.asked.indexOf('/selfupdate/ack') < 0) fail('an update that landed was not put away');
+        with_({ from: '0.0.1', to: '0.0.2', lines: [] }, function (q, html) {
+            if (html.indexOf('class="notice') >= 0 || q.el('toast').textContent) fail('a marker of an update that was followed by another says something');
+            if (q.asked.indexOf('/selfupdate/ack') < 0) fail('a marker of an update that was followed by another was not put away');
                 clearTimeout(WD);
                 console.log('PASS');
+                console.log('  an update of TV-Store that landed is said in a toast, not in a notice');
                 console.log('  a notice stands in the greeting\'s place, and Got it brings the greeting back');
                 console.log('  one category has its heading above a list of lines of cards');
                 console.log('  a list built again stands where it stood, another list starts at its top');
                 console.log('  apps without a catalog icon show the one they have on the TV');
                 process.exit(0);
-            });
         });
     });
-});
+}
