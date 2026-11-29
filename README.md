@@ -466,6 +466,20 @@ Press **▲** at the top of the list to reach **Settings**. The switches are rem
   a phone or PC. Off, the page says so and refuses every Install.
 - **Show adult (18+) apps**: off by default. Turning it on asks "I am 18 or older" first, as the
   phone app does; those apps then carry an 18+ badge.
+- **Show beta versions** (#168): off by default, and then nothing of a beta shows. On: an app
+  whose developer has a newer test version out has a **Beta x.y.z** label on its card, and its
+  page has a **Version** choice, **Stable** or **Beta**, with Stable selected (Beta when the TV
+  runs the beta). A beta is installed as the stable file, over the app; picking Stable and
+  installing again goes back. The update check follows what is on the TV: a TV on the stable
+  version is never offered a beta, a TV on a beta (or on a version between the stable one and
+  the beta) is offered the next beta, or a newer stable version. TV-Store itself is the one
+  exception: with the switch on it offers its own beta as an update. The data is the signed
+  catalog's: the `beta` block on a file's entry in the community bundle, which names
+  `<file>.beta` among the release's `beta_assets` and gives its SHA-256
+  (tizen-community-packages#314), or `beta` on the asset of a provider with releases of its own
+  (Apps2Samsung#1191). A block that names another file, a beta without a hash, one that is not
+  newer than the stable version, or one with a package id of its own is not offered. Updates
+  while TV-Store is closed do not install a beta; they wait for the screen.
 - **Show apps that need a PC or phone**: on by default, so nobody thinks an app is missing; turn
   it off to keep the greyed "PC / phone" apps out of the list.
 - **Verbose logging**: off by default. Adds much more detail to the log: the sdb traffic, HTTP

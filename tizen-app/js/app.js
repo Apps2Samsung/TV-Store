@@ -272,11 +272,13 @@
         // install by themselves (#154), both off by default. selfUpdate: the #41 switch, which
         // Settings no longer shows since autoUpdateSelf took its place. One that was on is kept
         // (Update under On the TV still works for TV-Store) until autoUpdateSelf is set either way.
-        var s = { showAdult: false, showNeedsHead: true, verboseLog: false, hideSelfNotice: '', selfUpdate: false, autoUpdateApps: false, autoUpdateSelf: false, autoUpdateClosed: false, autoUpdateChosen: false, autoUpdateOnly: [] };
+        var s = { showAdult: false, showBeta: false, showNeedsHead: true, verboseLog: false, hideSelfNotice: '', selfUpdate: false, autoUpdateApps: false, autoUpdateSelf: false, autoUpdateClosed: false, autoUpdateChosen: false, autoUpdateOnly: [] };
         try {
             var saved = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || '{}');
             if (typeof saved.showAdult === 'boolean') s.showAdult = saved.showAdult;
             if (typeof saved.showNeedsHead === 'boolean') s.showNeedsHead = saved.showNeedsHead;
+            // showBeta (#168): beta versions are offered, off by default.
+            if (typeof saved.showBeta === 'boolean') s.showBeta = saved.showBeta;
             if (typeof saved.verboseLog === 'boolean') s.verboseLog = saved.verboseLog;
             if (typeof saved.hideSelfNotice === 'string') s.hideSelfNotice = saved.hideSelfNotice;
             if (typeof saved.selfUpdate === 'boolean') s.selfUpdate = saved.selfUpdate;
@@ -983,6 +985,26 @@
         return m ? m[1] : '';
     }
 
+    // Beta versions (#168). A build's beta as the catalog has it: { url, version, tizen }, or null
+    // when it cannot be offered: no download, no hash to check it against, no version to compare,
+    // not newer than the stable version, or a package id of its own (it would land next to the
+    // app instead of over it). It is installed as the stable file, over it; the stable version
+    // installed again goes back.
+    function betaInfo(v, url, version, packageId, tizen, hashed) {
+        if (typeof url !== 'string' || !url || !hashed || typeof version !== 'string' || !newer(version, v.version)) return null;
+        if (packageId && v.packageId && packageId !== v.packageId) return null;
+        return { url: url, version: version, tizen: typeof tizen === 'string' && tizen ? tizen : v.tizen };
+    }
+    // The beta that may be offered for a build: only with "Show beta versions" on, and when this TV runs it.
+    function betaOf(v) { return settings.showBeta && v && v.beta && !v.webVersion && !v.upload && fits({ tizen: v.beta.tizen }) ? v.beta : null; }
+    // Whether the version on the TV is from the build's beta line: the beta itself, or a version
+    // ahead of the stable one and behind the beta (an earlier beta). The update check is then with
+    // the beta. A TV on the stable version, or behind it, is never offered a beta as an update.
+    function onBeta(v, b, have) {
+        if (!b || !have) return false;
+        if (!newer(have, b.version) && !newer(b.version, have)) return true;
+        return newer(have, v.version) && newer(b.version, have);
+    }
     // src: { id, name } of an independent repository (#82); none for the official catalog.
     function build(cat, src) {
         var out = [], byKey = {}, sid = src ? src.id : 'official';
@@ -1000,6 +1022,7 @@
             var rel = (p.releases || [])[0]; if (!rel) return;
             var assets = (rel.assets || []).filter(function (a) { return /\.(wgt|tpk)$/i.test(a.name); });
             var byFile = {}; assets.forEach(function (a) { byFile[a.name] = a; });
+            var betaByName = {}; (Array.isArray(rel.beta_assets) ? rel.beta_assets : []).forEach(function (a) { if (a && a.name && !betaByName[a.name]) betaByName[a.name] = a; });
 
             if (p.catalog && p.catalog.apps) {
                 // The community bundle: the catalog is the truth, the release gives the download.
@@ -1008,6 +1031,9 @@
                     var v = variant(e.variant, e.file, a.browser_download_url, e.version || a.package_version, e.app_id || a.app_id, e.package_id || a.package_id, e.required_version || a.required_version, e.cert_level || p.cert_level, iconOf(a), a.web_version);
                     var x = app('c:' + (e.group || e.name), e.group || e.name, e.category, e.description, ownerOf(e.repo));
                     v.app = x;
+                    // The bundle's beta of this file: "<file>.beta" among the release's beta files.
+                    var bb = e.beta, ba = bb && typeof bb === 'object' && bb.file === e.file + '.beta' ? betaByName[bb.file] : null;
+                    if (ba) v.beta = betaInfo(v, ba.browser_download_url, bb.version, bb.package_id, bb.required_version, /^(?:sha256:)?[0-9a-fA-F]{64}$/.test(bb.sha256 || '') || !!ba.digest);
                     var mt = e.moved_to;
                     if (!src && mt && /^https:\/\/[^\s\/@:]+(?::\d+)?\/\S*[.]signed$/.test(mt.url || '') && /^[0-9a-f]{64}$/.test(mt.fingerprint || '')) v.movedTo = x.movedTo = { url: mt.url, fingerprint: mt.fingerprint };
                     x.variants.push(v);
@@ -1036,6 +1062,7 @@
             assets.forEach(function (a) {
                 var v = variant(null, a.name, a.browser_download_url, a.package_version, a.app_id, a.package_id, a.required_version, p.cert_level, iconOf(a), a.web_version);
                 v.app = x;
+                if (a.beta && typeof a.beta === 'object') v.beta = betaInfo(v, a.beta.browser_download_url, a.beta.package_version, a.beta.package_id, a.beta.required_version, !!a.beta.digest);
                 if (!a.digest) v.needsHead = NO_HASH;
                 else if (x.root) v.needsHead = 'gains root on the TV and needs Host PC IP changed afterwards';
                 x.variants.push(v);
@@ -1328,7 +1355,7 @@
             if (pinnedHits.length === 1) { pick = pinnedHits[0]; known = true; byPin = true; }
         }
         var c = versions(x, x.variants[pick]);
-        return { installed: true, version: c.version, update: c.update, variant: pick, known: known, byPin: byPin, latest: c.latest, unknown: c.unknown };
+        return { installed: true, version: c.version, update: c.update, variant: pick, known: known, byPin: byPin, latest: c.latest, unknown: c.unknown, beta: !!c.beta };
     }
     // The version of build v on the TV against the catalog's: { version, latest, update, unknown }.
     // A build with a web_version (#124) is compared on that, with the one TV-Store wrote down when
@@ -1341,6 +1368,10 @@
             var rec = webRecord(x, pkg), have = rec ? rec.web : '';
             return { version: have, latest: v.webVersion, update: newer(v.webVersion, have), unknown: !have };
         }
+        // On the beta line the comparison is with the beta (#168). TV-Store itself is offered its
+        // beta from the stable version too: that is what the switch is for on this screen.
+        var b = betaOf(v);
+        if (b && (onBeta(v, b, installed[pkg]) || (isSelf(x) && newer(b.version, installed[pkg])))) return { version: installed[pkg], latest: b.version, update: newer(b.version, installed[pkg]), unknown: false, beta: true };
         return { version: installed[pkg], latest: v.version, update: newer(v.version, installed[pkg]), unknown: false };
     }
     // How the version on the TV reads: "v12.4.0", or that it is not known.
@@ -1355,7 +1386,7 @@
         if (!st.installed || x.variants[st.variant].packageId !== v.packageId) return { installed: false };
         if (st.known && st.variant !== i) return { installed: false, other: true };
         var c = versions(x, v);
-        return { installed: true, version: c.version, update: c.update, latest: c.latest, exact: st.known, unknown: c.unknown };
+        return { installed: true, version: c.version, update: c.update, latest: c.latest, exact: st.known, unknown: c.unknown, beta: !!c.beta };
     }
 
     // What the platform says about this very app: null off a TV.
@@ -1418,7 +1449,7 @@
         var me = self(), ms = me ? state(me) : null;
         if (ms && ms.update) {
             var v = me.variants[ms.variant];
-            return { app: me, vIdx: ms.variant, latest: ms.latest, own: ms.version, renamed: false,
+            return { app: me, vIdx: ms.variant, latest: ms.latest, own: ms.version, renamed: false, beta: !!ms.beta,
                      here: !!(ms.known && v && !v.needsHead && fits(v) && !selfRenamed() && armed() && !signPlan(v).missing && !settingsBlock(me, v, ms)) };
         }
         if (me && selfRenamed()) {
@@ -1446,7 +1477,7 @@
         var how = 'Update it from Apps2Samsung on a phone or PC (On the TV, Update).';
         popEl.innerHTML = popup.kind === 'failed'
             ? popHtml(true, 'The update to v' + (m.to || '?') + ' did not land', 'This is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' ' + how, [['selflater', 'OK']])
-            : n.here ? popHtml(false, 'TV-Store v' + n.latest + ' is out', 'This TV has v' + n.own + '. TV-Store closes while it updates; open it again after a minute.', [['selfnow', 'Update now'], ['selflater', 'Later']])
+            : n.here ? popHtml(false, 'TV-Store v' + n.latest + (n.beta ? ' (beta)' : '') + ' is out', 'This TV has v' + n.own + '. TV-Store closes while it updates; open it again after a minute.', [['selfnow', 'Update now'], ['selflater', 'Later']])
             : popHtml(false, 'TV-Store v' + n.latest + ' is out', 'This TV has v' + n.own + '. ' + (n.renamed ? 'This copy was installed under another package id by Apps2Samsung. ' : '') + how, [['selflater', 'OK']]);
         popEl.className = 'pop on';
         var first = popEl.querySelector('.btn.f');
@@ -1628,6 +1659,8 @@
     function cardBadges(x) {
         var st = state(x), b = srcBadge(x);
         if (st.installed) b += st.update ? badge('b-warn', 'Update') : badge('b-ok', 'Installed');
+        var bv = x.variants.map(betaOf).filter(Boolean)[0];
+        if (bv) b += badge('b-beta', 'Beta ' + bv.version);
         if (tooNew(x)) b += badge('b-warn', 'Needs Tizen ' + lowestTizen(x));
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
@@ -2207,6 +2240,22 @@
         }
 
         var label = st.installed && st.known && st.variant === sheet.v ? (st.update ? 'Update to v' + verOf(v) : 'Reinstall') : (st.installed ? 'Install this variant' : 'Install on this TV');
+        // Version (#168): Stable or Beta, when this build has a beta and "Show beta versions" is on.
+        // Stable is what is selected, unless the TV runs the beta. Left and right go between the two.
+        var bt = betaOf(v);
+        if (bt) {
+            var mine = st.installed && st.known && st.variant === sheet.v, have = mine ? installed[tvPkg(v)] || '' : '';
+            if (typeof sheet.beta !== 'boolean') sheet.beta = !!(mine && st.beta);
+            h += '<div class="vhead"><span class="t">Version</span><span class="h">A beta is the developer\u2019s test version</span></div><div class="vbox chans">'
+                + [['stable', 'Stable', v.version], ['beta', 'Beta', bt.version]].map(function (c) {
+                    var on = (c[0] === 'beta') === sheet.beta, here = !!have && !newer(have, c[2]) && !newer(c[2], have);
+                    return '<div class="var f' + (on ? ' sel' : '') + '" tabindex="0" data-k="ch:' + c[0] + '" data-ch="' + c[0] + '"><span class="radio"></span><span class="vl">' + c[1] + '</span>'
+                        + (here ? badge('b-ok', 'on the TV') : '') + '<span class="vv">' + esc(c[2] ? 'v' + c[2] : '') + '</span></div>';
+                }).join('') + '</div>';
+            var target = sheet.beta ? bt.version : v.version;
+            if (have) label = newer(target, have) ? 'Update to v' + target + (sheet.beta ? ' (beta)' : '') : newer(have, target) ? 'Go back to v' + target : 'Reinstall';
+            else if (sheet.beta) label = 'Install the beta, v' + target;
+        }
         // The same package came from another source (#82): installing this copy moves the app here,
         // and the button says so; that press is the explicit yes the service wants.
         var elsewhere = heldElsewhere(x, v);
@@ -2417,6 +2466,7 @@
         var hidden = catalogApps.length - apps.length;
         var h = '<div class="shd"><div><div class="nm">Settings</div><div class="mt">Remembered on this TV' + (hidden > 0 ? ' · ' + hidden + (hidden === 1 ? ' app' : ' apps') + ' hidden now' : '') + '</div></div></div>'
             + '<div class="sbody vscroll"><div class="opts">' + opt('showAdult', 'Show adult (18+) apps', 'Apps marked adult-only stay out of the store until this is on.')
+            + opt('showBeta', 'Show beta versions', 'Off: only the released version of every app. On: an app whose developer has a newer test version out says so on its card, and its page lets you pick Stable or Beta. A beta installs over the app; pick Stable and install again to go back. TV-Store offers its own beta as an update.')
             + opt('showNeedsHead', 'Show apps that need a phone or PC', 'Some apps need Apps2Samsung on a phone or PC to install. Turn this off to keep them out of the store.')
             + opt('verboseLog', 'Verbose logging', 'Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.')
             + browserRow() + relayRow() + devicesRows() + installerRow()
@@ -2754,8 +2804,11 @@
     function startInstall(x, vIdx, opts) {
         if ((job && job.running) || (isSelf(x) && !selfCan(x) && !(opts && opts.selfNow))) return;
         var v = x.variants[vIdx], st = state(x), replace = !!(opts && opts.replace);
+        // The beta (#168) when the app's page asked for it, or when this is an update of a copy
+        // that runs it; the stable file otherwise. It goes to the TV as the stable file, over it.
+        var bt = betaOf(v), ch = opts && opts.channel, useBeta = !!bt && (ch ? ch === 'beta' : !!(st.installed && st.known && st.variant === vIdx && st.beta));
         job = { app: x, v: v, vIdx: vIdx, update: st.installed && st.known && st.variant === vIdx, replace: replace, running: true, finished: false, ok: false, step: 0, bytes: 0, line: '', error: null, code: null, started: Date.now(), plan: signPlan(v), certificate: '', level: '',
-                auto: !!(opts && opts.auto), quiet: !!(opts && opts.quiet), latest: st.latest || v.version || '' };
+                auto: !!(opts && opts.auto), quiet: !!(opts && opts.quiet), latest: useBeta ? bt.version : (ch === 'stable' ? v.version : st.latest) || v.version || '', beta: useBeta };
         // An update that started by itself (#154) runs without its sheet: the header says what is installing.
         if (job.quiet) { /* no sheet */ } else if (sheet) { sheet = { mode: 'job' }; renderSheet(true); } else openSheet({ mode: 'job' });
         renderHeader(); pushStore();
@@ -2766,7 +2819,7 @@
         var onTv = !!(v.packageId && installed.hasOwnProperty(tvPkg(v)));
         // tvApps: what the TV has, so the service can tell another app's package id from this app's
         // (#84) and install a fork beside it; replaceOther: the yes to installing over that app anyway.
-        var req = v.upload ? { upload: v.upload, token: uploadToken, tizen: tvTizen, installed: onTv, replace: replace } : { url: v.url, file: v.file, appId: tvAppId(v), packageId: tvPkg(v), name: x.name, tizen: tvTizen, installed: onTv, replace: replace, source: x.source || 'official', tvApps: tvNames };
+        var req = v.upload ? { upload: v.upload, token: uploadToken, tizen: tvTizen, installed: onTv, replace: replace } : { url: useBeta ? bt.url : v.url, file: v.file, appId: tvAppId(v), packageId: tvPkg(v), name: x.name, tizen: tvTizen, installed: onTv, replace: replace, source: x.source || 'official', tvApps: tvNames };
         // Another source's copy of an installed package (#82): only from the sheet that said so.
         if (!v.upload && opts && opts.switchSource) req.switchSource = true;
         if (!v.upload && opts && opts.replaceOther) { req.replaceOther = true; job.replaceOther = true; }
@@ -2774,7 +2827,7 @@
         if (certChoiceOf(v)) req.certLevel = certChoiceOf(v);
         // TV-Store's own package sent in by hand (#30) is a self-update as well, under the same switch.
         var ownPkg = (selfInfo() || {}).packageId;
-        if (isSelf(x) || (v.upload && settings.selfUpdate && ownPkg && v.packageId === ownPkg)) { req.selfUpdate = true; req.fromVersion = VERSION; req.toVersion = v.version || ''; }
+        if (isSelf(x) || (v.upload && settings.selfUpdate && ownPkg && v.packageId === ownPkg)) { req.selfUpdate = true; req.fromVersion = VERSION; req.toVersion = (useBeta ? bt.version : v.version) || ''; }
         // Download, sign and install in one call; a slow set with a big package needs more than the
         // usual 3 min, and while wascmd runs (#57) the service answers nothing at all for up to 5 min.
         xhr('POST', '/install', req, function (err, res) {
@@ -2822,7 +2875,7 @@
                     if (sheet && sheet.mode === 'job') renderSheet(true);
                     else if (me.quiet && sheet && (sheet.mode === 'app' || sheet.mode === 'upload')) renderSheet();
                     if (me.quiet) autoDone(me.app, me.latest);
-                    if (me.quiet) toast(me.app.name + ' was updated to v' + (verOf(v) || me.latest) + ' automatically.');
+                    if (me.quiet) toast(me.app.name + ' was updated to v' + (me.beta ? me.latest : verOf(v) || me.latest) + ' automatically.');
                     pushStore(); tvAppsAgain();
                     if (queue.length) setTimeout(function () { var nx = queue.shift(); startInstall(nx, pickVariant(nx)); }, 2500);
                 });
@@ -2914,7 +2967,8 @@
         if ((k = el.getAttribute('data-certrow'))) { selectCert(k); return; }
         if ((k = el.getAttribute('data-srcrow'))) { selectSource(k); return; }
         if ((k = el.getAttribute('data-src'))) { srcFilter = k; chip = 'all'; apps = visible(catalogApps); renderPage(); focusKey('src:' + k) || focusFirst(); return; }
-        if ((k = el.getAttribute('data-var'))) { sheet.v = parseInt(k, 10); renderSheet(); return; }
+        if ((k = el.getAttribute('data-var'))) { sheet.v = parseInt(k, 10); delete sheet.beta; renderSheet(); return; }
+        if ((k = el.getAttribute('data-ch'))) { sheet.beta = k === 'beta'; renderSheet(); focusKey('ch:' + k); return; }
         if ((k = el.getAttribute('data-cert'))) { chooseCert(sheet.mode === 'upload' ? uploadApp(upload).variants[0] : sheet.app.variants[sheet.v], k); renderSheet(); focusKey('cert:' + k); return; }
         if ((k = el.getAttribute('data-gone'))) { var g = goneByKey(k); if (g) openSheet({ mode: 'gone', entry: g }); return; }
         if (el.getAttribute('data-tvapp')) { move('right'); return; }   // an app that is not in the catalog has no sheet: on to its panel
@@ -2936,7 +2990,7 @@
                 if (pn && pn.here) startInstall(pn.app, pn.vIdx, { selfNow: true });
                 return;
             case 'allvars': sheet.all = true; renderSheet(); focusKey('var:' + sheet.v); return;
-            case 'install': if (!el.disabled) startInstall(sheet.app, sheet.v, { switchSource: !!heldElsewhere(sheet.app, sheet.app.variants[sheet.v]) }); return;
+            case 'install': if (!el.disabled) startInstall(sheet.app, sheet.v, { switchSource: !!heldElsewhere(sheet.app, sheet.app.variants[sheet.v]), channel: betaOf(sheet.app.variants[sheet.v]) ? (sheet.beta ? 'beta' : 'stable') : '' }); return;
             case 'open': var s = state(sheet.app); launch(tvAppId(sheet.app.variants[s.variant])); return;
             case 'openjob': launch(job.appId || job.v.appId); return;
             case 'close': closeSheet(); return;

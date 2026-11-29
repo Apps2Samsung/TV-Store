@@ -135,6 +135,38 @@ function scan(catalog) {
                 if (im && typeof a.icon === 'string' && /^https?:\/\//.test(a.icon)) icons[im[1].toLowerCase()] = a.icon;
             });
         });
+        // Beta versions (#168, Apps2Samsung#1191). The community bundle carries a file's beta as
+        // "<file>.beta" in the release's beta_assets, named by a `beta` block on the stable file's
+        // entry; the block's sha256 is the hash. A provider with releases of its own has it as
+        // `beta` on the stable asset. A beta is installed as the stable file, over it: so it has
+        // that file's name, level, settings and key here. A block that names anything but
+        // "<file>.beta", or a file the release does not have, is not a beta. Never in the place
+        // of a stable file's own entry.
+        function beta(url, sha, name) {
+            if (!url || index.hasOwnProperty(url)) return;
+            index[url] = sha;
+            files[url] = name;
+            if (all || byFile[name]) levels[url] = 'partner';
+            if (settingsOf[name]) settings[url] = settingsOf[name];
+            var k = pkgid.key(community ? repoOf[name] : own, name);
+            if (k) keys[url] = k;
+        }
+        (p.releases || []).forEach(function (r) {
+            var betaByName = {};
+            (Array.isArray(r.beta_assets) ? r.beta_assets : []).forEach(function (a) { if (a && a.name && a.browser_download_url && !betaByName[a.name]) betaByName[a.name] = a; });
+            ((p.catalog && p.catalog.apps) || []).forEach(function (e) {
+                var b = e.beta, a = b && typeof b === 'object' && e.file && b.file === e.file + '.beta' ? betaByName[b.file] : null;
+                if (!a) return;
+                var m = /^(?:sha256:)?([0-9a-fA-F]{64})$/.exec(typeof b.sha256 === 'string' ? b.sha256 : '') || /^sha256:([0-9a-fA-F]{64})$/.exec(a.digest || '');
+                beta(a.browser_download_url, m ? m[1].toLowerCase() : null, e.file);
+            });
+            (r.assets || []).forEach(function (a) {
+                var b = a.beta;
+                if (!b || typeof b !== 'object' || !a.name || typeof b.browser_download_url !== 'string') return;
+                var m = /^sha256:([0-9a-fA-F]{64})$/.exec(b.digest || '');
+                beta(b.browser_download_url, m ? m[1].toLowerCase() : null, a.name);
+            });
+        });
     });
     return { index: index, levels: levels, icons: icons, moved: moved, keys: keys, files: files, removed: removed, settings: settings };
 }
