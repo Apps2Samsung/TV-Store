@@ -318,6 +318,17 @@
   .crtact{padding:4px 20px 18px;border-bottom:1px solid rgba(244,247,251,.10)}
   .crtact .notice{margin:0 0 14px}
 
+  /* What TV-Store has to say about its own version, in the middle of the screen with one answer
+     (#126): a newer version, or an update of itself that did not land. */
+  .pop{position:absolute;z-index:9;left:0;top:0;right:0;bottom:0;display:none;align-items:center;justify-content:center;background:rgba(5,12,20,.72)}
+  .pop.on{display:flex}
+  .popbox{width:900px;background:#142638;border:1px solid rgba(244,247,251,.14);border-radius:24px;padding:44px 48px 40px;text-align:center}
+  .popbox .eyebrow{color:#2DD4BF;font-weight:700}
+  .popbox.bad .eyebrow{color:#FF6B5E}
+  .popbox h2{font-size:38px;font-weight:700;line-height:1.15;margin:10px 0 16px}
+  .popbox p{font-size:22px;line-height:1.5;color:#9FB0C6;margin:0 0 32px}
+  .popbtns{display:flex;justify-content:center}
+  .popbtns .btn{min-width:220px;margin:0 8px}
   .foot{position:relative;display:flex;align-items:center;flex:none;padding-top:14px;font-size:17px;color:#9FB0C6}
   .foot span{margin-right:28px;white-space:nowrap}
   .foot b{font-weight:600;color:#F4F7FB}
@@ -343,6 +354,7 @@
     <span class="dev" id="dev"></span>
   </div>
   <div class="sheet" id="sheet"></div>
+  <div class="pop" id="pop"></div>
 </div>
 <!-- webapis: the DUID, held against the device list of each signing certificate (#78). Absent off a TV. -->
 <script src="$WEBAPIS/webapis/webapis.js"></script>
