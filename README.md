@@ -927,6 +927,17 @@ while TV-Store is closed), and the page starts it again itself, the way it does 
 and the service does not answer, or when the service misses three checks in a row (about 9 s).
 Only when that start fails too does the page say "The TV-Store service stopped".
 
+### Two services at once
+
+A TV with a newer Node keeps the service of a TV-Store copy running after an update replaced it,
+and can start a second service next to it. The page talks to whichever has port 8077, with the
+token of the one that started last, so with an older service on the port everything that needs
+the token was refused until the TV restarted (#41). From 0.3.49 on, a service that finds the port
+taken asks the one that holds it to let go (`POST /handover` with its own token), and the holder
+does when the asker's token is the one in the token file: the service that started last. Not in
+the middle of an install; the asker tries again every second. A service older than 0.3.49 does
+not know the question and keeps the port until the TV restarts.
+
 ## Status
 
 | Piece | State |
