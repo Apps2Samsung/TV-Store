@@ -626,11 +626,12 @@ Press **▲** at the top of the list to reach **Settings**. The switches are rem
   the TV holds no such certificate, the update is refused with TV-Store still open
   (`SELF_CERT_MISSING`): update from Apps2Samsung and arm again. Just before `0 vd_appinstall` it writes a marker to its data
   folder, which an update keeps. TV-Store then closes; open it again after a minute. The next
-  start finds the marker and shows whether the update landed, with the last log lines of the run
-  that sent it on `/ping` (`selfUpdate: { from, to, at, certificate, lines }`) until **Got it**
-  (`POST /selfupdate/ack`). It is never part of **Update all**, and not offered for a copy
-  Apps2Samsung installed under another package id. The notice says in one line whether the update
-  landed; one that did not land adds the last log line and says to update from Apps2Samsung.
+  start finds the marker, with the last log lines of the run that sent it on `/ping`
+  (`selfUpdate: { from, to, at, certificate, lines }`) until it is put away
+  (`POST /selfupdate/ack`): an update that landed is said in a line that shows for a few
+  seconds, one that did not land in a notice with **Got it**. It is never part of **Update all**, and not offered for a copy
+  Apps2Samsung installed under another package id. The notice adds the last log line
+  and says to update from Apps2Samsung.
 
 Below the switches, **Signing certificates** (above) and **Sources**
 ([independent repositories](#settings-sources)) list what the TV holds.

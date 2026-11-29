@@ -1403,15 +1403,17 @@
     function selfCan(x) { return isSelf(x) && (settings.selfUpdate || settings.autoUpdateSelf) && !selfRenamed(); }
     var SELF_AUTO = 'TV-Store is updating itself, because \u201cUpdate TV-Store automatically\u201d is on in Settings. It closes during the install; open it again after a minute and it says whether the update landed.';
     var SELF_TRY = 'TV-Store installs its own update. It closes during the install; open it again after a minute and it says whether the update landed.';
-    // How the last self-update went, from the marker the service found at start: { mark, outcome }.
+    // A self-update that did not land, from the marker the service found at start: { mark, outcome }.
+    // One that landed is said in a toast and nothing more (boot): as a notice with a Got it, it
+    // stood there until someone pressed it, and next to "TV-Store v... is out" when the next
+    // version came before that (#126).
     var selfResult = null;
     function selfOutcome(mark) { return mark && mark.to && mark.to === VERSION ? 'landed' : mark && mark.from && mark.from === VERSION ? 'not-landed' : 'unknown'; }
     function selfResultHtml() {
         if (!selfResult) return '';
         var m = selfResult.mark, o = selfResult.outcome, last = m.lines && m.lines.length ? m.lines[m.lines.length - 1].replace(/^\S+\s+/, '') : '';
-        var text = o === 'landed' ? 'TV-Store updated itself to v' + VERSION + '.'
-            : 'The update to v' + (m.to || '?') + ' did not land; this is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' Update it from Apps2Samsung on a phone or PC.';
-        return '<div class="notice row' + (o === 'landed' ? ' info' : ' bad') + '"><span>' + esc(text) + '</span><button class="btn f" data-k="selfack" data-act="selfack">Got it</button></div>';
+        var text = 'The update to v' + (m.to || '?') + ' did not land; this is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' Update it from Apps2Samsung on a phone or PC.';
+        return '<div class="notice row bad"><span>' + esc(text) + '</span><button class="btn f" data-k="selfack" data-act="selfack">Got it</button></div>';
     }
     function updates() { return catalogApps.filter(function (x) { return state(x).update; }); }
     function onTv() { return catalogApps.filter(function (x) { return state(x).installed; }); }
@@ -3371,12 +3373,16 @@
     startService(function (err, ping) {
         if (err) { loading = false; problem = { title: 'The TV-Store service did not start', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; renderPage(); focusFirst(); return; }
         ready = ping; renderFoot(); syncVerbose(); handPage();
-        // A marker that names neither this version nor the one that sent it is about an update that
-        // was followed by another: nothing to say about it, so it is put away without a notice.
+        // An update that landed is said once, in a toast, and put away. A marker that names neither
+        // this version nor the one that sent it is about an update that was followed by another:
+        // nothing to say about it. Only one that did not land stays, as a notice with a Got it.
         if (ping && ping.selfUpdate) {
             var so = selfOutcome(ping.selfUpdate);
-            if (so === 'unknown') xhr('POST', '/selfupdate/ack', { version: VERSION }, function () {});
-            else selfResult = { mark: ping.selfUpdate, outcome: so };
+            if (so === 'not-landed') selfResult = { mark: ping.selfUpdate, outcome: so };
+            else {
+                xhr('POST', '/selfupdate/ack', { version: VERSION }, function () {});
+                if (so === 'landed') toast('TV-Store updated itself to v' + VERSION + '.');
+            }
         }
         readInstalled(function (map) {
             setInstalled(map);
