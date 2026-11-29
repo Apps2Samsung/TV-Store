@@ -206,13 +206,48 @@ function selfSurvived() {
         SELF_UPDATE.lines = LOGS.slice(-40);
         try { fs.writeFileSync(SELF_MARK, JSON.stringify(SELF_UPDATE)); } catch (e) {}
     }
-    setTimeout(function () {
-        log('self-update: this service belongs to the copy that was replaced; it lets go of port ' + PORT + ' and the relay, so the service of the new copy can start');
-        HANDED_OVER = true;
-        try { SERVER.close(); } catch (e) {}
-        SOCKETS.slice().forEach(function (s) { try { s.destroy(); } catch (e) {} });
-        try { relay.stop(); } catch (e) {}
-    }, HAND_OVER_MS);
+    setTimeout(function () { handOver('self-update: this service belongs to the copy that was replaced'); }, HAND_OVER_MS);
+}
+function handOver(why) {
+    if (HANDED_OVER) return;
+    log(why + '; it lets go of port ' + PORT + ' and the relay, so the service that started last can have them');
+    HANDED_OVER = true;
+    try { SERVER.close(); } catch (e) {}
+    SOCKETS.slice().forEach(function (s) { try { s.destroy(); } catch (e) {} });
+    try { relay.stop(); } catch (e) {}
+}
+// A service that finds the port taken asks the one that holds it to let go (POST /handover with
+// its own token), and the holder does when the asker is the service that started last. That is
+// the one whose token is in the token file, which every service writes at its start and the page
+// reads: a page talks to whichever service has the port, with the token of the one that started
+// last, so with an older service on the port every call that needs the token was refused (the
+// plan for updates while closed, the backup page) until the TV restarted. Seen on a TV with
+// node v18 (#41): after an update of TV-Store a service of the replaced copy that had been
+// waiting took the port, and the new copy's service waited for good. Not while this one is in
+// the middle of an install; the asker tries again.
+var INSTALLS = 0;
+function takeHandOver(b) {
+    var theirs = b && typeof b.token === 'string' ? b.token : '', onDisk = '';
+    try { onDisk = TOKEN_FILE ? fs.readFileSync(TOKEN_FILE, 'utf8').trim() : ''; } catch (e) {}
+    if (!theirs || theirs === UPLOAD_TOKEN || theirs !== onDisk) return { ok: false, error: 'only the TV-Store service that started last may ask for the port' };
+    if (INSTALLS > 0 || SDB_ACTIVE > 0 || AUTO_BUSY || UPLOAD_BUSY) return { ok: false, code: 'BUSY', error: 'this service is in the middle of an install' };
+    setTimeout(function () { handOver('service: a TV-Store service that started later asked for the port'); }, 200);
+    return { ok: true };
+}
+var ASKED = '';
+function askHandOver() {
+    var data = JSON.stringify({ token: UPLOAD_TOKEN });
+    var req = http.request({ host: '127.0.0.1', port: PORT, path: '/handover', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, function (res) {
+        var t = ''; res.on('data', function (d) { t += d; });
+        res.on('end', function () {
+            var j = null; try { j = JSON.parse(t); } catch (e) {}
+            var said = j && j.ok ? 'it lets go' : j && j.code === 'BUSY' ? 'it is in the middle of an install; asking again' : res.statusCode === 404 ? 'it is an older TV-Store that does not know the question and keeps the port until the TV restarts' : 'it keeps the port' + (j && j.error ? ' (' + j.error + ')' : '');
+            if (said !== ASKED) { ASKED = said; log('service: asked the service on port ' + PORT + ' to let go: ' + said); }
+        });
+    });
+    req.on('error', function () {});
+    req.setTimeout(3000, function () { req.abort(); });
+    req.end(data);
 }
 function clearSelfMark() { SELF_UPDATE = null; unlinkQuiet(SELF_MARK); }
 // The running copy's author-signature.xml, next to the service folder in the installed package
@@ -2005,6 +2040,7 @@ var SERVER = http.createServer(function (req, res) {
         certFile: CERT_FILE, certError: CERT_ERROR, duid: DUID || null, node: process.version, verbose: VERBOSE, relay: relayStatus(), installer: installerStatus(), remembered: rememberedLevels(), selfUpdate: SELF_UPDATE, bootStart: AUTO.boot,
         sources: SOURCES.map(publicSource), sourceOf: sourceOfPackage(), browser: browserStatus(), userSettings: usetKeys() });
     // The page has shown how the last self-update went (#41); { version } is what runs now.
+    if (route === '/handover' && req.method === 'POST') return body(req, function (err, b) { json(res, 200, takeHandOver(err ? null : b)); });
     if (route === '/selfupdate/ack' && req.method === 'POST') return body(req, function (err, b) {
         var running = !err && b && typeof b.version === 'string' ? b.version : '';
         if (SELF_UPDATE) log('self-update: the update to v' + (SELF_UPDATE.to || '?') + ' sent at ' + SELF_UPDATE.at + ' ' + ({ landed: 'landed', 'not-landed': 'did not land', unknown: 'has an unknown outcome' })[selfupdate.outcome(SELF_UPDATE, running)] + '; TV-Store v' + (running || '?') + ' runs now');
@@ -2136,7 +2172,8 @@ var SERVER = http.createServer(function (req, res) {
     if (route === '/install' && req.method === 'POST') return body(req, function (err, b) {
         if (err || !b || !(b.url || b.upload)) return json(res, 400, { ok: false, error: 'need { url, file, appId } or { upload, token }' });
         if (AUTO_RUN) return json(res, 200, { ok: false, error: 'TV-Store is installing an update of ' + AUTO_RUN.name + ' that started while it was closed. Try again when it is done.', code: 'BUSY' });
-        (b.upload ? installUpload : install)(b, function (err, r) { if (err) { log('install: failed' + (err.code ? ' [' + err.code + ']' : '') + ': ' + err.message); return json(res, 200, { ok: false, error: err.message, code: err.code || null }); } json(res, 200, { ok: true, result: r }); });
+        INSTALLS++;
+        (b.upload ? installUpload : install)(b, function (err, r) { INSTALLS--; if (err) { log('install: failed' + (err.code ? ' [' + err.code + ']' : '') + ': ' + err.message); return json(res, 200, { ok: false, error: err.message, code: err.code || null }); } json(res, 200, { ok: true, result: r }); });
     });
     cors(res, 404, 'text/plain'); res.end('not found');
 });
@@ -2150,11 +2187,13 @@ SERVER.on('connection', function (s) {
 // A port that is taken is most likely held by the service of the TV-Store copy an update just
 // replaced (#41). It says so in the log and keeps trying: every second for half a minute, then
 // every ten seconds, since an older service never lets go and only ends with a restart of the TV.
+// Each time it asks the holder to let go (askHandOver): a TV-Store from 0.3.49 on does.
 var LISTEN_TRIES = 0, LISTEN_SINCE = Date.now(), LISTENING = false;
 SERVER.on('error', function (e) {
     if (HANDED_OVER) return;
     if (e.code !== 'EADDRINUSE' || LISTENING) return log('service: ' + (e.code ? e.code + ' ' : '') + e.message);
     if (LISTEN_TRIES === 0) log('service: port ' + PORT + ' is taken, most likely by the service of the TV-Store copy that was just updated; trying again until it lets go (a restart of the TV ends it too)');
+    askHandOver();
     setTimeout(listen, ++LISTEN_TRIES <= 30 ? 1000 : 10000);
 });
 function listen() { SERVER.listen(PORT, '0.0.0.0'); }
