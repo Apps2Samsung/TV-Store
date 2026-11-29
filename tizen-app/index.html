@@ -105,6 +105,7 @@
   .b-ok{background:rgba(48,196,110,.18);color:#30C46E}
   .b-warn{background:rgba(240,160,32,.18);color:#F0A020}
   .b-mute{background:rgba(244,247,251,.14);color:#9FB0C6}
+  .b-beta{background:rgba(167,139,250,.20);color:#C4B5FD}
   .b-bad{background:rgba(255,107,94,.18);color:#FF6B5E}
   .b-pin{background:rgba(45,212,191,.18);color:#2DD4BF}
   .b-root{background:rgba(167,139,250,.22);color:#C4B5FD}
@@ -231,6 +232,10 @@
   .var{display:flex;align-items:center;padding:16px 20px;border-bottom:1px solid rgba(244,247,251,.10);font-size:20px;cursor:pointer}
   .var:last-child{border-bottom:0}
   .var.sel{background:rgba(45,212,191,.16)}
+  /* Version (#168): Stable and Beta side by side, so left and right go between them. */
+  .chans{display:flex}
+  .chans .var{flex:1;border-bottom:0}
+  .chans .var+.var{border-left:1px solid rgba(244,247,251,.10)}
   .radio{width:26px;height:26px;border-radius:50%;border:2px solid #9FB0C6;flex:none;margin-right:16px}
   .var.sel .radio{border-color:#2DD4BF;background:radial-gradient(circle,#2DD4BF 0,#2DD4BF 8px,transparent 9px)}
   .var .vl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
