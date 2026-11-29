@@ -1,5 +1,5 @@
 /* What the store page is built as (#126), against the real page script (see page-harness.js):
- *   - a notice stands where the greeting stands, not as a line above it that takes a row's room;
+ *   - what TV-Store says about its own version is asked in the middle of the screen, not in a notice;
  *   - one category (Show all) has its heading above the list, and the list holds lines of cards only;
  *   - the list is put back where it stood when the same list is built again, and not when another
  *     list takes its place (Show all from a row further down opened the category moved up);
@@ -22,21 +22,21 @@ var PING = { ok: true, certReady: true, certificates: [{ name: 'PC', level: 'pub
 
 function count(html, what) { return html.split(what).length - 1; }
 var WD = setTimeout(function () { fail('watchdog (10 s)'); }, 10000);
+var INSTALLED = { A2STVStore: '0.0.0', MoonPkg001: '1.1.0', LitePkg001: '1.0.0', OtherPkg01: '3.0.0' };
 var p = page({
-    catalog: CATALOG, installed: { A2STVStore: '0.0.0', MoonPkg001: '1.1.0', LitePkg001: '1.0.0', OtherPkg01: '3.0.0' },
+    catalog: CATALOG, installed: INSTALLED,
     icons: { MoonPkg001: '/opt/usr/apps/MoonPkg001/shared/res/moon fin.png', LitePkg001: '/opt/usr/apps/LitePkg001/shared/res/icon.png', OtherPkg01: '/opt/usr/apps/OtherPkg01/shared/res/icon.png', A2STVStore: 'icon.png' },
     tvApps: [{ id: 'OtherPkg01.App', title: 'Other', version: '3.0.0', size: 1000, removable: true }],
     answer: function (method, path) { return path === '/ping' ? PING : null; }
 });
 p.settle(function () {
-    var html = p.html('page');
-    // The notice about a self-update that did not land: in the greeting's place.
-    var greet = html.indexOf('<div class="greet">'), note = html.indexOf('data-act="selfack"'), sel = html.indexOf('id="selcard"');
-    if (greet < 0 || note < 0 || sel < 0) fail('the store did not show with its notice: ' + html.slice(0, 300));
-    if (!(greet < note && note < sel)) fail('the notice does not stand in the greeting\'s place');
-    if (html.indexOf('<div class="notice') < greet) fail('a single notice still stands above the greeting');
-    if (/Good (morning|afternoon|evening)/.test(html)) fail('the greeting shows next to the notice');
-    if (html.indexOf('style="margin:0 0 26px"') >= 0) fail('a notice still carries its own margin');
+    var html = p.html('page'), pop = p.html('pop');
+    // A self-update that did not land: asked in the middle of the screen, with one answer, and the
+    // greeting stays where it is.
+    if (pop.indexOf('did not land') < 0 || pop.indexOf('data-act="selflater"') < 0 || count(pop, '<button') !== 1) fail('an update that did not land is not asked about with one answer: ' + pop);
+    if (p.el('pop').className !== 'pop on') fail('the question does not show');
+    if (html.indexOf('class="notice') >= 0) fail('the store still shows a notice about TV-Store itself');
+    if (!/Good (morning|afternoon|evening)/.test(html)) fail('the greeting made way for a notice');
     // Icons: the catalog's own where it has one, else the one on the TV.
     var moon = html.slice(html.indexOf('data-app="p:moonfin"')), lite = html.slice(html.indexOf('data-app="p:litefin"')), tube = html.slice(html.indexOf('data-app="p:tizentube"'));
     moon = moon.slice(0, moon.indexOf('class="nm"')); lite = lite.slice(0, lite.indexOf('class="nm"')); tube = tube.slice(0, tube.indexOf('class="nm"'));
@@ -48,13 +48,17 @@ p.settle(function () {
     // list's scrollTop is what it puts back; a list that is new starts at 0 on a TV by itself.
     var rowsEl = p.el('rows'), top = 262, put = [];
     Object.defineProperty(rowsEl, 'scrollTop', { get: function () { return top; }, set: function (v) { put.push(v); top = v; } });
-    p.press('', { 'data-act': 'selfack' });
+    p.press('', { 'data-act': 'selflater' });
+    if (p.el('pop').className !== 'pop' || p.html('pop')) fail('OK left the question standing');
+    // The same list built again (an app went off the TV meanwhile): back where it stood.
+    delete INSTALLED.LitePkg001;
+    p.wake();
     p.settle(function () {
         html = p.html('page');
         if (put.length !== 1 || put[0] !== 262) fail('the same list built again was not put back where it stood: ' + JSON.stringify(put));
         put.length = 0;
-        if (html.indexOf('data-act="selfack"') >= 0) fail('Got it left the notice');
-        if (!/Good (morning|afternoon|evening)/.test(html)) fail('the greeting did not come back after Got it');
+        if (p.html('pop')) fail('the question came back after it was answered');
+        if (p.asked.indexOf('/selfupdate/ack') < 0) fail('OK did not put the marker away');
 
         // One category: its heading above the list, the list lines of cards only.
         p.press('', { 'data-chip': 'media' });
@@ -96,14 +100,48 @@ function landed() {
         with_({ from: '0.0.1', to: '0.0.2', lines: [] }, function (q, html) {
             if (html.indexOf('class="notice') >= 0 || q.el('toast').textContent) fail('a marker of an update that was followed by another says something');
             if (q.asked.indexOf('/selfupdate/ack') < 0) fail('a marker of an update that was followed by another was not put away');
+            newer();
+        });
+    });
+}
+// A newer TV-Store in the catalog: asked once, in the middle of the screen. Update now installs it
+// as a self-update, Later holds for that version.
+function newer() {
+    var cat = JSON.parse(JSON.stringify(CATALOG));
+    cat.providers.push(provider('tvstore', 'TV-Store.wgt', 'A2STVStore', '9.9.9'));
+    function open(then) {
+        var g = JSON.parse(JSON.stringify(PING)); g.selfUpdate = null;
+        var q = page({ catalog: cat, installed: { A2STVStore: '0.0.0' }, answer: function (method, path) { return path === '/ping' ? g : null; } });
+        q.settle(function () { then(q); });
+    }
+    open(function (q) {
+        var pop = q.html('pop');
+        if (pop.indexOf('TV-Store v9.9.9 is out') < 0 || pop.indexOf('data-act="selfnow"') < 0 || pop.indexOf('data-act="selflater"') < 0 || count(pop, '<button') !== 2) fail('a newer TV-Store is not asked about with Update now and Later: ' + pop);
+        if (q.html('page').indexOf('class="notice') >= 0) fail('a newer TV-Store still shows as a notice');
+        q.press('', { 'data-act': 'selfnow' });
+        q.settle(function () {
+            if (q.installs.length !== 1 || q.installs[0].packageId !== 'A2STVStore' || q.installs[0].selfUpdate !== true || q.installs[0].toVersion !== '9.9.9') fail('Update now did not start the self-update: ' + JSON.stringify(q.installs));
+            if (q.html('pop')) fail('the question stayed after Update now');
+            open(function (q) {
+                q.press('', { 'data-act': 'selflater' });
+                if (q.html('pop')) fail('Later left the question standing');
+                q.wake();
+                q.settle(function () {
+                    if (q.html('pop')) fail('the question came back after Later');
+                    if (q.installs.length) fail('Later installed something');
+                    (function () {
                 clearTimeout(WD);
                 console.log('PASS');
                 console.log('  an update of TV-Store that landed is said in a toast, not in a notice');
-                console.log('  a notice stands in the greeting\'s place, and Got it brings the greeting back');
+                console.log('  a newer TV-Store is asked about once: Update now installs it, Later holds for that version');
+                console.log('  an update of TV-Store that did not land is asked about in the middle of the screen, with one answer');
                 console.log('  one category has its heading above a list of lines of cards');
                 console.log('  a list built again stands where it stood, another list starts at its top');
                 console.log('  apps without a catalog icon show the one they have on the TV');
                 process.exit(0);
+                    })();
+                });
+            });
         });
     });
 }

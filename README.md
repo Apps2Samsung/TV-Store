@@ -629,8 +629,10 @@ Press **▲** at the top of the list to reach **Settings**. The switches are rem
   start finds the marker, with the last log lines of the run that sent it on `/ping`
   (`selfUpdate: { from, to, at, certificate, lines }`) until it is put away
   (`POST /selfupdate/ack`): an update that landed is said in a line that shows for a few
-  seconds, one that did not land in a notice with **Got it**. It is never part of **Update all**, and not offered for a copy
-  Apps2Samsung installed under another package id. The notice adds the last log line
+  seconds, one that did not land in a question in the middle of the screen with **OK**. A newer
+  TV-Store in the catalog is asked about the same way, once per start: **Update now** installs it
+  (also with the switch off, since it is asked for), **Later** holds for that version. It is never part of **Update all**, and not offered for a copy
+  Apps2Samsung installed under another package id. The question about an update that did not land adds the last log line
   and says to update from Apps2Samsung.
 
 Below the switches, **Signing certificates** (above) and **Sources**

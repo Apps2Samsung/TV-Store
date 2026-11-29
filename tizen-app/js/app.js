@@ -97,7 +97,7 @@
     var NO_HASH = 'has no published hash, so the TV cannot check the download';
 
     var $ = function (id) { return document.getElementById(id); };
-    var appEl = $('app'), pageEl = $('page'), sheetEl = $('sheet'), searchEl = $('search');
+    var appEl = $('app'), pageEl = $('page'), sheetEl = $('sheet'), popEl = $('pop'), searchEl = $('search');
 
     // ---- state ------------------------------------------------------------------------------------
     var catalogApps = [];      // every app in the catalog, before the Settings filters
@@ -1409,11 +1409,63 @@
     // version came before that (#126).
     var selfResult = null;
     function selfOutcome(mark) { return mark && mark.to && mark.to === VERSION ? 'landed' : mark && mark.from && mark.from === VERSION ? 'not-landed' : 'unknown'; }
-    function selfResultHtml() {
-        if (!selfResult) return '';
-        var m = selfResult.mark, o = selfResult.outcome, last = m.lines && m.lines.length ? m.lines[m.lines.length - 1].replace(/^\S+\s+/, '') : '';
-        var text = 'The update to v' + (m.to || '?') + ' did not land; this is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' Update it from Apps2Samsung on a phone or PC.';
-        return '<div class="notice row bad"><span>' + esc(text) + '</span><button class="btn f" data-k="selfack" data-act="selfack">Got it</button></div>';
+    // What there is to say about TV-Store's own version, when the catalog has a newer one:
+    // { app, vIdx, latest, own, here, renamed }. here: this TV can install it from this screen.
+    // A copy a head installed under another package id is listed by the platform under that id, so
+    // state() cannot see it: the catalog's version is held against our own, and the update is the
+    // head's to do (an install from here would land a second TV-Store).
+    function selfNews() {
+        var me = self(), ms = me ? state(me) : null;
+        if (ms && ms.update) {
+            var v = me.variants[ms.variant];
+            return { app: me, vIdx: ms.variant, latest: ms.latest, own: ms.version, renamed: false,
+                     here: !!(ms.known && v && !v.needsHead && fits(v) && !selfRenamed() && armed() && !signPlan(v).missing && !settingsBlock(me, v, ms)) };
+        }
+        if (me && selfRenamed()) {
+            var own = (selfInfo() || {}).version || '', latest = me.variants[0] ? me.variants[0].version : '';
+            if (own && latest && newer(latest, own)) return { app: me, vIdx: 0, latest: latest, own: own, here: false, renamed: true };
+        }
+        return null;
+    }
+    // It is said in the middle of the screen, once per start, with one answer (#126). It stood where
+    // the greeting stands, as a notice with a Got it: one for an update that did not land and one
+    // for the version that is out, to be answered one after the other. Later holds for that version
+    // (hideSelfNotice, #43); the On the TV row and the app's page keep saying it. Not while "Update
+    // TV-Store automatically" is about to do it by itself.
+    var popup = null, popReturn = null, selfAsked = '';
+    function selfAsk() {
+        if (popup || sheet || loading || problem || !armed() || view !== 'install' || (job && job.running)) return;
+        var news = selfNews();
+        if (selfResult) popup = { kind: 'failed', mark: selfResult.mark, news: news };
+        else if (news && settings.hideSelfNotice !== news.latest && selfAsked !== news.latest
+                 && !(settings.autoUpdateSelf && news.here && selfCan(news.app) && !autoWaits(news.app, state(news.app)))) popup = { kind: 'out', news: news };
+        else return;
+        if (news) selfAsked = news.latest;
+        popReturn = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-k') : null;
+        var n = popup.news, m = popup.mark, last = m && m.lines && m.lines.length ? m.lines[m.lines.length - 1].replace(/^\S+\s+/, '') : '';
+        var how = 'Update it from Apps2Samsung on a phone or PC (On the TV, Update).';
+        popEl.innerHTML = popup.kind === 'failed'
+            ? popHtml(true, 'The update to v' + (m.to || '?') + ' did not land', 'This is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' ' + how, [['selflater', 'OK']])
+            : n.here ? popHtml(false, 'TV-Store v' + n.latest + ' is out', 'This TV has v' + n.own + '. TV-Store closes while it updates; open it again after a minute.', [['selfnow', 'Update now'], ['selflater', 'Later']])
+            : popHtml(false, 'TV-Store v' + n.latest + ' is out', 'This TV has v' + n.own + '. ' + (n.renamed ? 'This copy was installed under another package id by Apps2Samsung. ' : '') + how, [['selflater', 'OK']]);
+        popEl.className = 'pop on';
+        var first = popEl.querySelector('.btn.f');
+        if (first) focusOnly(first);
+    }
+    function popHtml(bad, title, text, btns) {
+        return '<div class="popbox' + (bad ? ' bad' : '') + '"><div class="eyebrow">TV-Store</div><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="popbtns">'
+            + btns.map(function (b, i) { return '<button class="btn' + (i === 0 ? ' primary' : '') + ' f" data-k="' + b[0] + '" data-act="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div></div>';
+    }
+    function closePop() { popup = null; popEl.className = 'pop'; popEl.innerHTML = ''; }
+    // OK, Later and RETURN: an update that did not land is put away, and the version it was about
+    // is not asked about again.
+    function answerPop() {
+        var p = popup;
+        if (!p) return;
+        if (p.kind === 'failed') { selfResult = null; xhr('POST', '/selfupdate/ack', { version: VERSION }, function () {}); }
+        if (p.news) { settings.hideSelfNotice = p.news.latest; saveSettings(); }
+        closePop();
+        focusKey(popReturn) || focusFirst();
     }
     function updates() { return catalogApps.filter(function (x) { return state(x).update; }); }
     function onTv() { return catalogApps.filter(function (x) { return state(x).installed; }); }
@@ -1757,26 +1809,11 @@
             pageEl.innerHTML = h; return;
         }
 
-        // TV-Store is in its own catalog: say so when a newer one is there (like Moonfin's update
-        // popup, but from the signed catalog instead of the GitHub API). Not installable from here
-        // (#41): the installer would stop the service doing it. Nothing to do on the TV, so the banner
-        // has a Got it that hides it for that version (#43); the On the TV row and the sheet keep
-        // saying it. It comes back for the next release.
-        var me = self(), ms = me ? state(me) : null, selfLatest = '', selfText = '';
-        if (ms && ms.update) { selfLatest = ms.latest; selfText = 'TV-Store v' + ms.latest + ' is out (this is v' + ms.version + '). ' + (selfCan(me) ? 'Find it under On the TV and press Update. ' + SELF_TRY : SELF_HOW); }
-        else if (me && selfRenamed()) {
-            // Installed under another package id: the platform lists this copy under that id, so
-            // state() cannot see it. Compare the catalog's version with our own and send the user to
-            // the head that renamed it rather than install a second TV-Store from here.
-            var own = (selfInfo() || {}).version || '', latest = me.variants[0] ? me.variants[0].version : '';
-            if (own && latest && newer(latest, own)) { selfLatest = latest; selfText = 'TV-Store v' + latest + ' is out (this is v' + own + '). This copy was installed under another package id by Apps2Samsung, so update it from Apps2Samsung (On the TV, Update) rather than from here.'; }
-        }
         // What the store has to say goes where the greeting stands (#126): as a line of its own above
         // it, one notice took the room of a whole row of cards. One at a time: a second one waits
-        // until the first is answered, since as a line of its own it took that row after all
-        // ("TV-Store updated itself" left standing, and then "TV-Store v... is out").
+        // until the first is answered, since as a line of its own it took that row after all.
+        // What TV-Store says about its own version is not among them: selfAsk().
         var notes = [];
-        if (selfResult) notes.push(selfResultHtml());
         // A breaking change in the catalog's format is announced 30 days ahead, so an up-to-date
         // TV-Store never sees this; one left behind keeps working on what it understands.
         if (catalogNewer) notes.push('<div class="notice bad">' + esc('The app catalog uses a newer format (version ' + catalogNewer + ') than this TV-Store understands. Update TV-Store from Apps2Samsung on a phone or PC (On the TV, Update). Until then some apps may be missing or shown wrongly; what it installs is still checked against the signed catalog.') + '</div>');
@@ -1786,8 +1823,6 @@
                 + '<button class="btn f" data-k="movedadd:' + esc(g.url) + '" data-act="movedadd" data-url="' + esc(g.url) + '" data-fp="' + esc(g.fingerprint) + '" data-name="' + esc(g.apps[0].name) + '">' + (g.source ? 'Take updates from there' : 'Add source') + '</button>'
                 + '<button class="btn f" data-k="movedlater:' + esc(g.url) + '" data-act="movedlater" data-url="' + esc(g.url) + '">Not now</button></div>');
         });
-        if (selfLatest && settings.hideSelfNotice !== selfLatest)
-            notes.push('<div class="notice row"><span>' + esc(selfText) + '</span><button class="btn f" data-k="dismissself" data-act="dismissself" data-v="' + esc(selfLatest) + '">Got it</button></div>');
         var lead = !query && notes.length ? notes[0] : '';
 
         if (!hover || apps.indexOf(hover) < 0) hover = apps[0] || null;
@@ -2098,10 +2133,12 @@
     function renderPage() {
         renderHeader();
         if (view === 'tv') { storeHtml = null; renderTv(); } else { tvHtml = null; renderStore(); }
+        selfAsk();
     }
 
     // ---- the sheet (C2, C3, C4, Settings) --------------------------------------------------------
     function openSheet(s) {
+        if (popup) closePop();
         if (!sheet) returnFocus = document.activeElement && document.activeElement.getAttribute('data-k');
         sheet = s; renderSheet(true);
     }
@@ -2715,7 +2752,7 @@
     }
 
     function startInstall(x, vIdx, opts) {
-        if ((job && job.running) || (isSelf(x) && !selfCan(x))) return;
+        if ((job && job.running) || (isSelf(x) && !selfCan(x) && !(opts && opts.selfNow))) return;
         var v = x.variants[vIdx], st = state(x), replace = !!(opts && opts.replace);
         job = { app: x, v: v, vIdx: vIdx, update: st.installed && st.known && st.variant === vIdx, replace: replace, running: true, finished: false, ok: false, step: 0, bytes: 0, line: '', error: null, code: null, started: Date.now(), plan: signPlan(v), certificate: '', level: '',
                 auto: !!(opts && opts.auto), quiet: !!(opts && opts.quiet), latest: st.latest || v.version || '' };
@@ -2888,8 +2925,16 @@
             case 'author': var by = sheet.app.author; closeSheet(function () { searchFor(by); }); return;
             case 'pin': togglePin(sheet.app, sheet.v); renderPage(); renderSheet(); focusKey('pin'); return;
             case 'retry': location.reload(); return;
-            case 'selfack': selfResult = null; xhr('POST', '/selfupdate/ack', { version: VERSION }, function () {}); renderPage(); focusFirst(); return;
-            case 'dismissself': settings.hideSelfNotice = el.getAttribute('data-v') || ''; saveSettings(); renderPage(); focusFirst(); return;
+            case 'selflater': answerPop(); return;
+            case 'selfnow':
+                // Read again: the catalog may have been built anew since the question was put.
+                var pn = popup ? selfNews() : null;
+                closePop();
+                // An app's own update may have started behind the question (it runs without a sheet):
+                // that one first, and the question comes back when it is done.
+                if (job && job.running) { selfAsked = ''; toast(job.app.name + ' is being installed. TV-Store asks again when that is done.'); focusKey(popReturn) || focusFirst(); return; }
+                if (pn && pn.here) startInstall(pn.app, pn.vIdx, { selfNow: true });
+                return;
             case 'allvars': sheet.all = true; renderSheet(); focusKey('var:' + sheet.v); return;
             case 'install': if (!el.disabled) startInstall(sheet.app, sheet.v, { switchSource: !!heldElsewhere(sheet.app, sheet.app.variants[sheet.v]) }); return;
             case 'open': var s = state(sheet.app); launch(tvAppId(sheet.app.variants[s.variant])); return;
@@ -2938,7 +2983,7 @@
     }
 
     // ---- focus and spatial navigation -------------------------------------------------------------
-    function scope() { return sheet ? sheetEl : appEl; }
+    function scope() { return popup ? popEl : sheet ? sheetEl : appEl; }
     function focusables() {
         var list = Array.prototype.slice.call(scope().querySelectorAll('.f'));
         return list.filter(function (el) { return !el.disabled && el.offsetParent !== null; });
@@ -2957,6 +3002,9 @@
     }
     function focus(el) {
         if (!el) return;
+        // Behind the question about TV-Store's own version nothing takes the focus; what asked for
+        // it gets it when the question is answered.
+        if (popup && !closest(el, 'pop')) { if (el.getAttribute && el.getAttribute('data-k')) popReturn = el.getAttribute('data-k'); return; }
         focusOnly(el);
         reveal(el);
         if (el.getAttribute && el.getAttribute('data-app') && view === 'install' && !sheet) {
@@ -3144,6 +3192,7 @@
     }
 
     function back() {
+        if (popup) { answerPop(); return; }
         if (sheet) {
             if (sheet.mode === 'settings' && confirmingAdult) { confirmingAdult = false; renderSheet(); focusKey('opt:showAdult'); return; }
             if (sheet.mode === 'source') { answerOffer(false); return; }
