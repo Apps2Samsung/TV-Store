@@ -72,7 +72,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.49';
+    var VERSION = '0.3.50';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -236,7 +236,8 @@
     var storeHtml = null;      // what the store page was last built from, null when the page shows something else
     var selHtml = '';          // the Selected card as the page has it
     var rowsFit = 0;           // how many rows of cards the store shows at once; 0 when it is not laid out in rows
-    var linesFit = 0, linePitch = 0;   // one category or a search: how many lines of cards show at once, and a line's height with its gap; 0 when not laid out so
+    var lineStops = [], linesRoom = 0, lineFirst = 0;   // one category or a search: its lines of cards (lineStopsOf()), the room the list has for them, and the first line it shows; no lines when not laid out so
+    var linesHead = null;      // what the heading above those lines says for the first list: it names the list the first shown line is in
     var LINE_ROOM = 12;        // what shows under the last line: room for the card under the focus, which is a little larger
     var tvHtml = null;         // what the On the TV page was last built from, null when the page shows something else
     var confirmingAdult = false;
@@ -1785,6 +1786,12 @@
         var rows = $('rows');
         if (!rows || !at || at.mode !== chip + '|' + query) return;
         Array.prototype.forEach.call(rows.querySelectorAll('.strip'), function (s) { var id = s.getAttribute('data-row'); if (id && at.strips[id]) s.scrollLeft = at.strips[id]; });
+        if (lineStops.length) {
+            var first = 0, near = 1e9;
+            lineStops.forEach(function (l, n) { var d = Math.abs(l.start - at.top); if (d < near) { near = d; first = n; } });
+            showLines(rows, first);
+            return;
+        }
         rows.scrollTop = at.top;
     }
     // The rows of cards show as whole rows (#126): the list is as high as the rows that fit, plus the
@@ -1793,19 +1800,64 @@
     // take a line of their own.
     // The cards of one category or of a search stand in lines of six, and the list is as high as the
     // lines that fit: it showed two lines and the top half of a third.
+    // A search can have a second list under its results, "No longer in the catalog", with a heading
+    // of its own. Its lines do not stand a whole number of lines under the first one, so each line
+    // is measured where it stands: a list as high as two lines of results showed the last results
+    // and three quarters of the removed apps under them (#126).
+    // The heading above the list, which stays where it is while the list moves.
+    function listHead() {
+        for (var n = pageEl.firstElementChild; n; n = n.nextElementSibling) if (n.classList.contains('shead')) return n;
+        return null;
+    }
+    function lineStopsOf(rows, pad) {
+        var base = rows.scrollTop - rows.getBoundingClientRect().top - pad, out = [], above = listHead();
+        Array.prototype.forEach.call(rows.querySelectorAll('.sect.lines'), function (sect) {
+            var strip = sect.querySelector('.strip'), head = sect.querySelector('.shead'), cur = null;
+            if (!strip) return;
+            var st = strip.getBoundingClientRect().top + base;
+            Array.prototype.forEach.call(strip.querySelectorAll('.card'), function (c) {
+                var top = Math.round(st + c.offsetTop);
+                if (!cur || top !== cur.top) {
+                    // start: where the list stands to show this line first, and head: the heading
+                    // of the list it is in. The heading above the list says it then (showLines());
+                    // with no heading there, the first line of a list brings its own along.
+                    cur = { top: top, start: !cur && head && !above ? Math.round(head.getBoundingClientRect().top + base) : top, bottom: top + c.offsetHeight, head: head, cards: [] };
+                    out.push(cur);
+                }
+                cur.cards.push(c);
+            });
+        });
+        return out;
+    }
+    // Show the list from this line on, as high as the whole lines that fit from there. The heading
+    // above the list is the one of the list its first line is in.
+    function showLines(rows, first) {
+        var pad = parseFloat(window.getComputedStyle(rows).paddingTop) || 0, s = lineStops[first], last = first, above = listHead();
+        while (last + 1 < lineStops.length && lineStops[last + 1].bottom - s.start + LINE_ROOM <= linesRoom) last++;
+        lineFirst = first;
+        if (above) {
+            if (linesHead === null) linesHead = above.innerHTML;
+            var say = s.head ? s.head.innerHTML : linesHead;
+            if (above.innerHTML !== say) above.innerHTML = say;
+            // The list's own heading then stands right above its first line, at the list's edge,
+            // where its lower edge would show: it is said above already.
+            lineStops.forEach(function (l) { if (l.head) l.head.style.visibility = l.head === s.head ? 'hidden' : ''; });
+        }
+        rows.style.maxHeight = Math.round(pad + lineStops[last].bottom - s.start + LINE_ROOM) + 'px';
+        if (rows.scrollTop !== s.start) rows.scrollTop = s.start;
+    }
     function fitRows() {
         var rows = $('rows');
-        rowsFit = 0; linesFit = 0;
+        rowsFit = 0; lineStops = []; linesRoom = 0; lineFirst = 0; linesHead = null;
         if (!rows) return;
         rows.style.maxHeight = '';
         var sects = rows.querySelectorAll('.sect');
         if (!sects.length) return;
         var pad = parseFloat(window.getComputedStyle(rows).paddingTop) || 0, room = rows.clientHeight - pad;
         if (sects.length && sects[0].classList.contains('lines')) {
-            var c = sects[0].querySelector('.card'), under = c ? parseFloat(window.getComputedStyle(c).marginBottom) || 0 : 0, lp = c ? c.offsetHeight + under : 0;
-            if (!(lp > 0) || !(room > 0)) return;
-            linesFit = Math.max(1, Math.floor((room + under - LINE_ROOM) / lp)); linePitch = lp;
-            rows.style.maxHeight = Math.round(pad + linesFit * lp - under + LINE_ROOM) + 'px';
+            if (!(room > 0)) return;
+            lineStops = lineStopsOf(rows, pad); linesRoom = room;
+            if (lineStops.length) showLines(rows, 0);
             return;
         }
         if (sects.length < 2 || sects[0].classList.contains('grid')) return;
@@ -1898,7 +1950,7 @@
             var gq = goneMatches(q);
             h += found.length ? section('search', '', found, true, false)
                 : gq.length ? '' : '<div class="empty">Nothing in the catalog matches “' + esc(query) + '”.</div>';
-            if (gq.length) h += '<div class="sect grid"><div class="shead"><span class="t">No longer in the catalog</span><span class="n">' + gq.length + '</span></div>'
+            if (gq.length) h += '<div class="sect grid lines"><div class="shead"><span class="t">No longer in the catalog</span><span class="n">' + gq.length + '</span></div>'
                 + '<div class="strip"><div class="cards">' + gq.map(goneCard).join('') + '</div></div></div>';
         }
         if (!apps.length) h += srcFilter !== 'all' && !query ? '<div class="empty">' + esc(sourceName(srcFilter) + ' has no apps to show here.') + '</div>' : '<div class="empty">No apps to show. The gear at the top has the Settings.</div>';
@@ -3175,10 +3227,14 @@
                 return;
             }
             // One category or a search (#126): the list moves by whole lines of cards.
-            if (sect && linesFit && box.id === 'rows' && sect.classList.contains('lines')) {
-                var c0 = sect.querySelector('.card'), line = Math.round((el.offsetTop - c0.offsetTop) / linePitch), firstLine = Math.round(box.scrollTop / linePitch);
-                if (line < firstLine) firstLine = line; else if (line > firstLine + linesFit - 1) firstLine = line - linesFit + 1;
-                if (box.scrollTop !== firstLine * linePitch) box.scrollTop = firstLine * linePitch;
+            // The list shows from the first line that still leaves this card's line whole.
+            if (sect && lineStops.length && box.id === 'rows' && sect.classList.contains('lines')) {
+                var line = -1, firstLine = lineFirst;
+                lineStops.forEach(function (l, n) { if (l.cards.indexOf(el) >= 0) line = n; });
+                if (line < 0) return;
+                if (line < firstLine) firstLine = line;
+                else while (firstLine < line && lineStops[line].bottom - lineStops[firstLine].start + LINE_ROOM > linesRoom) firstLine++;
+                showLines(box, firstLine);
                 return;
             }
             if (sect) { var sr2 = sect.getBoundingClientRect(); if (r.top - sr2.top < 90) top = sr2.top + m - 6; }
