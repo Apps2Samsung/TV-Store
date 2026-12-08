@@ -922,6 +922,25 @@ does not list goes under "Other", and so does every app when the catalog names n
 a catalog without `categories` keeps the seven built-in ones, and a category without a colour
 gets one from the built-in palette. Both fields come through Apps2Samsung's `resolved.json`.
 
+## Recently added, recently updated
+
+Before the category rows the store shows two rows of its own (#178, since 0.3.51), ten apps each:
+
+- **Recently added**: the newest apps of the community catalog, newest first and by name within a
+  day. The catalog says per file the day its app came in (`added`, a UTC date as `YYYY-MM-DD`). An
+  app with several files is as old as its first one, so a new variant does not make an old app
+  new. A file without `added`, or with something that is not such a date, counts as old.
+- **Recently updated**: the apps whose file changed last, by the bundle its download names
+  (`community-<n>`, highest first). Apps the row above shows already are skipped, and so is
+  everything from the oldest bundle in the catalog: a catalog whose files all come from one bundle
+  says nothing about which changed last.
+
+A row with nothing to show is left out, so a catalog without `added` has no "Recently added".
+An app added in the 14 days before the catalog was signed has a **New** badge until it is on the
+TV. The days count from the catalog's own date (`generatedAt`), not from the TV's clock, which can
+be wrong. Apps from the manifest providers and from independent repositories carry neither a date
+nor a bundle number and are in neither row.
+
 ## When the service stops
 
 The TV can stop TV-Store's background service while TV-Store stays open, as when the TV goes to
