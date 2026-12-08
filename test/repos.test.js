@@ -70,6 +70,12 @@ payload.providers[0].category = 'launcher';
 if (repos.schemaProblem(payload, []) !== null) fail('a category id the TV does not know yet must be accepted: ' + repos.schemaProblem(payload, []));
 ['Media', 'bad cat', '', 7, undefined].forEach(function (c) { payload.providers[0].category = c; if (!repos.schemaProblem(payload, [])) fail('category ' + JSON.stringify(c) + ' must be refused'); });
 
+// Flags (#176): paid and freemium are known, and a flag a later catalog adds does not cost the
+// repository, it is left alone. Only the shape is checked: names, each once.
+payload.providers[0].category = 'media';
+[['paid'], ['closed-source', 'freemium'], ['root', 'some-later-label'], []].forEach(function (f) { payload.providers[0].flags = f; if (repos.schemaProblem(payload, []) !== null) fail('flags ' + JSON.stringify(f) + ' must be accepted: ' + repos.schemaProblem(payload, [])); });
+[['Paid'], [7], ['paid', 'paid'], ['a b'], 'paid'].forEach(function (f) { payload.providers[0].flags = f; if (!repos.schemaProblem(payload, [])) fail('flags ' + JSON.stringify(f) + ' must be refused'); });
+
 // What Apps2Samsung hands over (Send sources to TV).
 var ok = repos.normalizeSource({ url: 'https://owner.github.io/tizen/repository.json.signed', repositoryId: 'io.github.owner.tizen', fingerprint: test.fingerprint.toUpperCase(), name: 'Owner\'s apps|x' });
 if (!ok.source || ok.source.fingerprint !== test.fingerprint || ok.source.name !== 'Owner\'s apps x' || ok.source.publicKeyPem) fail('normalizeSource: ' + JSON.stringify(ok));
