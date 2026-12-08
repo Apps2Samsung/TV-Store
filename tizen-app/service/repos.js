@@ -25,7 +25,9 @@ var MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 var MAX_AHEAD_MS = 3600 * 1000;
 var MIN_KEY_BITS = 3072;
 var SCHEMA_VERSIONS = [1];
-var FLAGS = ['root', 'closed-source', 'self-updating'];
+// A flag is a word like root, closed-source, self-updating, paid or freemium. One this version does
+// not know is left alone (#176), as in the official catalog: a new label must not cost the repository.
+var FLAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 var RSA_OID = '2a864886f70d010101';   // 1.2.840.113549.1.1.1, rsaEncryption
 
 var RE = {
@@ -140,7 +142,7 @@ function schemaProblem(m, urls) {
         if (p.adult !== undefined && typeof p.adult !== 'boolean') return at + '.adult must be true or false';
         if (p.flags !== undefined) {
             if (!Array.isArray(p.flags)) return at + '.flags must be a list';
-            for (var f = 0; f < p.flags.length; f++) if (FLAGS.indexOf(p.flags[f]) < 0 || p.flags.indexOf(p.flags[f]) !== f) return at + '.flags may hold ' + FLAGS.join(', ') + ', each once';
+            for (var f = 0; f < p.flags.length; f++) if (!str(p.flags[f], FLAG, 32, 1) || p.flags.indexOf(p.flags[f]) !== f) return at + '.flags must hold flag names (lower-case letters, digits, -), each once';
         }
         if (p.cert_level !== undefined && p.cert_level !== 'public' && p.cert_level !== 'partner') return at + '.cert_level must be public or partner';
         if (p.ok !== undefined && typeof p.ok !== 'boolean') return at + '.ok must be true or false';

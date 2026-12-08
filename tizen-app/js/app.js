@@ -1041,6 +1041,8 @@
                     if (v.icon && !x.icon) x.icon = v.icon;
                     if (v.certLevel === 'partner') x.partner = true;
                     if (e.adult) x.adult = true;
+                    v.price = priceOf(e.flags);
+                    if (v.price === 'paid' || (v.price && !x.price)) x.price = v.price;
                     var root = (e.flags || []).indexOf('root') >= 0;
                     if (root) x.root = true;
                     if (root) v.needsHead = 'gains root on the TV and needs Host PC IP changed afterwards';
@@ -1060,9 +1062,11 @@
             var x = app('p:' + p.id, info.name, info.category, info.description, ownerOf(p.source_url || p.url) || (src && src.maintainer) || '');
             if (src && p.adult === true) x.adult = true;
             if (src && (p.flags || []).indexOf('root') >= 0) x.root = true;
+            if (src) x.price = priceOf(p.flags);
             assets.forEach(function (a) {
                 var v = variant(null, a.name, a.browser_download_url, a.package_version, a.app_id, a.package_id, a.required_version, p.cert_level, iconOf(a), a.web_version);
                 v.app = x;
+                v.price = x.price;
                 if (a.beta && typeof a.beta === 'object') v.beta = betaInfo(v, a.beta.browser_download_url, a.beta.package_version, a.beta.package_id, a.beta.required_version, !!a.beta.digest);
                 if (!a.digest) v.needsHead = NO_HASH;
                 else if (x.root) v.needsHead = 'gains root on the TV and needs Host PC IP changed afterwards';
@@ -1659,6 +1663,11 @@
         });
     }).observe(appEl, { childList: true, subtree: true });
     function badge(cls, text) { return '<span class="badge ' + cls + '">' + esc(text) + '</span>'; }
+    // Pricing (#176): the catalog's flags say paid (stops working, or loses its main features, without
+    // payment) or freemium (the main job stays free). Neither is a free app, which gets no badge. An
+    // app with several files is paid when one of them is; a file's own row shows that file's.
+    function priceOf(flags) { flags = Array.isArray(flags) ? flags : []; return flags.indexOf('paid') >= 0 ? 'paid' : flags.indexOf('freemium') >= 0 ? 'freemium' : ''; }
+    function priceBadge(p) { return p === 'paid' ? badge('b-warn', 'Paid') : p === 'freemium' ? badge('b-mute', 'Freemium') : ''; }
     function subline(x) { return x.variants.length > 1 ? x.variants.length + ' variants' : (verOf(x.variants[0]) ? 'v' + verOf(x.variants[0]) : x.variants[0].file); }
     function cardBadges(x) {
         var st = state(x), b = srcBadge(x);
@@ -1668,6 +1677,7 @@
         if (tooNew(x)) b += badge('b-warn', 'Needs Tizen ' + lowestTizen(x));
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
+        b += priceBadge(x.price);
         if (x.partner) b += badge('b-mute', 'Partner certificate');
         if (x.needsHead) b += badge('b-mute', 'Phone or PC');
         return b;
@@ -1681,6 +1691,7 @@
         if (!fits(v)) b += badge('b-warn', 'Needs Tizen ' + v.tizen);
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
+        b += priceBadge(v.price);
         if (v.certLevel === 'partner') b += badge('b-mute', 'Partner');
         if (v.needsHead) b += badge('b-mute', 'Phone or PC');
         return b;
@@ -1722,6 +1733,7 @@
         else if (verOf(x.variants[0]) && !st.installed) b += badge('b-mute', 'v' + verOf(x.variants[0]));
         if (tooNew(x)) b += badge('b-warn', 'Needs Tizen ' + lowestTizen(x));
         if (x.adult) b += badge('b-warn', '18+');
+        b += priceBadge(x.price);
         if (x.needsHead) b += badge('b-mute', 'Phone or PC');
         return '<div class="selcard" id="selcard">' + tile(x, 110)
             + '<div class="selbody"><div class="eyebrow">Selected</div><div class="selname">' + esc(x.name) + '</div>'
@@ -2276,6 +2288,7 @@
         else if (st.installed && st.unknown) b += badge('b-mute', 'v' + st.latest + ' in the catalog');
         if (x.adult) b += badge('b-warn', 'Adults only (18+)');
         if (x.root) b += badge('b-warn', 'Gains root on the TV');
+        b += priceBadge(v.price);
         if (v.tizen) b += badge(fits(v) ? 'b-mute' : 'b-warn', 'Tizen ' + v.tizen + ' or newer');
         if (v.certLevel === 'partner') b += badge(levelsHeld().partner ? 'b-mute' : 'b-warn', 'Partner certificate');
         if (b) h += '<div class="badges">' + b + '</div>';
@@ -2625,7 +2638,7 @@
                 return { key: x.key, url: v.url || '', file: v.file || '', name: x.name, cat: knownCategory(x.category), author: x.author || '', desc: String(x.description || '').slice(0, 300),
                          source: x.source === 'official' ? '' : x.sourceName || '', icon: x.icon || '', installed: st.installed ? st.version || '' : null,
                          update: !!st.update, latest: st.installed ? st.latest || '' : verOf(v) || '', unknown: !!(st.installed && st.unknown), variant: x.variants.length > 1 ? v.label : '',
-                         adult: !!x.adult, root: !!x.root, partner: !!x.partner, can: !current && !why, why: why };
+                         adult: !!x.adult, root: !!x.root, price: v.price || '', partner: !!x.partner, can: !current && !why, why: why };
             }),
             job: job ? { key: job.app.key, name: job.app.name, update: !!job.update, step: job.step, running: !!job.running, ok: !!job.ok, error: job.error || null,
                          onTv: !!(job.error && /^(PACKAGE_ID_TAKEN|CERT_MISMATCH|SOURCE_SWITCH)$/.test(job.code || '')) } : null,

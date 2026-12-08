@@ -384,6 +384,10 @@ plays no part: TV-Store signs every package with your certificate, as always.
   catalog and the other sources carry on. Nothing installs from a source that did not verify.
 - `required_version` and the "Needs Tizen X" badge, Partner certificates (`cert_level`), 18+
   (`adult`) and root apps (`flags: ["root"]`) work for repository apps as for official ones.
+- Pricing: an app flagged `paid` (stops working, or loses its main features, without payment) or
+  `freemium` (the main job stays free) carries a "Paid" or "Freemium" badge, from the official
+  catalog and from a repository alike (since 0.3.51). A free app has no badge. A flag this version
+  does not know is left alone; before 0.3.51 it cost the whole repository.
 
 ### A newer catalog format
 

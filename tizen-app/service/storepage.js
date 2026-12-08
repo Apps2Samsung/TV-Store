@@ -122,7 +122,7 @@ function client() {
     function row(a) {
         var current = a.installed !== null && !a.update, more = badges(a);
         return '<div class="r' + (wanted === a.key ? ' hl' : '') + (open[a.key] ? ' open' : '') + '" id="app-' + esc(a.key) + '"><div class="rm" data-row="' + esc(a.key) + '">' + tile(a)
-            + '<div class="rb"><div class="nm">' + esc(a.name) + (a.adult ? '<span class="b warn">18+</span>' : '') + (a.root ? '<span class="b warn">root</span>' : '') + '</div><div class="mt">' + esc(meta(a)) + '</div>'
+            + '<div class="rb"><div class="nm">' + esc(a.name) + (a.adult ? '<span class="b warn">18+</span>' : '') + (a.root ? '<span class="b warn">root</span>' : '') + (a.price ? '<span class="b' + (a.price === 'paid' ? ' warn' : '') + '">' + (a.price === 'paid' ? 'Paid' : 'Freemium') + '</span>' : '') + '</div><div class="mt">' + esc(meta(a)) + '</div>'
             + (a.desc ? '<div class="ds">' + esc(a.desc) + '</div>' : '') + '</div>' + action(a) + '</div>'
             + (a.why && !pending(a) && (current || !a.can) ? '<div class="why">' + esc(a.why) + '</div>' : '')
             + (more ? '<div class="more">' + more + '</div>' : '') + '</div>';
