@@ -1014,7 +1014,7 @@
             if (!byKey[key]) {
                 byKey[key] = { key: key, name: name, category: knownCategory(category), description: description || '', author: author || '',
                                variants: [], needsHead: null, adult: false, root: false, partner: false, icon: '', source: sid, sourceName: src ? src.name : 'Official',
-                               added: '', rel: 0, dates: [] };
+                               added: '', dates: [] };
                 out.push(byKey[key]);
             }
             return byKey[key];
@@ -1044,7 +1044,7 @@
                     if (e.adult) x.adult = true;
                     v.price = priceOf(e.flags);
                     if (v.price === 'paid' || (v.price && !x.price)) x.price = v.price;
-                    if (!src) { x.dates.push(addedOf(e.added)); x.rel = Math.max(x.rel, releaseOf(a.browser_download_url)); }
+                    if (!src) x.dates.push(addedOf(e.added));
                     var root = (e.flags || []).indexOf('root') >= 0;
                     if (root) x.root = true;
                     if (root) v.needsHead = 'gains root on the TV and needs Host PC IP changed afterwards';
@@ -1100,23 +1100,16 @@
             return (a.source === 'official' ? 0 : 1) - (b.source === 'official' ? 0 : 1);
         });
     }
-    // Recently added and recently updated (#178). The community catalog says per file the day its
-    // app came into the catalog (`added`, a UTC date as YYYY-MM-DD), and its download names the
-    // bundle the file was last uploaded to (community-<n>): the first says what is new, the second
-    // what changed last. The manifest providers and the repositories say neither and stay out.
+    // Recently added (#178). The community catalog says per file the day its app came into the
+    // catalog (`added`, a UTC date as YYYY-MM-DD). The manifest providers and the repositories
+    // have no such date and stay out.
     var RECENT = 10, NEW_DAYS = 14;
     function addedOf(d) { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T00:00:00Z')) ? d : ''; }
-    function releaseOf(url) { var m = /\/releases\/download\/community-(\d{1,9})\//.exec(String(url || '')); return m ? parseInt(m[1], 10) : 0; }
-    function byNewest(field) { return function (a, b) { return a[field] !== b[field] ? (a[field] < b[field] ? 1 : -1) : a.sort !== b.sort ? (a.sort < b.sort ? -1 : 1) : 0; }; }
     // The newest apps of a list, newest first and by name within a day. None when no app has a date.
-    function recentlyAdded(list) { return list.filter(function (x) { return !!x.added; }).sort(byNewest('added')).slice(0, RECENT); }
-    // The apps whose file changed last, not the ones `skip` holds already. A catalog whose files
-    // all come from one bundle says nothing about which changed last, so only what came after the
-    // oldest bundle counts.
-    function recentlyUpdated(list, skip) {
-        var low = 0;
-        list.forEach(function (x) { if (x.rel && (!low || x.rel < low)) low = x.rel; });
-        return list.filter(function (x) { return x.rel > low && (skip || []).indexOf(x) < 0; }).sort(byNewest('rel')).slice(0, RECENT);
+    function recentlyAdded(list) {
+        return list.filter(function (x) { return !!x.added; }).sort(function (a, b) {
+            return a.added !== b.added ? (a.added < b.added ? 1 : -1) : a.sort !== b.sort ? (a.sort < b.sort ? -1 : 1) : 0;
+        }).slice(0, RECENT);
     }
     // New: added in the 14 days before the catalog was signed. Counted from the catalog's own date,
     // not from the TV's: a TV's clock can be years off.
@@ -1975,11 +1968,10 @@
                 if (pinnedNow.length || vetro) h += '<div class="sect"><div class="shead"><span class="t">Pinned</span><span class="n">' + (pinnedNow.length + (vetro ? 1 : 0)) + '</span>'
                     + '<span class="hintline">Pin an app from its page, or from On the TV</span></div>'
                     + '<div class="strip" data-row="pinned"><div class="cards">' + (vetro ? vetroCard() : '') + pinnedNow.map(function (p) { return pinCard(p.app, p.v); }).join('') + '</div></div></div>';
-                // The newest and the last changed apps, each a row of its own before the categories
-                // (#178), left out when the catalog has nothing to say about it.
-                var fresh = recentlyAdded(apps), changed = recentlyUpdated(apps, fresh);
+                // The newest apps, a row of their own before the categories (#178), left out when
+                // the catalog gives no app a date.
+                var fresh = recentlyAdded(apps);
                 if (fresh.length) h += section('recent-added', 'Recently added', fresh, false, false);
-                if (changed.length) h += section('recent-updated', 'Recently updated', changed, false, false);
                 cats.forEach(function (c) {
                     var list = apps.filter(function (x) { return x.category === c; });
                     h += section(c, catName(c), list, false, list.length > 6);

@@ -1,13 +1,11 @@
-/* Recently added and recently updated (#178), against the real page script (see page-harness.js):
+/* Recently added (#178), against the real page script (see page-harness.js):
  *   - an app is as new as the first of its files (`added`, YYYY-MM-DD): a new variant does not
  *     make an old app new, and a file without a date, or with something that is no date, is old;
  *   - "Recently added" holds the newest ten, newest first and by name within a day, and is left
  *     out when no app has a date;
  *   - "New" counts 14 days back from the day the catalog was signed, not from the TV's clock;
- *   - "Recently updated" goes by the bundle a file was last uploaded to (community-<n> in its
- *     download), skips what "Recently added" shows, and is left out when every file is from one
- *     bundle;
- *   - the manifest providers have neither and stay out of both rows. */
+ *   - the manifest providers have no date and stay out of the row;
+ *   - there is no row for what changed last: the bundle a file's download names is not read. */
 'use strict';
 var harness = require('./page-harness.js'), page = harness.page, fail = harness.fail;
 
@@ -64,38 +62,29 @@ test('the newest apps, newest first, by name within a day', function (done) {
         ['Newest', 'Alpha', 'Zeta'].forEach(function (n) { if (cardOf(html, 'recent-added', n).indexOf('b-new') < 0) fail(n + ' has no New badge'); if (cardOf(html, 'media', n).indexOf('b-new') < 0) fail(n + ' has no New badge in its category'); });
         ['Old', 'Grouped'].forEach(function (n) { if (cardOf(html, 'recent-added', n).indexOf('b-new') >= 0) fail(n + ' has a New badge'); });
         if (cardOf(html, 'media', 'Half').indexOf('b-new') >= 0) fail('an app with a file without a date is new');
-        // Updated: what is above the oldest bundle and not in the row above. Grouped is there already.
-        eq(row(html, 'recent-updated'), null, 'Recently updated next to a row that holds all of it');
-        if (html.indexOf('data-k="card:recent-added:p:moonfin"') >= 0 || html.indexOf('data-k="card:recent-updated:p:moonfin"') >= 0) fail('a manifest provider is in a row');
+        if (html.indexOf('data-k="card:recent-added:p:moonfin"') >= 0) fail('a manifest provider is in the row');
+        if (html.indexOf('Recently updated') >= 0) fail('the store has a row for what changed last');
         done();
     });
 });
 
-test('ten at most, and the rest of what changed goes to Recently updated', function (done) {
+test('ten at most', function (done) {
     var files = [], n;
     for (n = 1; n <= 12; n++) files.push(file('App' + (n < 10 ? '0' : '') + n, 1000 + n, '2026-11-' + (n < 10 ? '0' : '') + n));
     files.push(file('Base', 995, '2026-01-01'), file('Changed', 1020, '2026-01-02'), file('Other', 1020, '2026-01-02'));
     open(catalog(files), null, function (html) {
         eq(row(html, 'recent-added'), ['App12', 'App11', 'App10', 'App09', 'App08', 'App07', 'App06', 'App05', 'App04', 'App03'], 'Recently added');
-        eq(row(html, 'recent-updated'), ['Changed', 'Other', 'App02', 'App01'], 'Recently updated');
-        if (!(html.indexOf('data-row="recent-added"') < html.indexOf('data-row="recent-updated"') && html.indexOf('data-row="recent-updated"') < html.indexOf('data-row="media"'))) fail('the rows are not in order');
+        if (html.indexOf('Recently updated') >= 0) fail('the store has a row for what changed last');
         done();
     });
 });
 
-test('no dates: no Recently added, and Recently updated from the bundle numbers', function (done) {
-    open(catalog([file('One', 995), file('Two', 1013), file('Three', 1014), file('Four', 995), file('Five', 1013)]), null, function (html) {
+test('no dates: no row and no New badge', function (done) {
+    open(catalog([file('One', 995), file('Two', 1013), file('Three', 1014)]), null, function (html) {
         eq(row(html, 'recent-added'), null, 'Recently added without dates');
-        eq(row(html, 'recent-updated'), ['Three', 'Five', 'Two'], 'Recently updated');
+        eq(row(html, 'media'), ['One', 'Three', 'Two'], 'the category row');
+        if (html.indexOf('Recently updated') >= 0) fail('the store has a row for what changed last');
         if (html.indexOf('b-new') >= 0) fail('a New badge without a date');
-        done();
-    });
-});
-
-test('every file from one bundle: no Recently updated', function (done) {
-    open(catalog([file('One', 995), file('Two', 995)]), null, function (html) {
-        eq(row(html, 'recent-updated'), null, 'Recently updated');
-        eq(row(html, 'media'), ['One', 'Two'], 'the category row');
         done();
     });
 });
