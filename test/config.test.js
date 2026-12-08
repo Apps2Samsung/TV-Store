@@ -20,6 +20,9 @@ if (serviceId.indexOf(pkg + '.') !== 0) fail('service id "' + serviceId + '" is 
 // The TV starts the service when it starts (#158) and again when it dies (0.3.26).
 if (attr('tizen:service', 'on-boot') !== 'true') fail('the service is not started with the TV (on-boot)');
 if (attr('tizen:service', 'auto-restart') !== 'true') fail('the service is not started again when it dies (auto-restart)');
+// The version the page shows and reports is the package's: 0.3.51 was bumped in config.xml only.
+var shown = /var VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(__dirname, '../tizen-app/js/app.js'), 'utf8'));
+if (!shown || shown[1] !== attr('widget', 'version')) fail('app.js says version ' + (shown && shown[1]) + ', config.xml says ' + attr('widget', 'version'));
 
 console.log('PASS');
 console.log('  package    :', pkg);

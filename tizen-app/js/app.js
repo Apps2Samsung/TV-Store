@@ -72,7 +72,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.50';
+    var VERSION = '0.3.51';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -1013,7 +1013,8 @@
             if (src) key = 'r:' + src.id + ':' + key;
             if (!byKey[key]) {
                 byKey[key] = { key: key, name: name, category: knownCategory(category), description: description || '', author: author || '',
-                               variants: [], needsHead: null, adult: false, root: false, partner: false, icon: '', source: sid, sourceName: src ? src.name : 'Official' };
+                               variants: [], needsHead: null, adult: false, root: false, partner: false, icon: '', source: sid, sourceName: src ? src.name : 'Official',
+                               added: '', dates: [] };
                 out.push(byKey[key]);
             }
             return byKey[key];
@@ -1043,6 +1044,7 @@
                     if (e.adult) x.adult = true;
                     v.price = priceOf(e.flags);
                     if (v.price === 'paid' || (v.price && !x.price)) x.price = v.price;
+                    if (!src) x.dates.push(addedOf(e.added));
                     var root = (e.flags || []).indexOf('root') >= 0;
                     if (root) x.root = true;
                     if (root) v.needsHead = 'gains root on the TV and needs Host PC IP changed afterwards';
@@ -1082,6 +1084,10 @@
             var all = x.variants.every(function (v) { return !!v.needsHead; });
             x.needsHead = all ? x.variants[0].needsHead : null;
             x.sort = x.name.toLowerCase();
+            // Added on the day its first file was: a new variant does not make an old app new. A
+            // file without a date is an old one, and so is the app then.
+            x.added = x.dates.length && x.dates.indexOf('') < 0 ? x.dates.slice().sort()[0] : '';
+            delete x.dates;
         });
         return sortApps(out);
     }
@@ -1093,6 +1099,24 @@
             if (a.sort !== b.sort) return a.sort < b.sort ? -1 : 1;
             return (a.source === 'official' ? 0 : 1) - (b.source === 'official' ? 0 : 1);
         });
+    }
+    // Recently added (#178). The community catalog says per file the day its app came into the
+    // catalog (`added`, a UTC date as YYYY-MM-DD). The manifest providers and the repositories
+    // have no such date and stay out.
+    var RECENT = 10, NEW_DAYS = 14;
+    function addedOf(d) { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T00:00:00Z')) ? d : ''; }
+    // The newest apps of a list, newest first and by name within a day. None when no app has a date.
+    function recentlyAdded(list) {
+        return list.filter(function (x) { return !!x.added; }).sort(function (a, b) {
+            return a.added !== b.added ? (a.added < b.added ? 1 : -1) : a.sort !== b.sort ? (a.sort < b.sort ? -1 : 1) : 0;
+        }).slice(0, RECENT);
+    }
+    // New: added in the 14 days before the catalog was signed. Counted from the catalog's own date,
+    // not from the TV's: a TV's clock can be years off.
+    function isNew(x) {
+        var at = officialCat ? Date.parse(officialCat.generatedAt) : NaN;
+        if (!x || !x.added || isNaN(at)) return false;
+        return at - Date.parse(x.added + 'T00:00:00Z') < NEW_DAYS * 86400000;
     }
     // Every app: the official catalog's and those of each repository that verified (#82).
     function buildAll() {
@@ -1672,6 +1696,7 @@
     function cardBadges(x) {
         var st = state(x), b = srcBadge(x);
         if (st.installed) b += st.update ? badge('b-warn', 'Update') : badge('b-ok', 'Installed');
+        else if (isNew(x)) b += badge('b-new', 'New');
         var bv = x.variants.map(betaOf).filter(Boolean)[0];
         if (bv) b += badge('b-beta', 'Beta ' + bv.version);
         if (tooNew(x)) b += badge('b-warn', 'Needs Tizen ' + lowestTizen(x));
@@ -1729,6 +1754,7 @@
         var st = state(x), b = srcBadge(x);
         if (st.installed) b += st.update ? badge('b-warn', 'Update to v' + st.latest) : badge('b-ok', 'Installed' + (haveText(st) ? ' · ' + haveText(st) : ''));
         if (st.installed && st.unknown) b += badge('b-mute', 'v' + st.latest + ' in the catalog');
+        if (!st.installed && isNew(x)) b += badge('b-new', 'New');
         if (x.variants.length > 1) b += badge('b-mute', x.variants.length + ' variants');
         else if (verOf(x.variants[0]) && !st.installed) b += badge('b-mute', 'v' + verOf(x.variants[0]));
         if (tooNew(x)) b += badge('b-warn', 'Needs Tizen ' + lowestTizen(x));
@@ -1942,6 +1968,10 @@
                 if (pinnedNow.length || vetro) h += '<div class="sect"><div class="shead"><span class="t">Pinned</span><span class="n">' + (pinnedNow.length + (vetro ? 1 : 0)) + '</span>'
                     + '<span class="hintline">Pin an app from its page, or from On the TV</span></div>'
                     + '<div class="strip" data-row="pinned"><div class="cards">' + (vetro ? vetroCard() : '') + pinnedNow.map(function (p) { return pinCard(p.app, p.v); }).join('') + '</div></div></div>';
+                // The newest apps, a row of their own before the categories (#178), left out when
+                // the catalog gives no app a date.
+                var fresh = recentlyAdded(apps);
+                if (fresh.length) h += section('recent-added', 'Recently added', fresh, false, false);
                 cats.forEach(function (c) {
                     var list = apps.filter(function (x) { return x.category === c; });
                     h += section(c, catName(c), list, false, list.length > 6);
