@@ -1601,7 +1601,10 @@ function saveCerts(b) {
     CERTS = b; CERT_ERROR = null;
     for (var i = 0; i < CERT_DIRS.length; i++) {
         var f = path.join(CERT_DIRS[i], CERT_NAME);
-        try { fs.writeFileSync(f, JSON.stringify(b)); CERT_FILE = f; log('cert: stored in ' + f); return; }
+        // Written beside the file and moved over it: a service stopped in the middle of the write
+        // (the TV does that, and so does a test) used to leave an empty file, and with it a TV
+        // that had lost its certificate.
+        try { fs.writeFileSync(f + '.new', JSON.stringify(b)); fs.renameSync(f + '.new', f); CERT_FILE = f; log('cert: stored in ' + f); return; }
         catch (e) { CERT_ERROR = f + ': ' + e.message; log('cert: cannot write ' + CERT_ERROR); }
     }
 }
