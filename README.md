@@ -551,6 +551,12 @@ Press **▲** at the top of the list to reach **Settings**. The switches are rem
   with `SDB_BUSY` ("a phone or PC is connected to this TV through the relay") instead of blaming
   Host PC IP; close Apps2Samsung there, or wait, and install again.
 
+  A phone that slept, changed network or had Apps2Samsung killed leaves its connection open on the
+  TV without a word, and that used to keep the same phone out (`SDBD_BUSY`, naming its own
+  address) until the 30 minute idle timeout. Since 0.3.52 a client that connects again replaces
+  its own earlier connection once that one has been silent for 30 seconds; a connection that
+  spoke more recently is an install or a command in flight and is left alone.
+
   Updating TV-Store itself through the relay works, with one visible hiccup (Apps2Samsung#1005):
   the installer stops the running TV-Store to replace it, and the relay is TV-Store's own service,
   so the phone, PC or `sdb` session loses its connection the moment the install starts and never

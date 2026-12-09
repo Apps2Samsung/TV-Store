@@ -272,13 +272,42 @@ fake.start(SDB, {
                                             var st = relayC.status();
                                             relayC.stop(); h4.server.close();
                                             if (!st.lastFailure || st.lastFailure.code !== 'SDBD_BUSY' || st.lastFailure.reason.indexOf('installing an app') < 0) return done(new Error('a drop during TV-Store\'s own install must be SDBD_BUSY: ' + JSON.stringify(st.lastFailure)));
-                                            step10();
+                                            step9c();
                                         }, 50);
                                     });
                                 });
                             });
                         }, 50);
                     });
+                });
+            });
+        });
+    }
+
+    // 9c) The same client comes back while the relay still holds its earlier connection, silent for a
+    //     while (a phone that slept, an app that was killed: no close ever arrived). The relay closes
+    //     the old one and the new one gets sdbd, instead of SDBD_BUSY until the idle timeout.
+    function step9c() {
+        fake.start(0, { single: true, shell: function () { return 'ok\n'; } }, function (h5) {
+            var lines = [];
+            var relayD = new relayMod.Relay({ sdbPort: h5.server.address().port, staleMs: 80, handoverMs: 40, log: function (m) { lines.push(m); } });
+            relayD.start(0, function (err, port) {
+                if (err) return done(err);
+                var first = new sdb.SdbClient('127.0.0.1', port);
+                first.connect(function (err) {
+                    if (err) return done(new Error('the first session must connect: ' + err.message));
+                    setTimeout(function () {
+                        var second = new sdb.SdbClient('127.0.0.1', port);
+                        second.connect(function (err) {
+                            var st = relayD.status();
+                            second.end(); first.end();
+                            relayD.stop(); h5.server.close();
+                            if (err) return done(new Error('a client that comes back must replace its own silent connection: ' + err.message + ' ' + JSON.stringify(st.lastFailure)));
+                            if (st.failures !== 0 || st.sessions !== 1) return done(new Error('the old session must be gone without a failure: ' + JSON.stringify(st)));
+                            if (lines.join('\n').indexOf('connected again, closed its earlier connection') < 0) return done(new Error('the log must say the earlier connection was closed: ' + lines.join(' | ')));
+                            step10();
+                        });
+                    }, 200);
                 });
             });
         });

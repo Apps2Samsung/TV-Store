@@ -26,6 +26,8 @@ var net = require('net');
 
 var MAX_SESSIONS = 16;
 var IDLE_MS = 30 * 60 * 1000;   // sdb's transport connection sits silent between commands; be generous
+var STALE_MS = 30 * 1000;       // a client that connects again gives up its own connection once that one was silent this long
+var HANDOVER_MS = 250;          // sdbd needs a moment to let go of the connection that was just closed
 
 // The failure codes status().lastFailure.code can carry, with what each means for the person reading it.
 var CODES = {
@@ -65,6 +67,8 @@ function Relay(opts) {
     this.allow = normList(opts.allow);
     this.maxSessions = opts.maxSessions > 0 ? opts.maxSessions : MAX_SESSIONS;
     this.idleMs = opts.idleMs !== undefined ? opts.idleMs : IDLE_MS;   // 0 turns the idle timeout off
+    this.staleMs = opts.staleMs !== undefined ? opts.staleMs : STALE_MS;   // 0 never replaces a client's earlier connection
+    this.handoverMs = opts.handoverMs !== undefined ? opts.handoverMs : HANDOVER_MS;
     this.log = typeof opts.log === 'function' ? opts.log : function () {};
     this.onClient = typeof opts.onClient === 'function' ? opts.onClient : null;   // (ip, allowed) for every connection, before anything else
     this._server = null;
@@ -135,6 +139,31 @@ Relay.prototype._accept = function (client) {
         try { client.destroy(); } catch (e) {}
         return;
     }
+    // The same client is back while the relay still holds an earlier connection of its own that has
+    // been silent for a while: the client lost that one without closing it (a phone that slept or
+    // changed network, an app that was killed), or gave it up. sdbd takes one client at a time, so
+    // left alone the dead connection keeps every new one out until the idle timeout, 30 minutes.
+    // Close it and give sdbd a moment before the new one goes in. A connection that spoke recently
+    // is left alone: that is an install or a command in flight, and the newcomer reads SDBD_BUSY.
+    var replaced = 0, now = Date.now();
+    if (self.staleMs > 0) self._sessions.slice().forEach(function (s) {
+        if (s.ip !== ip || now - s.last < self.staleMs) return;
+        replaced++;
+        self.log('relay: ' + (ip || 'a client') + ' connected again, closed its earlier connection (silent for ' + Math.round((now - s.last) / 1000) + ' s)');
+        self._drop(s, s.outcome || 'replaced');
+    });
+    if (!replaced) return self._open(client, ip);
+    // Nothing reads the client until then, so what it sends in the meantime waits in the socket.
+    client.on('error', function () {});
+    setTimeout(function () {
+        if (!self._listening || client.destroyed) { try { client.destroy(); } catch (e) {} return; }
+        self._open(client, ip);
+    }, self.handoverMs);
+};
+
+// An accepted, allowed client gets its connection to sdbd.
+Relay.prototype._open = function (client, ip) {
+    var self = this;
     if (self._sessions.length >= self.maxSessions) {
         self._fail({ ip: ip }, 'BUSY', self._sessions.length + ' open');
         try { client.destroy(); } catch (e) {}
@@ -143,11 +172,11 @@ Relay.prototype._accept = function (client) {
     var upstream = net.connect(self.sdbPort, self.sdbHost);
     // up and down count the bytes each way; connected says the TCP connect to sdbd completed; outcome is
     // set once, 'served' or a failure code. Together they tell what happened when a side goes away.
-    var session = { client: client, upstream: upstream, closed: 0, ip: ip, up: 0, down: 0, connected: false, outcome: null, since: Date.now() };
+    var session = { client: client, upstream: upstream, closed: 0, ip: ip, up: 0, down: 0, connected: false, outcome: null, since: Date.now(), last: Date.now() };
     self._sessions.push(session);
     upstream.on('connect', function () { session.connected = true; });
-    client.on('data', function (d) { session.down += d.length; });
-    upstream.on('data', function (d) { session.up += d.length; if (!session.outcome) self._serve(session); });
+    client.on('data', function (d) { session.down += d.length; session.last = Date.now(); });
+    upstream.on('data', function (d) { session.up += d.length; session.last = Date.now(); if (!session.outcome) self._serve(session); });
     client.pipe(upstream);
     upstream.pipe(client);
     // When one side closes cleanly the other is ended, not destroyed: pipe() may still hold bytes
