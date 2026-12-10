@@ -386,17 +386,49 @@ function relayLoopbackSeen() {
     });
 }
 // At start, before anyone needs it: one handshake with sdbd on 127.0.0.1, closed straight away.
-function probeLoopback() {
+// One that fails is asked again (0.3.53): the TV starts this service by itself (on-boot), and one
+// second after that a 2022 set's sdbd closed the connection (ECONNRESET) although Host PC IP was
+// 127.0.0.1. The relay then stayed off for the whole run, and no phone could reach the TV until
+// it started again. So: again after PROBE_WAITS, and after that whenever the TV-Store screen
+// (/ping) or a phone or PC (GET /relay) asks, at most once per PROBE_GAP. A set whose Host PC IP
+// is another address turns each of these away the same way, which costs one connection.
+// A2S_PROBE_RETRY (ms, every wait) and A2S_PROBE_GAP (ms) shorten them for the tests.
+var PROBE_WAITS = [5000, 15000, 30000, 60000, 120000], PROBE_STEP = envMs('A2S_PROBE_RETRY', 0), PROBE_GAP = envMs('A2S_PROBE_GAP', 30000);
+var PROBE = { busy: false, last: 0, tries: 0, said: false };
+function probeLater() {
+    if (PROBE.tries >= PROBE_WAITS.length) return;
+    var t = setTimeout(probeLoopback, PROBE_STEP || PROBE_WAITS[PROBE.tries]);
+    PROBE.tries++;
+    if (t.unref) t.unref();
+}
+// asked: the screen or a phone asked, so this one is not a step of the waits after the start.
+function probeLoopback(asked) {
     // With the relay already decided there is still the TV's DUID to read, once (see learnDuid).
     var decided = RELAY_CFG.chosen || RELAY_CFG.enabled;
     if (decided && DUID) return;
+    if (PROBE.busy) return;
+    // TV-Store is installing: sdbd takes one connection at a time, and an install over loopback
+    // turns the relay on itself (connectSdb).
+    if (SDB_ACTIVE > 0) { if (asked !== true && !decided) probeLater(); return; }
+    PROBE.busy = true; PROBE.last = Date.now();
     var t = { host: sdbhosts.LOOPBACK, port: SDB_PORT, tunnel: false }, c = new sdb.SdbClient(t.host, t.port);
     c.connect(function (err) {
-        if (!err) { if (!SDB_WORKED) SDB_WORKED = t; return learnDuid(c, function () { c.end(); if (!decided) relayLoopbackSeen(); }); }
+        if (!err) { if (!SDB_WORKED) SDB_WORKED = t; return learnDuid(c, function () { c.end(); PROBE.busy = false; if (!RELAY_CFG.chosen && !RELAY_CFG.enabled) relayLoopbackSeen(); }); }
         c.end();
-        if (decided) return;
-        log('relay: off: sdbd does not take a connection on 127.0.0.1 (' + (err.code || err.message) + '), so Host PC IP is not 127.0.0.1 or Developer Mode is off; the switch in Settings turns the relay on');
+        PROBE.busy = false;
+        if (decided || RELAY_CFG.chosen || RELAY_CFG.enabled) return;
+        if (!PROBE.said) {
+            PROBE.said = true;
+            log('relay: off: sdbd does not take a connection on 127.0.0.1 (' + (err.code || err.message) + '), so Host PC IP is not 127.0.0.1, Developer Mode is off, or sdbd is not up yet (right after the TV starts); TV-Store asks again for a few minutes, and after that when its screen opens or Apps2Samsung asks; the switch in Settings turns the relay on');
+        }
+        if (asked !== true) probeLater();
     });
+}
+// The screen (/ping) or a phone or PC (GET /relay) asks while the relay is off by default: sdbd is
+// asked again, since the answer at start may have come too early. Not before the probe at start.
+function probeOnAsk() {
+    if (RELAY_CFG.chosen || RELAY_CFG.enabled || !PROBE.last || Date.now() - PROBE.last < PROBE_GAP) return;
+    probeLoopback(true);
 }
 function startRelay(cb) {
     relay.setAllow(RELAY_CFG.allow);
@@ -1988,7 +2020,7 @@ var SERVER = http.createServer(function (req, res) {
     if (route === '/upload' && (req.method === 'PUT' || req.method === 'POST')) return receiveUpload(req, res);
     // The relay's state is for the phone or PC that could not get through it (#58).
     // backupPublic says that GET /backup/public exists (#149): /ping is not for the LAN.
-    if (route === '/relay' && req.method === 'GET') return json(res, 200, { ok: true, relay: relayPublic(), backupPublic: true });
+    if (route === '/relay' && req.method === 'GET') { probeOnAsk(); return json(res, 200, { ok: true, relay: relayPublic(), backupPublic: true }); }
     // The store in a browser (#101): the page, what the screen shows, and Install as a request to the
     // screen. Read and asked for from the LAN; never with CORS for other sites, never by a public name.
     var iconHex = /^\/icon\/([0-9a-fA-F]{64})$/.exec(route);
@@ -2038,6 +2070,7 @@ var SERVER = http.createServer(function (req, res) {
     // request to the service over loopback, but nothing else on the network gets to hand over a
     // certificate or start an install.
     if (!fromThisTv(req)) { cors(res, 403, 'text/plain'); return res.end('only this TV may use TV-Store'); }
+    if (route === '/ping') probeOnAsk();
     if (route === '/ping') return json(res, 200, { ok: true, service: 'tv-store', ownIp: ownIp(), logUrl: 'http://' + ownIp() + ':' + PORT + '/log.txt', signerReady: signer.ready, certReady: haveCerts(),
         certCount: haveCerts() ? loadCerts().certificates.length : 0, certNames: certs.names(loadCerts()), certificates: certs.summary(loadCerts()),
         certFile: CERT_FILE, certError: CERT_ERROR, duid: DUID || null, node: process.version, verbose: VERBOSE, relay: relayStatus(), installer: installerStatus(), remembered: rememberedLevels(), selfUpdate: SELF_UPDATE, bootStart: AUTO.boot,
