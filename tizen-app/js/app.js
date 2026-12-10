@@ -63,6 +63,8 @@
  * the nearest one in that direction (inside the sheet while it is open). Scrolling follows the
  * focus: a row of cards sideways, the page and the variant list vertically. On the TV page, right
  * from the list goes to the selected app's panel and left comes back (#29).
+ * In an app's sheet, right from a variant picks it and goes to the buttons at the foot, and left
+ * comes back (#185).
  */
 (function () {
     'use strict';
@@ -72,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.52';
+    var VERSION = '0.3.53';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -2326,7 +2328,7 @@
         if (x.variants.length > 1) {
             var shown = x.variants.map(function (vv, i) { return i; });
             if (!sheet.all && x.variants.length > 4) shown = sheet.v < 4 ? [0, 1, 2, 3] : [0, 1, 2, sheet.v];
-            h += '<div class="vhead"><span class="t">Variant</span><span class="h">Pick the build for your set</span></div><div class="vbox"><div class="vscroll" id="vscroll">'
+            h += '<div class="vhead"><span class="t">Variant</span><span class="h">Pick the build for your set \u00b7 Right picks it and goes to the buttons</span></div><div class="vbox"><div class="vscroll" id="vscroll">'
                 + shown.map(function (i) {
                     var vv = x.variants[i], inst = st.installed && st.known && st.variant === i;
                     return '<div class="var f' + (i === sheet.v ? ' sel' : '') + '" tabindex="0" data-k="var:' + i + '" data-var="' + i + '"' + (i === sheet.v ? ' data-default' : '') + '>'
@@ -3313,6 +3315,20 @@
             // passed it for the header, and down from it landed on Uninstall.
             if (dir === 'up' && inPanel && upd && !upd.disabled) return focus(upd);
             if (dir === 'down' && cur === upd && pb.length) return focus(pb[0]);
+        }
+        // An app's sheet (#185): right from a variant picks it and goes to the buttons at the foot,
+        // Install first, and left from the first of them goes back to the picked variant. The
+        // buttons stand under the list, so from the tenth of forty variants Install was thirty
+        // presses down. Right picks the row because Install installs the picked build, which
+        // would otherwise be another one than the row the focus came from.
+        if (sheet && sheet.mode === 'app' && (dir === 'left' || dir === 'right')) {
+            var inFoot = function (el) { return !!closest(el, 'sfoot'); }, foot = all.filter(inFoot), row = cur.getAttribute('data-var');
+            if (dir === 'right' && row) {
+                if (parseInt(row, 10) !== sheet.v) { sheet.v = parseInt(row, 10); delete sheet.beta; renderSheet(); foot = focusables().filter(inFoot); }
+                if (foot.length) focus(foot[0]);
+                return;
+            }
+            if (dir === 'left' && cur === foot[0]) { var picked = sheetEl.querySelector('[data-k="var:' + sheet.v + '"]'); if (picked) return focus(picked); }
         }
         if (!sheet && (dir === 'left' || dir === 'right')) { var step = rowStep(cur, dir); if (step !== undefined) { if (step) focus(step); return; } }
         if (!sheet && (dir === 'up' || dir === 'down')) { var turn = rowTurn(cur, dir); if (turn) return focus(turn); }
