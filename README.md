@@ -19,6 +19,11 @@ colours, big tiles for a couch.
 
 ![First run](docs/design/C5-first-run.png)
 
+In an app's sheet with more than one variant, **Right** on a variant picks it and goes to the
+buttons at the foot (Install first), and **Left** on the first button goes back to the picked
+variant (#185, since 0.3.53). The buttons stand under the list, so in a long list (Jellyfin has
+40 builds) Down alone took one press per row.
+
 ## Requirements
 
 - **Apps2Samsung 3.0 or newer** on a phone or PC, for the one-time arming. Until 3.0 is the stable
@@ -499,7 +504,11 @@ Press **▲** at the top of the list to reach **Settings**. The switches are rem
   (`relay.auto` on `/ping` and `GET /relay` says why). Turned on that way it is not saved as on, so
   a TV whose Host PC IP changes back gets it off again after the restart. Once the switch is used,
   on or off, that choice stands (`relay.chosen`), and a relay setting saved by an older TV-Store
-  counts as a choice too. The TV's `sdbd` lets a
+  counts as a choice too. Since 0.3.53 a check at start that fails is repeated: after 5, 15, 30,
+  60 and 120 seconds, and after that whenever the TV-Store screen opens or a phone or PC asks
+  `GET /relay`, at most once in 30 seconds. Right after the TV starts (the TV starts the service
+  by itself), `sdbd` on a 2022 set closed the one check although Host PC IP was `127.0.0.1`, and
+  the relay stayed off until the TV started again. The TV's `sdbd` lets a
   connection in only from the address Developer Mode's Host PC IP names, so with Host PC IP at
   `127.0.0.1` (what TV-Store and a rooted TV want) no phone or PC can reach it. With this on,
   TV-Store's service holds port 26201 open on the TV and hands every connection to `sdbd` over
@@ -900,6 +909,7 @@ node test/wascmd.test.js    # install through wascmd from the service (fake wasc
 node test/relay.test.js     # the on-TV sdb relay: a session survives the hop, allow list, cap, idle, stop; every failure told apart with a reason
 node test/relay-settings.test.js  # relay settings over /settings: validation, restart only on change, status; GET /relay for the LAN
 node test/relay-default.test.js   # the relay turns itself on when sdbd takes loopback (Host PC IP 127.0.0.1); a choice in Settings stands
+node test/relay-retry.test.js     # the check at start is repeated when sdbd is not there yet, and again when a phone asks GET /relay
 node test/certs.test.js     # signing profiles: payload shapes, merge, order, levels, expiry and DUIDs from the DER, default and remove on the TV (#78)
 node test/selfupdate.test.js  # TV-Store updating itself (#41): refused without the switch, the marker, reported after the installer stops the service
 node test/pkgid.test.js     # another app's package id (#84): the derived id against values computed apart, catalog keys, when to rename, whole-token rewrite
