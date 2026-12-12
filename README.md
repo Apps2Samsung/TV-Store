@@ -19,10 +19,12 @@ colours, big tiles for a couch.
 
 ![First run](docs/design/C5-first-run.png)
 
-In an app's sheet with more than one variant, **Right** on a variant picks it and goes to the
-buttons at the foot (Install first), and **Left** on the first button goes back to the picked
-variant (#185, since 0.3.53). The buttons stand under the list, so in a long list (Jellyfin has
-40 builds) Down alone took one press per row.
+In an app's sheet with more than one variant, **OK** on a variant picks it. **Right** on a variant
+goes to the buttons at the foot (Install first), and **Left** on the first button goes back to
+that variant (#185, since 0.3.53). The buttons stand under the list, so in a long list (Jellyfin
+has 40 builds) Down alone took one press per row. Right does not pick the variant (since 0.3.54;
+in 0.3.53 it did): Install installs the build you picked with OK, and the line under the
+buttons names that build.
 
 ## Requirements
 
