@@ -1004,3 +1004,13 @@ not know the question and keeps the port until the TV restarts.
 TV-Store is released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
 `tizen-app/js/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
 by Kazuhiko Arase under the MIT License; its notice stays in the file.
+
+### Reusing the code or the catalog
+
+- **Code and texts**: GPL-3.0-only. You can build on them when your app is released under the GPL
+  too, with its source. Taking parts into a closed-source app is not allowed.
+- **The app catalog** is not part of this repository. It has its own terms, in
+  [Licence and attribution](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/docs/catalog.md#licence-and-attribution):
+  credit it where your users see it, and share your own version under the same licence.
+- **The name and the logo**: "TV-Store", "Apps2Samsung" and their icons are not covered by the
+  licence. Don't use them as the name or icon of your own app or fork.
