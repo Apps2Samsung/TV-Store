@@ -206,7 +206,13 @@ function selfSurvived() {
         SELF_UPDATE.lines = LOGS.slice(-40);
         try { fs.writeFileSync(SELF_MARK, JSON.stringify(SELF_UPDATE)); } catch (e) {}
     }
-    setTimeout(function () { handOver('self-update: this service belongs to the copy that was replaced'); }, HAND_OVER_MS);
+    (function end() {
+        setTimeout(function () {
+            if (busy()) return end();     // the round that updated TV-Store still has other apps to do
+            handOver('self-update: this service belongs to the copy that was replaced');
+            exitSelf();
+        }, HAND_OVER_MS);
+    })();
 }
 function handOver(why) {
     if (HANDED_OVER) return;
@@ -215,6 +221,50 @@ function handOver(why) {
     try { SERVER.close(); } catch (e) {}
     SOCKETS.slice().forEach(function (s) { try { s.destroy(); } catch (e) {} });
     try { relay.stop(); } catch (e) {}
+}
+// A newer TV (seen on a 2026 set, Tizen 10) keeps a service running through an update of its
+// package, and its process and code with it. Asked to start the service again, it only calls
+// onRequest of the old code, so the new code did not run, and an old service that had let go of its
+// port left TV-Store with "The TV-Store service did not start" until the TV lost power. stop() of
+// wrt:service is refused there. What works is what Samsung's guide has a service do: end itself
+// with exit(). The next start then loads the code that is on the TV.
+// Only where the TV says that this is TV-Store's service: its process can hold other apps' too.
+function ownApp() {
+    try {
+        var app = tizen.application.getCurrentApplication();   // eslint-disable-line no-undef
+        return app && app.appInfo && app.appInfo.id === PKG + '.sdbservice' ? app : null;
+    } catch (e) { return null; }
+}
+var ENDED = false;
+function exitSelf() {
+    var app = ENDED ? null : ownApp();
+    if (!app) return false;
+    ENDED = true;                       // once: after it the same process may hold the new service
+    log('service: ends itself, so the next start runs the code that is on the TV');
+    try { app.exit(); return true; } catch (e) { log('service: could not end itself: ' + e.message); return false; }
+}
+function busy() { return INSTALLS > 0 || SDB_ACTIVE > 0 || AUTO_BUSY || UPLOAD_BUSY; }
+// Whether the service file on the TV is another one than this code was loaded from: an update
+// that this service did not install itself, as from Apps2Samsung. Read again only when its date or
+// size changed, since the page asks /ping all the time. A2S_SERVICE_FILE stands in for a test.
+var SELF_FILE = process.env.A2S_SERVICE_FILE || (typeof __filename === 'string' ? __filename : '/opt/usr/apps/' + PKG + '/res/wgt/service/index.js');
+var SELF_STAT = '', SELF_HASH = '', SELF_OLD = false;
+function selfStat() { var t = fs.statSync(SELF_FILE); return t.mtime.getTime() + ':' + t.size; }
+function selfHash() { return crypto.createHash('sha256').update(fs.readFileSync(SELF_FILE)).digest('hex'); }
+try { SELF_STAT = selfStat(); SELF_HASH = selfHash(); } catch (e) { log('service: cannot read its own file, so it will not notice an update: ' + e.message); }
+function replacedOnDisk() {
+    if (!SELF_HASH) return false;
+    try { var s = selfStat(); if (s !== SELF_STAT) { SELF_OLD = selfHash() !== SELF_HASH; SELF_STAT = s; } } catch (e) {}   // in the middle of an install: asked again
+    return SELF_OLD;
+}
+// Started again by the TV after it let go of its port: this is not the service that should run.
+// Where it cannot end itself, or did and is still here, it takes the port back, unless another
+// service has it.
+var RECLAIMING = false;
+function startedAgain() {
+    if (!HANDED_OVER || RECLAIMING || exitSelf()) return;
+    RECLAIMING = true;
+    listen();
 }
 // A service that finds the port taken asks the one that holds it to let go (POST /handover with
 // its own token), and the holder does when the asker is the service that started last. That is
@@ -230,7 +280,7 @@ function takeHandOver(b) {
     var theirs = b && typeof b.token === 'string' ? b.token : '', onDisk = '';
     try { onDisk = TOKEN_FILE ? fs.readFileSync(TOKEN_FILE, 'utf8').trim() : ''; } catch (e) {}
     if (!theirs || theirs === UPLOAD_TOKEN || theirs !== onDisk) return { ok: false, error: 'only the TV-Store service that started last may ask for the port' };
-    if (INSTALLS > 0 || SDB_ACTIVE > 0 || AUTO_BUSY || UPLOAD_BUSY) return { ok: false, code: 'BUSY', error: 'this service is in the middle of an install' };
+    if (busy()) return { ok: false, code: 'BUSY', error: 'this service is in the middle of an install' };
     setTimeout(function () { handOver('service: a TV-Store service that started later asked for the port'); }, 200);
     return { ok: true };
 }
@@ -403,6 +453,7 @@ function probeLater() {
 }
 // asked: the screen or a phone asked, so this one is not a step of the waits after the start.
 function probeLoopback(asked) {
+    if (HANDED_OVER) return;
     // With the relay already decided there is still the TV's DUID to read, once (see learnDuid).
     var decided = RELAY_CFG.chosen || RELAY_CFG.enabled;
     if (decided && DUID) return;
@@ -431,6 +482,7 @@ function probeOnAsk() {
     probeLoopback(true);
 }
 function startRelay(cb) {
+    if (HANDED_OVER) { if (cb) cb(new Error('this service let go of its ports')); return; }
     relay.setAllow(RELAY_CFG.allow);
     relay.start(RELAY_CFG.port, function (err) {
         if (err) log('relay: not started: ' + err.message + (/EADDRINUSE/.test(err.message) ? '; another app on this TV has the port (Vetro\u2019s sdb tunnel uses ' + TUNNEL_PORT + '), and TV-Store installs through that app\u2019s tunnel when it holds sdbd, with Vetro\u2019s \u201cAllow SDB from the local network\u201d on' : ''));
@@ -502,7 +554,8 @@ var UPLOAD_MAX = 400 * 1024 * 1024;
 var UPLOAD_FILE = DATA_DIR ? path.join(DATA_DIR, 'upload.pkg') : null;
 var UPLOAD_TOKEN = crypto.randomBytes(24).toString('hex');
 var TOKEN_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-upload-token') : null;
-try { if (TOKEN_FILE) fs.writeFileSync(TOKEN_FILE, UPLOAD_TOKEN); } catch (e) { log('upload: cannot write the token file: ' + e.message); }
+function writeToken() { try { if (TOKEN_FILE) fs.writeFileSync(TOKEN_FILE, UPLOAD_TOKEN); } catch (e) { log('upload: cannot write the token file: ' + e.message); } }
+writeToken();
 if (UPLOAD_FILE) { try { fs.unlinkSync(UPLOAD_FILE); } catch (e) {} }     // a previous run's leftover
 function unlink(f) { try { fs.unlinkSync(f); } catch (e) {} }
 function publicUpload() { return UPLOAD ? { id: UPLOAD.id, name: UPLOAD.name, size: UPLOAD.size, sha256: UPLOAD.sha256, from: UPLOAD.from, at: UPLOAD.at, ids: UPLOAD.ids } : null; }
@@ -1944,7 +1997,7 @@ function runningApps(cb) {
 function autoRound(tryNo) {
     tryNo = tryNo || 1;
     var p = AUTO.plan;
-    if (AUTO_BUSY || SEEN_REQUEST) return;
+    if (AUTO_BUSY || SEEN_REQUEST || HANDED_OVER) return;
     if (!p || !p.settings.closed || !(p.settings.apps || p.settings.self)) return logv('auto: updating while TV-Store is closed is off');
     if (AUTO.last && Date.now() - Date.parse(AUTO.last) < AUTO_EVERY) return logv('auto: looked for updates at ' + AUTO.last + '; not again yet');
     if (!haveCerts()) return log('auto: TV-Store is closed and there is no signing certificate on this TV; nothing is updated');
@@ -2070,6 +2123,11 @@ var SERVER = http.createServer(function (req, res) {
     // request to the service over loopback, but nothing else on the network gets to hand over a
     // certificate or start an install.
     if (!fromThisTv(req)) { cors(res, 403, 'text/plain'); return res.end('only this TV may use TV-Store'); }
+    if (route === '/ping' && !ENDED && replacedOnDisk() && !busy() && ownApp()) {
+        // The screen sees RESTARTING and starts the service again once this one is gone.
+        json(res, 503, { ok: false, code: 'RESTARTING', error: 'the service makes way for its new version' });
+        return setTimeout(function () { handOver('service: TV-Store was updated'); exitSelf(); }, 100);
+    }
     if (route === '/ping') probeOnAsk();
     if (route === '/ping') return json(res, 200, { ok: true, service: 'tv-store', ownIp: ownIp(), logUrl: 'http://' + ownIp() + ':' + PORT + '/log.txt', signerReady: signer.ready, certReady: haveCerts(),
         certCount: haveCerts() ? loadCerts().certificates.length : 0, certNames: certs.names(loadCerts()), certificates: certs.summary(loadCerts()),
@@ -2226,15 +2284,17 @@ SERVER.on('connection', function (s) {
 // Each time it asks the holder to let go (askHandOver): a TV-Store from 0.3.49 on does.
 var LISTEN_TRIES = 0, LISTEN_SINCE = Date.now(), LISTENING = false;
 SERVER.on('error', function (e) {
+    if (RECLAIMING) { RECLAIMING = false; return log('service: stays without port ' + PORT + ': ' + (e.code || e.message)); }
     if (HANDED_OVER) return;
     if (e.code !== 'EADDRINUSE' || LISTENING) return log('service: ' + (e.code ? e.code + ' ' : '') + e.message);
     if (LISTEN_TRIES === 0) log('service: port ' + PORT + ' is taken, most likely by the service of the TV-Store copy that was just updated; trying again until it lets go (a restart of the TV ends it too)');
     askHandOver();
-    setTimeout(listen, ++LISTEN_TRIES <= 30 ? 1000 : 10000);
+    setTimeout(function () { if (!HANDED_OVER) listen(); }, ++LISTEN_TRIES <= 30 ? 1000 : 10000);
 });
 function listen() { SERVER.listen(PORT, '0.0.0.0'); }
 SERVER.on('listening', function () {
     LISTENING = true;
+    if (RECLAIMING) { RECLAIMING = false; HANDED_OVER = false; LISTEN_TRIES = 0; writeToken(); readSelfMark(); log('service: started again, has port ' + PORT + ' back'); }
     if (LISTEN_TRIES) readSelfMark();
     if (LISTEN_TRIES) log('service: port ' + PORT + ' came free after ' + Math.round((Date.now() - LISTEN_SINCE) / 1000) + ' s');
     log('TV-Store service on port ' + PORT + ', node ' + process.version + ' ' + process.arch + ', this TV ' + ownIp() + ', data ' + DATA_DIR + (VERBOSE ? ', verbose logging on' : ''));
@@ -2252,5 +2312,8 @@ SERVER.on('listening', function () {
 });
 listen();
 
-module.exports.onStart = function () { log('service onStart'); };
-module.exports.onRequest = function () { log('service onRequest'); };
+module.exports.onStart = function () { log('service onStart'); startedAgain(); };
+module.exports.onRequest = function () { log('service onRequest'); startedAgain(); };
+// Samsung's guide calls the last hook onExit, Tizen's onStop. The process can go on without this
+// service, so it closes its ports itself.
+module.exports.onExit = module.exports.onStop = function () { handOver('service: the TV ends it'); };

@@ -105,6 +105,19 @@ does when the asker's token is the one in the token file: the service that start
 the middle of an install; the asker tries again every second. A service older than 0.3.49 does
 not know the question and keeps the port until the TV restarts.
 
+### An update under a service that keeps running
+
+A 2026 set (Tizen 10) kept the service, its process and its code through an update and a
+reinstall. A start then only called `onRequest` of the old code, and `stop()` of `wrt:service`
+was refused. What works there is `exit()`, called by the service itself: the next start loads the
+code that is on the TV. So the service ends itself after an update it installed, when `/ping`
+finds that its file on the TV is another one than it was loaded from, and when the TV starts it
+again after it let go of its port. Not in the middle of an install. `/ping` answers 503 with the
+code `RESTARTING` first, and the screen starts the new service once nothing is on the port. It
+never asks for a start while a service answers: on that set such a start got no answer, and the
+page could not start the new service after it either. Where the service cannot end itself it goes
+on as before, and takes its port back when it is started without one.
+
 ## A newer catalog format
 
 The official catalog has a format version (`schemaVersion`, see
