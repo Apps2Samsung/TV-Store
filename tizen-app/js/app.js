@@ -811,7 +811,9 @@
             var body = null; try { body = JSON.parse(r.responseText); } catch (e) {}
             if (r.status === 200 || r.status === 400) return body ? cb(null, body) : cb(new Error('the service sent no JSON'));
             if (r.status === 0) return cb(new Error('service unreachable'));
-            cb(new Error(body && body.error ? body.error : 'HTTP ' + r.status));
+            var failed = new Error(body && body.error ? body.error : 'HTTP ' + r.status);
+            failed.code = body && body.code;
+            cb(failed);
         };
         r.ontimeout = function () { cb(new Error('the service did not answer in time')); };
         if (bodyObj) { r.setRequestHeader('Content-Type', 'application/json'); r.send(JSON.stringify(bodyObj)); } else r.send();
@@ -874,8 +876,10 @@
                     function (e) { plain('app control: ' + e.name); });
             } catch (e) { plain('app control: ' + (e.name || e)); }
         }
-        withWrtService(go);
-        var tries = 0, found = false;
+        // Asked first, started only when nothing answers. On a 2026 set (Tizen 10) start() for a
+        // service that an earlier TV-Store screen started never answered, and after that this page
+        // could not start the new one either, once the old one had ended itself (RESTARTING).
+        var tries = 0, found = false, started = false;
         function candidates() {
             var c = [BASE];
             if (tvIp) c.push('http://' + tvIp + ':8077');
@@ -883,14 +887,16 @@
             return c.filter(function (x, i) { return c.indexOf(x) === i; });
         }
         (function poll() {
-            var list = candidates(), left = list.length, last = {};
+            var list = candidates(), left = list.length, last = {}, leaving = false;
             list.forEach(function (base) {
                 xhr('GET', '/ping', null, function (err, res) {
                     if (found) return;
                     if (!err) { found = true; BASE = base; return cb(null, res); }
                     last[base] = err.message;
+                    if (err.code === 'RESTARTING') leaving = true;
                     if (--left) return;
                     tried = list.map(function (x) { return x.replace(/^http:\/\//, '') + ': ' + last[x]; });
+                    if (!leaving && !started) { started = true; withWrtService(go); }
                     if (tries === 33 && launch !== 'ok') go();
                     if (++tries > 100) {
                         if (launch === 'ok') return cb(new Error('Launched, but nothing answers on port 8077.'));

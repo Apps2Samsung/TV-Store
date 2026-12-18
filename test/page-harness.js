@@ -54,8 +54,10 @@ function page(opts) {
     XHR.prototype.send = function (body) {
         var r = this;
         setImmediate(function () {
-            r.responseText = JSON.stringify(answer(r.m, r.p, body ? JSON.parse(body) : null));
-            r.status = 200; r.readyState = 4;
+            // opts.status(path): another HTTP status for this answer, 0 for nothing that listens.
+            var code = opts.status ? opts.status(r.p) : 200, said = answer(r.m, r.p, body ? JSON.parse(body) : null);
+            r.responseText = code ? JSON.stringify(said) : '';
+            r.status = code; r.readyState = 4;
             if (r.onreadystatechange) r.onreadystatechange();
         });
     };
@@ -73,7 +75,7 @@ function page(opts) {
             application: {
                 getCurrentApplication: function () { return { appInfo: { id: 'A2STVStore.Store', packageId: 'A2STVStore', version: '0.0.0' }, getRequestedAppControl: function () { return null; } }; },
                 getAppsInfo: function (ok) { ok(Object.keys(onTv).map(function (p) { return { packageId: p, id: p + '.App', version: onTv[p], name: p, iconPath: (opts.icons || {})[p] }; })); },
-                launch: function (id, ok) { if (ok) ok(); }, launchAppControl: function (c, id, ok) { if (ok) ok(); }
+                launch: function (id, ok) { if (ok) ok(); }, launchAppControl: function (c, id, ok) { if (opts.launched) opts.launched(id); if (ok) ok(); }
             },
             ApplicationControl: function () {},
             systeminfo: { getCapability: function () { return '6.5'; }, getPropertyValue: function () {} },
