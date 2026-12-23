@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.54';
+    var VERSION = '0.3.55';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -553,7 +553,7 @@
         });
         h += '</div>';
         if (srcError) h += '<div class="notice bad">' + esc(srcError) + '</div>';
-        h += '<div class="notice info">' + esc('More sources come from Apps2Samsung on a phone or PC: add a signed repository there, then press Send sources to TV in this TV’s Toolbox. TV-Store asks here before it adds one. Every app shows which source it comes from, and updates only from that source.') + '</div>';
+        h += '<div class="notice info">' + esc('More sources come from Apps2Samsung on a phone or PC: add a signed repository there, then pick this TV there, open TV-Store and press Send sources to TV. TV-Store asks here before it adds one. Every app shows which source it comes from, and updates only from that source.') + '</div>';
         return h;
     }
     function selectSource(id) { srcSel = srcSel === id ? null : id; srcConfirm = false; srcError = null; renderSheet(); focusKey('srcrow:' + id); }
@@ -711,7 +711,7 @@
             got.push('your pinned apps and Settings');
             var again = d.sourcesReenter || [];
             return '<div class="shd"><div style="min-width:0"><div class="nm">Restored</div><div class="mt">TV-Store starts again to show it</div></div></div>'
-                + '<div class="notice info">' + esc('Back on this TV: ' + got.join(', ') + '.' + (armed() || d.certificates ? '' : ' The backup held no signing certificates: press Arm TV-Store in this TV’s Toolbox in Apps2Samsung once.')) + '</div>'
+                + '<div class="notice info">' + esc('Back on this TV: ' + got.join(', ') + '.' + (armed() || d.certificates ? '' : ' The backup held no signing certificates: in Apps2Samsung, pick this TV, open TV-Store and press Arm TV-Store once.')) + '</div>'
                 + (again.length ? '<div class="notice">' + esc('Not added: ' + again.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') + '. The backup left out the key in ' + (again.length === 1 ? 'its address' : 'their addresses') + ', so send ' + (again.length === 1 ? 'it' : 'them') + ' to this TV again with Send sources to TV in Apps2Samsung.') + '</div>' : '')
                 + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="restoredone" data-act="restoredone" data-default>Start TV-Store again</button></div></div>';
         }
@@ -1934,7 +1934,7 @@
             h += '<div class="welcome"><div class="wmain"><h1>Welcome. One thing to do first.</h1>'
                 + '<p>TV-Store signs every app it installs with your own certificate, the same one Apps2Samsung uses. Hand it over once from your phone or PC and this TV installs on its own from then on.</p>'
                 + '<div class="steps"><div class="step"><div class="num">1</div><div><b>Open Apps2Samsung</b><span>Version 3.0 or newer, on your phone or PC: the one you installed TV-Store with.</span></div></div>'
-                + '<div class="step"><div class="num">2</div><div><b>Pick this TV, open the Toolbox</b><span>' + esc(device ? device + ' at ' + ip : ip) + '.</span></div></div>'
+                + '<div class="step"><div class="num">2</div><div><b>Pick this TV, open TV-Store there</b><span>' + esc(device ? device + ' at ' + ip : ip) + '.</span></div></div>'
                 + '<div class="step"><div class="num">3</div><div><b>Press Arm TV-Store</b><span>This screen turns green by itself. Nothing to type here.</span></div></div></div>'
                 + '<div class="waiting"><span class="spin"></span>Waiting for your phone or PC… you can browse the catalog meanwhile.</div></div>'
                 + '<div class="wside"><div class="eyebrow">Developer Mode</div><h2>Host PC IP: this TV</h2>'
@@ -2372,7 +2372,7 @@
         else if (isSelf(x)) h += '<div class="notice">' + esc(SELF_TRY) + '</div>';
         else if (!fits(v)) h += '<div class="notice">' + esc(x.name + (x.variants.length > 1 ? ' (' + v.label + ')' : '') + ' asks for Tizen ' + v.tizen + ' or newer, and this TV runs Tizen ' + tvTizen + '. The TV would refuse it' + (x.variants.some(fits) ? ', so pick a build above that fits this set.' : '.')) + '</div>';
         else if (v.needsHead) h += '<div class="notice">' + esc(x.name + ' ' + v.needsHead + ', which this TV cannot do yet. Install it with Apps2Samsung on a phone or PC.') + '</div>';
-        else if (!armed()) h += '<div class="notice">Not armed yet. Open this TV’s Toolbox in Apps2Samsung 3.0 or newer on your phone or PC and press Arm TV-Store once; after that every install runs here.</div>';
+        else if (!armed()) h += '<div class="notice">Not armed yet. In Apps2Samsung 3.0 or newer on your phone or PC, pick this TV, open TV-Store and press Arm TV-Store once; after that every install runs here.</div>';
         else if (plan.missing) h += '<div class="notice">' + esc(missingLevelText(x.name, plan)) + '</div>';
         var setBlock = !me && fits(v) && !v.needsHead ? settingsBlock(x, v, st) : '';
         if (!me && fits(v) && !v.needsHead) h += appSettingsHtml(x, v, st);
@@ -2446,7 +2446,7 @@
             + '<div class="trow"><span class="k">SHA-256</span><span class="v mono">' + esc(String(up.sha256).slice(0, 20)) + '…</span></div></div>';
         var plan = signPlan(x.variants[0]);
         if (armed() && !uploadTokenError && fits(x.variants[0])) h += signWithHtml(x.variants[0], plan);
-        if (!armed()) h += '<div class="notice">Not armed yet. Open this TV’s Toolbox in Apps2Samsung on your phone or PC and press Arm TV-Store once; the file keeps waiting.</div>';
+        if (!armed()) h += '<div class="notice">Not armed yet. In Apps2Samsung on your phone or PC, pick this TV, open TV-Store and press Arm TV-Store once; the file keeps waiting.</div>';
         else if (uploadTokenError) h += '<div class="notice">TV-Store could not read its upload key on this TV (' + esc(uploadTokenError) + '), so it cannot confirm uploads here. Install the file with Apps2Samsung on a phone or PC instead.</div>';
         else if (!fits(x.variants[0])) h += '<div class="notice">' + esc('This file asks for Tizen ' + ids.requiredVersion + ' or newer, and this TV runs Tizen ' + tvTizen + '. The TV would refuse it.') + '</div>';
         else if (plan.missing) h += '<div class="notice">' + esc(missingLevelText(x.name, plan)) + '</div>';

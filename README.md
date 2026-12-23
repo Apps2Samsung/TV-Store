@@ -33,7 +33,8 @@ captured at 1920x1080 in a browser. The other three are the design they were bui
 
 1. Install TV-Store from Apps2Samsung like any other app, with Developer Mode's **Host PC IP** set
    to your phone or PC as usual.
-2. In Apps2Samsung, open the TV's **Toolbox** and press **Arm TV-Store**. That hands every signing
+2. In Apps2Samsung, pick the TV, open **TV-Store** (a tab on the phone, a section on the PC; in the
+   TV's Toolbox before Apps2Samsung 3.2) and press **Arm TV-Store**. That hands every signing
    certificate on that phone or PC to the TV once. The TV-Store screen turns green by itself.
 3. On the TV, set Developer Mode's **Host PC IP** to the TV's own address (TV-Store shows it), or
    to `127.0.0.1`. Either one works; `127.0.0.1` is what a rooted TV is pinned to.
