@@ -12,7 +12,7 @@ own certificate, installed.
 ## Adding one
 
 You add a repository in **Apps2Samsung** on a phone or PC, which shows its name, address and key
-fingerprint and asks you to approve them (Apps2Samsung#1018). Then, in the TV's **Toolbox**, **Send
+fingerprint and asks you to approve them (Apps2Samsung#1018). Then, under **TV-Store** for that TV, **Send
 sources to TV** hands the approved repositories to TV-Store, over the same connection arming uses.
 TV-Store checks each one and asks on screen before it keeps it: name, maintainer, address, how many
 apps, and the full key fingerprint (64 hex characters, compare it with what Apps2Samsung showed),
