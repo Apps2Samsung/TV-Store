@@ -17,8 +17,18 @@ buttons names that build.
   opens the sheet on that build. **Unpin** takes it off again.
 - **Pin** on the On the TV panel does the same for the build on the TV, and the list marks a pinned
   app **Pinned** (#102).
-- **Vetro** (#102): while Vetro (`vetrotvapp.app`) is on the TV it leads the Pinned row as a purple
-  "Needs root" card, and OK opens it. It cannot be unpinned; it leaves the row when it leaves the TV.
+- **Hubs**: a row for other homes for apps, each with one card, above the Pinned row. It shows only
+  when it has a card.
+  - **Vetro** (#102): while Vetro (`vetrotvapp.app`) is on the TV it has a purple "Needs root" card
+    here, and OK opens it. It leaves the row when it leaves the TV. Up to 0.3.55 this card led the
+    Pinned row.
+  - **TizenForge** (Apps2Samsung#1262): while the catalog lists apps under the category
+    `tizenforge`, they stand behind one card here and not among the categories: no chip and no row
+    of their own. OK opens the TizenForge space: those apps as lines of cards, in TizenForge's own
+    colours, with a line that says whether its Android runtime (`io.github.tizenforge.atl`) is on
+    the TV. RETURN, or "Back to TV-Store", leaves it. TizenForge is an independent project; the
+    space lists what the catalog has of it and installs it the way the store installs any app.
+    Search finds these apps from the store as before.
   Vetro's own "Get apps" opens TV-Store the other way round (see [Opening TV-Store from another app](other-apps.md)).
 - Apps whose builds share one package id (all Litefin builds are `LitefinApp`) cannot be told
   apart by the TV. TV-Store remembers which file it installed itself; for an app installed from
