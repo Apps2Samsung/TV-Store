@@ -153,6 +153,25 @@
      (#126). The fill, the text and a veil over the icon are each dimmed by their own colour. */
   .card.dim{background:rgba(244,247,251,.04);color:rgba(244,247,251,.5)}
   .card.vetro.dim{background:rgba(124,58,237,.11)}
+  /* TizenForge (Apps2Samsung#1262): its card in the Hubs row and its own space, in TizenForge's
+     colours (night #0D0F13, panel #1B1F27, orange #FF753A and #FF591A), not TV-Store's. */
+  .card.forge{background:#0D0F13;box-shadow:inset 0 0 0 2px rgba(255,117,58,.45)}
+  .card.forge:focus{background:#1B1F27}
+  .forgemark{background:#16181C;color:#FF753A;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;justify-content:center;flex:none}
+  .b-forge{background:rgba(255,117,58,.18);color:#FF753A}
+  .app.forge{background:#0D0F13}
+  .app.forge .greet h1{color:#FFF}
+  .app.forge .greet p{color:#C3C8D1}
+  .app.forge .greet .forgert{margin-top:10px;color:#FF753A;font-size:19px}
+  .forgetag{font-size:17px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#A3A9B5;margin-bottom:8px}
+  .app.forge .shead .t,.app.forge .card .mt{color:#A3A9B5}
+  .app.forge .card{background:#1B1F27;color:#FFF}
+  .app.forge .card:focus{background:#262B36;box-shadow:inset 0 0 0 4px #FF753A}
+  .app.forge .chip{background:#1B1F27;color:#FFF}
+  .app.forge .chip:focus,.app.forge .link:focus,.app.forge .pillbtn:focus,.app.forge .search:focus{box-shadow:inset 0 0 0 3px #FF753A}
+  .app.forge .btn.primary{background:#FF591A;color:#FFF}
+  .app.forge .btn.primary:focus{background:#FF753A}
+  .app.forge .btn:focus{box-shadow:0 0 0 4px rgba(255,117,58,.55)}
   .card.dim .mt{color:rgba(159,176,198,.5)}
   .card.dim .badge{opacity:.5}
   .card.dim .tile:after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(13,27,42,.5);border-radius:inherit}

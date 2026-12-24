@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.55';
+    var VERSION = '0.3.56';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -209,6 +209,31 @@
         return '<div class="card f vetro" tabindex="0" data-k="card:vetro" data-act="vetro">'
             + '<div class="tile s68" style="background:#7C3AED"><span class="lt">V</span></div>'
             + '<div class="nm">Vetro</div><div class="mt">Opens Vetro</div><div class="badges">' + badge('b-root', 'Needs root') + '</div></div>';
+    }
+
+    // TizenForge (Apps2Samsung#1262): Android apps on a Samsung TV, by its own contributors. It is
+    // not a category among the others: it has a card in the Hubs row, and behind that card a space
+    // of its own, in TizenForge's colours, with what the catalog lists under the category
+    // "tizenforge". The space is that category opened (chip), so RETURN and the lines of cards work
+    // as for any category. No such apps in the catalog: no card.
+    var FORGE = 'tizenforge', FORGE_RUNTIME = 'io.github.tizenforge.atl';
+    function forgeApps() { return apps.filter(function (x) { return x.category === FORGE; }); }
+    function forgeOpen() { return view === 'install' && chip === FORGE && !query; }
+    function forgeMark() {
+        return '<div class="tile forgemark" style="width:68px;height:68px;border-radius:16px;font-size:34px">TF</div>';
+    }
+    function forgeCard(n) {
+        return '<div class="card f forge" tabindex="0" data-k="hub:forge" data-chip="' + FORGE + '">'
+            + forgeMark()
+            + '<div class="nm">TizenForge</div><div class="mt">' + esc('Android apps on your TV \u00b7 ' + n + (n === 1 ? ' app' : ' apps')) + '</div><div class="badges">' + badge('b-forge', 'Experimental') + '</div></div>';
+    }
+    // What the space says in place of the greeting: whose it is, and whether the Android runtime,
+    // which every Android app there needs, is on this TV.
+    function forgeGreet() {
+        var has = installed.hasOwnProperty(FORGE_RUNTIME);
+        return '<div class="forgetag">in Apps2Samsung TV-Store</div><h1>TizenForge</h1>'
+            + '<p>' + esc('Android apps on your Samsung TV, and the tools around them. TizenForge is an independent project by the TizenForge contributors; TV-Store lists what they publish. It is experimental and tested on few TVs.') + '</p>'
+            + '<p class="forgert">' + esc('Android runtime: ' + (has ? 'on this TV' + (installed[FORGE_RUNTIME] ? ', version ' + installed[FORGE_RUNTIME] : '') : 'not on this TV yet. Android apps need it.')) + '</p>';
     }
 
     // The pinned builds that are in the store now: [{ app, v }]. A pin whose app or build left the
@@ -1965,7 +1990,16 @@
         if (!query) {
             h += '<div class="hero"><div class="greet">' + (lead || '<h1>' + greeting() + '</h1><p>Everything here installs straight onto this TV. Pick an app, press OK, and it shows up in your Apps row in about a minute.</p>') + '</div>' + SEL + '</div>';
             sel = selCard(hover);
-            var cats = CATEGORY_ORDER.filter(function (c) { return apps.some(function (x) { return x.category === c; }); });
+            var forge = forgeApps();
+            var cats = CATEGORY_ORDER.filter(function (c) { return c !== FORGE && apps.some(function (x) { return x.category === c; }); });
+            if (chip === FORGE) {
+                // The TizenForge space: its own greeting, and the way back where the chips stand.
+                h = '<div class="hero"><div class="greet">' + forgeGreet() + '</div>' + SEL + '</div>'
+                    + '<div class="chips"><span class="chip f" tabindex="0" data-k="chip:all" data-chip="all">\u2039 Back to TV-Store</span></div>'
+                    + shead('Tizen apps by TizenForge', forge.length) + '<div class="rows vscroll" id="rows">' + section(FORGE, '', forge, true, false);
+                if (forge.indexOf(hover) < 0) hover = forge[0] || null;
+                sel = selCard(hover);
+            } else {
             h += '<div class="chips"><span class="chip f' + (chip === 'all' ? ' on' : '') + '" tabindex="0" data-k="chip:all" data-chip="all">All</span>'
                 + cats.map(function (c) { return '<span class="chip f' + (chip === c ? ' on' : '') + '" tabindex="0" data-k="chip:' + c + '" data-chip="' + c + '">' + esc(catName(c)) + '</span>'; }).join('') + '</div>';
             var open = '<div class="rows vscroll" id="rows">';
@@ -1973,9 +2007,15 @@
             if (chip === 'all') {
                 h += open;
                 var pinnedNow = pinned(), vetro = vetroOnTv();
-                if (pinnedNow.length || vetro) h += '<div class="sect"><div class="shead"><span class="t">Pinned</span><span class="n">' + (pinnedNow.length + (vetro ? 1 : 0)) + '</span>'
+                // Hubs: other stores and spaces, each with its own card. Vetro (#102) stands here
+                // while it is on the TV, TizenForge while the catalog lists its apps.
+                var hubs = (vetro ? 1 : 0) + (forge.length ? 1 : 0);
+                if (hubs) h += '<div class="sect"><div class="shead"><span class="t">Hubs</span><span class="n">' + hubs + '</span>'
+                    + '<span class="hintline">Other homes for apps, each in its own place</span></div>'
+                    + '<div class="strip" data-row="hubs"><div class="cards">' + (vetro ? vetroCard() : '') + (forge.length ? forgeCard(forge.length) : '') + '</div></div></div>';
+                if (pinnedNow.length) h += '<div class="sect"><div class="shead"><span class="t">Pinned</span><span class="n">' + pinnedNow.length + '</span>'
                     + '<span class="hintline">Pin an app from its page, or from On the TV</span></div>'
-                    + '<div class="strip" data-row="pinned"><div class="cards">' + (vetro ? vetroCard() : '') + pinnedNow.map(function (p) { return pinCard(p.app, p.v); }).join('') + '</div></div></div>';
+                    + '<div class="strip" data-row="pinned"><div class="cards">' + pinnedNow.map(function (p) { return pinCard(p.app, p.v); }).join('') + '</div></div></div>';
                 // The newest apps, a row of their own before the categories (#178), left out when
                 // the catalog gives no app a date.
                 var fresh = recentlyAdded(apps);
@@ -1987,6 +2027,7 @@
             } else {
                 var inChip = apps.filter(function (x) { return x.category === chip; });
                 h += shead(catName(chip), inChip.length) + open + section(chip, '', inChip, true, false);
+            }
             }
         } else {
             // Name, description or developer (the heads match the author too since Apps2Samsung #906).
@@ -2270,6 +2311,7 @@
 
     function renderPage() {
         renderHeader();
+        appEl.className = appEl.className.replace(/ forge\b/, '') + (forgeOpen() ? ' forge' : '');
         if (view === 'tv') { storeHtml = null; renderTv(); } else { tvHtml = null; renderStore(); }
         selfAsk();
     }
@@ -2283,7 +2325,7 @@
     function closeSheet(then) {
         if (sheet && sheet.mode === 'backup') endBackupOffer();
         sheet = null; confirmingAdult = false; certSel = null; certConfirm = false; certError = null; srcSel = null; srcConfirm = false; srcError = null;
-        sheetEl.className = 'sheet'; sheetEl.innerHTML = ''; appEl.className = 'app';
+        sheetEl.className = 'sheet'; sheetEl.innerHTML = ''; appEl.className = 'app' + (forgeOpen() ? ' forge' : '');
         if (then) return then();
         renderPage(); focusKey(returnFocus) || focusFirst();
     }
@@ -2297,7 +2339,7 @@
     function renderSheet(focusDefault) {
         if (!sheet) return;
         var keep = !focusDefault && document.activeElement && document.activeElement.getAttribute('data-k');
-        appEl.className = 'app behind'; sheetEl.className = 'sheet on';
+        appEl.className = 'app behind' + (forgeOpen() ? ' forge' : ''); sheetEl.className = 'sheet on';
         if (sheet.mode === 'settings') sheetEl.innerHTML = settingsHtml();
         else if (sheet.mode === 'job') sheetEl.innerHTML = job && job.finished && job.ok ? doneHtml() : jobHtml();
         else if (sheet.mode === 'upload') sheetEl.innerHTML = uploadHtml();
