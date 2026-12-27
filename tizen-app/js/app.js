@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.57';
+    var VERSION = '0.3.59';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -139,6 +139,20 @@
         else return;
         saveWeb();
     }
+    // Which catalog app TV-Store installed per package id (Apps2Samsung#1252): packageId -> the app's
+    // key. Two apps can share a package id and even the file name: TizenTube itself and the group of
+    // its forks both ship TizenTubeCobalt.wgt as xvvl3S1TT1, so neither the TV nor the file that was
+    // written down says whose copy it is. A file sent from a phone or PC takes the record away.
+    var APPS_KEY = 'a2s.tvstore.apps';
+    var installedApp = (function () { try { var w = JSON.parse(window.localStorage.getItem(APPS_KEY)); return w && typeof w === 'object' && !Array.isArray(w) ? w : {}; } catch (e) { return {}; } })();
+    function saveApps() { try { window.localStorage.setItem(APPS_KEY, JSON.stringify(installedApp)); } catch (e) {} handPage(); }
+    function rememberApp(x, v, pkg) {
+        if (!pkg) return;
+        if (!v.upload) installedApp[pkg] = x.key;
+        else if (installedApp.hasOwnProperty(pkg)) delete installedApp[pkg];
+        else return;
+        saveApps();
+    }
     // The record of package pkg when it is about app x, else null.
     function webRecord(x, pkg) {
         var r = installedWeb.hasOwnProperty(pkg) ? installedWeb[pkg] : null;
@@ -148,9 +162,11 @@
     // another build, from a phone or PC.
     function pruneWeb(map) {
         var gone = Object.keys(installedWeb).filter(function (p) { return !map.hasOwnProperty(p); });
-        if (!gone.length) return;
+        var goneApps = Object.keys(installedApp).filter(function (p) { return !map.hasOwnProperty(p); });
         gone.forEach(function (p) { delete installedWeb[p]; });
-        saveWeb();
+        goneApps.forEach(function (p) { delete installedApp[p]; });
+        if (gone.length) saveWeb();
+        if (goneApps.length) saveApps();
     }
     // Sign with (#50): packageId -> 'public' | 'partner', only when chosen by hand; Automatic is no entry.
     var CERT_CHOICE_KEY = 'a2s.tvstore.certchoice';
@@ -749,7 +765,7 @@
     var restoreState = null;   // { busy } | { error } | { done: what the service put back }
     var restoreWaiters = {};   // id -> { resolve, at }, for A2SStore.restore
     // What this screen keeps itself (its localStorage); the service adds what it keeps.
-    function pageState() { return { settings: settings, pins: pins, certChoice: certChoice, movedSeen: movedSeen, variants: installedFile, webVersions: installedWeb }; }
+    function pageState() { return { settings: settings, pins: pins, certChoice: certChoice, movedSeen: movedSeen, variants: installedFile, webVersions: installedWeb, apps: installedApp }; }
     function backupMeta() { return { version: VERSION, device: device }; }
     // The service gives a device on the LAN the backup without keys by itself (GET /backup/public,
     // #149), and this screen's part of it lives in this screen's storage: hand it over when
@@ -847,6 +863,7 @@
         if (p.movedSeen) { p.movedSeen.forEach(function (u) { if (movedSeen.indexOf(u) < 0) movedSeen.push(u); }); put(MOVED_SEEN_KEY, movedSeen); }
         if (p.variants) { for (k in p.variants) if (p.variants.hasOwnProperty(k) && !installedFile.hasOwnProperty(k)) installedFile[k] = p.variants[k]; put(VARIANTS_KEY, installedFile); }
         if (p.webVersions) { for (k in p.webVersions) if (p.webVersions.hasOwnProperty(k) && !installedWeb.hasOwnProperty(k)) installedWeb[k] = p.webVersions[k]; saveWeb(); }
+        if (p.apps) { for (k in p.apps) if (p.apps.hasOwnProperty(k) && !installedApp.hasOwnProperty(k)) installedApp[k] = p.apps[k]; saveApps(); }
     }
     function restoreAnswered(id, out) { var w = restoreWaiters[id]; if (w) { delete restoreWaiters[id]; w.resolve(out); } }
     function answerRestore(yes) {
@@ -1149,6 +1166,7 @@
                     var mt = e.moved_to;
                     if (!src && mt && /^https:\/\/[^\s\/@:]+(?::\d+)?\/\S*[.]signed$/.test(mt.url || '') && /^[0-9a-f]{64}$/.test(mt.fingerprint || '')) v.movedTo = x.movedTo = { url: mt.url, fingerprint: mt.fingerprint };
                     x.variants.push(v);
+                    v.owner = ownerOf(e.repo);
                     if (v.icon && !x.icon) x.icon = v.icon;
                     if (v.certLevel === 'partner') x.partner = true;
                     if (e.adult) x.adult = true;
@@ -1194,6 +1212,7 @@
             var all = x.variants.every(function (v) { return !!v.needsHead; });
             x.needsHead = all ? x.variants[0].needsHead : null;
             x.sort = x.name.toLowerCase();
+            x.ord = out.indexOf(x);
             // Added on the day its first file was: a new variant does not make an old app new. A
             // file without a date is an old one, and so is the app then.
             x.added = x.dates.length && x.dates.indexOf('') < 0 ? x.dates.slice().sort()[0] : '';
@@ -1207,7 +1226,11 @@
             var ca = CATEGORY_ORDER.indexOf(a.category), cb = CATEGORY_ORDER.indexOf(b.category);
             if (ca !== cb) return ca - cb;
             if (a.sort !== b.sort) return a.sort < b.sort ? -1 : 1;
-            return (a.source === 'official' ? 0 : 1) - (b.source === 'official' ? 0 : 1);
+            if ((a.source === 'official') !== (b.source === 'official')) return a.source === 'official' ? -1 : 1;
+            // Two apps with one name (TizenTube and the group of its forks) stay in catalog order:
+            // the sort of an older TV's browser does not keep equals in place by itself.
+            if (a.ord !== b.ord) return a.ord - b.ord;
+            return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
         });
     }
     // Recently added (#178). The community catalog says per file the day its app came into the
@@ -1444,29 +1467,48 @@
     }
 
     // Which catalog app an installed package belongs to. Several apps can ship the same package id
-    // (every Jellyfin build is AprZAARz4r), and the TV has one of them: the app whose file carries
-    // the installed version, else the first in catalog order (the provider the heads list first).
+    // (every Jellyfin build is AprZAARz4r; TizenTube and the group of its forks are both xvvl3S1TT1),
+    // and the TV has one of them. In this order:
+    //   - the app TV-Store wrote down when it installed the package, unless the TV now has a
+    //     version that app never had (a phone or PC put another app's copy over it);
+    //   - the app whose file carries the installed version;
+    //   - an app that is not behind the TV: a copy newer than everything an app offers is not that
+    //     app's (Apps2Samsung#1252: a fork at 2.3.0 was read as the original, whose newest is 2.1.1,
+    //     and so never saw the fork's update);
+    //   - else the first in catalog order (the provider the heads list first).
+    // Among equals the app that has the file TV-Store installed goes first.
     var claims = null;
     function claimOf(pkg) {
         if (!claims) {
             claims = {};
+            var learned = false;
             Object.keys(installed).forEach(function (p) {
-                var first = null, exact = null;
                 // Only the source the package came from claims it (#82): its updates come from there.
-                var from = sourceOfPkg(p);
+                var from = sourceOfPkg(p), have = installed[p], file = installedFile[p], cands = [];
                 catalogApps.forEach(function (x) {
                     if (x.source !== from || renamedApp(x, p)) return;
-                    x.variants.forEach(function (v) {
-                        if (v.packageId !== p) return;
-                        if (!first) first = x;
-                        if (!exact && v.version && v.version === installed[p]) exact = x;
-                    });
+                    var vs = x.variants.filter(function (v) { return v.packageId === p; });
+                    if (vs.length) cands.push({ app: x, vs: vs });
                 });
+                if (!cands.length) return;
+                function exact(c) { return c.vs.some(function (v) { return !!v.version && v.version === have; }); }
+                function notBehind(c) { return c.vs.some(function (v) { return !newer(have, v.version) || (!!v.beta && !newer(have, v.beta.version)); }); }
+                function candOf(k) { for (var i = 0; i < cands.length; i++) if (cands[i].app.key === k) return cands[i]; return null; }
+                function best(list) {
+                    for (var i = 0; i < list.length; i++) if (file && list[i].vs.some(function (v) { return v.file === file; })) return list[i];
+                    return list[0];
+                }
                 // The Jellyfin apps all declare 0.1.0 (#124): the one TV-Store installed is the one it wrote down.
-                var rec = installedWeb.hasOwnProperty(p) ? byKey(installedWeb[p].key) : null;
-                if (rec && rec.source === from && !renamedApp(rec, p) && rec.variants.some(function (v) { return v.packageId === p; })) exact = rec;
-                if (first) claims[p] = (exact || first).key;
+                var rec = installedWeb.hasOwnProperty(p) ? candOf(installedWeb[p].key) : null;
+                if (!rec && installedApp.hasOwnProperty(p)) { rec = candOf(installedApp[p]); if (rec && !notBehind(rec)) rec = null; }
+                var same = cands.filter(exact), near = cands.filter(notBehind);
+                claims[p] = (rec || best(same.length ? same : near.length ? near : cands)).app.key;
+                // A copy TV-Store installed before it kept that record (0.3.57): written down now, while
+                // the version still says which of the apps it is. Later both can be ahead of the TV, and
+                // the file name is the same in both (Apps2Samsung#1276 had this with its own record).
+                if (!installedApp.hasOwnProperty(p) && file && cands.length > 1 && same.length === 1 && same[0].vs.some(function (v) { return v.file === file; })) { installedApp[p] = same[0].app.key; learned = true; }
             });
+            if (learned) saveApps();
         }
         return claims[pkg];
     }
@@ -1494,7 +1536,11 @@
             if (pinnedHits.length === 1) { pick = pinnedHits[0]; known = true; byPin = true; }
         }
         var c = versions(x, x.variants[pick]);
-        return { installed: true, version: c.version, update: c.update, variant: pick, known: known, byPin: byPin, latest: c.latest, unknown: c.unknown, beta: !!c.beta };
+        // Whose build it is, for a group that folds builds by several people (the TizenTube forks),
+        // when the builds that can be on the TV are all by one of them.
+        var owner = x.variants[pick].owner || '';
+        if (!owner || !hits.every(function (i) { return x.variants[i].owner === owner; }) || x.variants.every(function (w) { return w.owner === owner; })) owner = '';
+        return { installed: true, version: c.version, update: c.update, variant: pick, known: known, byPin: byPin, latest: c.latest, unknown: c.unknown, beta: !!c.beta, owner: owner };
     }
     // The version of build v on the TV against the catalog's: { version, latest, update, unknown }.
     // A build with a web_version (#124) is compared on that, with the one TV-Store wrote down when
@@ -2288,8 +2334,10 @@
     function tvRow(x) {
         var st = state(x), v = x.variants[st.variant];
         var inCat = ' in ' + (x.source === 'official' ? 'the catalog' : x.sourceName);
-        var mt = st.update ? 'v' + st.version + ' installed · v' + st.latest + inCat : (st.unknown ? 'Version not known · v' + st.latest + inCat : 'v' + (st.version || v.version)) + (x.variants.length > 1 ? ' · ' + (st.known ? v.label : 'variant not known') : '') + (sourcesOn() ? ' · ' + x.sourceName : '');
-        return '<div class="lrow f" tabindex="0" data-k="tv:' + esc(x.key) + '" data-app="' + esc(x.key) + '">' + tile(x, 66)
+        // An update of an app with several builds says which it is (Apps2Samsung#1252): in a group it can be a fork's.
+        var which = x.variants.length > 1 ? (st.known ? v.label : st.owner) : '';
+        var mt = st.update ? 'v' + st.version + ' installed · v' + st.latest + inCat + (which ? ' (' + which + ')' : '') : (st.unknown ? 'Version not known · v' + st.latest + inCat : 'v' + (st.version || v.version)) + (x.variants.length > 1 ? ' · ' + (st.known ? v.label : 'variant not known') : '') + (sourcesOn() ? ' · ' + x.sourceName : '');
+        return '<div class="lrow f" tabindex="0" data-k="tv:' + esc(x.key) + '" data-app="' + esc(x.key) + '">' + tile(x, 66, v.icon)
             + '<div class="txt"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(mt) + '</div></div>'
             + (isPinned(x, st.variant) ? badge('b-pin', 'Pinned') : '') + (st.update ? badge('b-warn', 'Update') : st.unknown ? badge('b-mute', 'Version not known') : badge('b-ok', 'Up to date')) + CHEV + '</div>';
     }
@@ -2992,10 +3040,12 @@
             var x = l && byKey(l.key);
             if (!x) return;
             if (l.packageId && l.file) installedFile[l.packageId] = l.file;
+            if (l.packageId) installedApp[l.packageId] = l.key;
             if (l.web && l.packageId) { installedWeb[l.packageId] = { key: l.key, file: l.file, web: l.web }; web = true; }
             autoDone(x, l.version);
         });
         try { window.localStorage.setItem(VARIANTS_KEY, JSON.stringify(installedFile)); } catch (e) {}
+        try { window.localStorage.setItem(APPS_KEY, JSON.stringify(installedApp)); } catch (e) {}
         if (web) saveWeb(); else handPage();
         claims = null; planDue = 0;
         var last = list[list.length - 1];
@@ -3103,7 +3153,7 @@
                 // not take and it fell back. Only worth a word when a drive was asked for.
                 if (me.toUsb) toast(rr.installTarget !== 'usb' ? me.app.name + ' is on the TV\u2019s storage: the USB drive did not take it.' : rr.usbConfirmed ? me.app.name + ' is on the USB drive.' : 'The TV took ' + me.app.name + ' for the USB drive. Look under On the TV to see that it is there.');
                 if (rr.renamed && rr.renamed.to && v.url && !pkgIds[v.url]) pkgIds[v.url] = rr.renamed.to;
-                if (pkg) { installed[pkg] = v.version; claims = null; rememberVariant(v, pkg); rememberWeb(x, v, pkg); }
+                if (pkg) { installed[pkg] = v.version; claims = null; rememberVariant(v, pkg); rememberWeb(x, v, pkg); rememberApp(x, v, pkg); }
                 if (pkg && ready) { ready.sourceOf = ready.sourceOf || {}; if (v.upload) delete ready.sourceOf[pkg]; else ready.sourceOf[pkg] = rr.source || x.source || 'official'; }
                 if (aid) { appIds[aid] = true; dropThumb(tvIcons[aid]); }
                 ackBrowser(me.app, 'done');

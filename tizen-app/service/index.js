@@ -2010,7 +2010,7 @@ function restoreApply(b, cb) {
     if (s.browser && s.browser.enabled !== BROWSER_CFG.enabled) applyBrowserSettings(s.browser);
     log('restore: put back on the TV: ' + applied.certificates + ' signing certificate(s) added, ' + applied.sources + ' source(s) added, settings of ' + applied.userSettings + ' app(s), and the screen\u2019s part (pinned apps and Settings)');
     function done() {
-        cb(null, { applied: applied, page: { settings: bk.page.settings || null, pins: bk.page.pins || null, certChoice: bk.page.certChoice || null, movedSeen: bk.page.movedSeen || null, variants: here.variants, webVersions: here.webVersions } });
+        cb(null, { applied: applied, page: { settings: bk.page.settings || null, pins: bk.page.pins || null, certChoice: bk.page.certChoice || null, movedSeen: bk.page.movedSeen || null, variants: here.variants, webVersions: here.webVersions, apps: here.apps } });
     }
     if (!s.relay) return done();
     var r = { enabled: s.relay.enabled, allow: s.relay.allow };
