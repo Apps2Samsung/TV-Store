@@ -36,7 +36,8 @@ buttons names that build.
   On the TV page and for updates.
 - Two apps can share a package id too: TizenTube itself and the group of its forks, also named
   TizenTube, are both `xvvl3S1TT1` (Apps2Samsung#1252). TV-Store writes down which of them it
-  installed (since 0.3.57). For a copy from a phone or PC the version decides: the app whose file
+  installed (since 0.3.57; for a copy it installed before that, as soon as the version on the TV
+  matches one of them only, since 0.3.58). For a copy from a phone or PC the version decides: the app whose file
   has that version, else an app that is not behind the TV (a copy newer than everything an app
   offers is not that app's), else the one the catalog lists first. The On the TV row shows the icon
   of the build the TV has, and an update of an app with several builds says which build it is.
