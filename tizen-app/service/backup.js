@@ -3,7 +3,7 @@
  *
  * A backup is JSON:
  *   { format: 'a2s-tvstore-backup', version: 1, madeAt, tvStore, tv, duid, secrets,
- *     page:    { settings, pins, certChoice, movedSeen, variants, webVersions },
+ *     page:    { settings, pins, certChoice, movedSeen, variants, webVersions, apps },
  *     service: { certificates, certByPackage, sources, sourceOf, renames, userSettings,
  *                relay, browser } }
  * page is what the TV-Store screen keeps (its localStorage): the Settings switches, the pinned apps,
@@ -138,6 +138,7 @@ function pagePart(p) {
             return isObj(v) && typeof v.key === 'string' && typeof v.file === 'string' && typeof v.web === 'string' ? { key: v.key.slice(0, 300), file: v.file.slice(0, 300), web: v.web.slice(0, 40) } : undefined;
         }, 2000);
     }
+    if (isObj(p.apps)) out.apps = mapOf(p.apps, function (v) { return typeof v === 'string' && v ? v.slice(0, 300) : undefined; }, 2000);
     return out;
 }
 // { sources, reenter }: a source whose address was shortened (urlShortened) is no source to add,
@@ -222,7 +223,7 @@ function forInstalled(b, installed) {
     (Array.isArray(installed) ? installed : []).forEach(function (p) { if (typeof p === 'string') on[p] = true; });
     function keep(m) { var out = {}; for (var k in m) if (has(m, k) && has(on, k)) out[k] = m[k]; return out; }
     return { sourceOf: keep(b.service.sourceOf || {}), renames: (b.service.renames || []).filter(function (r) { return has(on, r.newPackageId); }),
-             variants: keep(b.page.variants || {}), webVersions: keep(b.page.webVersions || {}) };
+             variants: keep(b.page.variants || {}), webVersions: keep(b.page.webVersions || {}), apps: keep(b.page.apps || {}) };
 }
 
 // The certificates after a restore. A TV without any takes the backup's store as it was, default

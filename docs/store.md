@@ -34,6 +34,12 @@ buttons names that build.
   apart by the TV. TV-Store remembers which file it installed itself; for an app installed from
   a phone or PC, pin the build you have and TV-Store treats that as the installed one, on the
   On the TV page and for updates.
+- Two apps can share a package id too: TizenTube itself and the group of its forks, also named
+  TizenTube, are both `xvvl3S1TT1` (Apps2Samsung#1252). TV-Store writes down which of them it
+  installed (since 0.3.57). For a copy from a phone or PC the version decides: the app whose file
+  has that version, else an app that is not behind the TV (a copy newer than everything an app
+  offers is not that app's), else the one the catalog lists first. The On the TV row shows the icon
+  of the build the TV has, and an update of an app with several builds says which build it is.
 - **Jellyfin builds** (#124) all declare version `0.1.0`, the wrapper's own, so the TV cannot tell
   a 12.4 from a 12.5. The catalog gives each build's jellyfin-web version as `web_version`
   (Apps2Samsung#1117), and TV-Store shows and compares that one: it writes it down when it installs
