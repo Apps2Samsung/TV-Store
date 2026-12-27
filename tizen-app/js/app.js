@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.58';
+    var VERSION = '0.3.59';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -287,6 +287,12 @@
     var device = '';
     var tvIp = '';             // this TV's IP now, from systeminfo
     var tvFree = 0;            // free bytes on the TV's own storage, 0 when unknown
+    var usbDrives = [];        // mounted USB drives the service found (#195), [{ path, label }]
+    var installTarget = 'internal';  // where the open app's install goes: 'internal' or a drive path
+    var usbPickedFor = null;   // the app the install target was last reset for
+    var usbWishFor = null;     // an upload whose sender asked for a USB drive, until a drive is picked for it
+    var usbCheck = null, usbCheckBusy = false;   // what the check in Settings found, as a sentence
+    var usbReading = false;    // the drives are being asked for: too early to say that there is none
     var upload = null;         // the file waiting in the service (#30), from /uploads
     var seenUpload = null;     // the id this page already asked about
     var uploadToken = null, uploadTokenError = null;
@@ -316,7 +322,7 @@
         // install by themselves (#154), both off by default. selfUpdate: the #41 switch, which
         // Settings no longer shows since autoUpdateSelf took its place. One that was on is kept
         // (Update under On the TV still works for TV-Store) until autoUpdateSelf is set either way.
-        var s = { showAdult: false, showBeta: false, showNeedsHead: true, verboseLog: false, hideSelfNotice: '', selfUpdate: false, autoUpdateApps: false, autoUpdateSelf: false, autoUpdateClosed: false, autoUpdateChosen: false, autoUpdateOnly: [] };
+        var s = { showAdult: false, showBeta: false, showNeedsHead: true, verboseLog: false, hideSelfNotice: '', selfUpdate: false, autoUpdateApps: false, autoUpdateSelf: false, autoUpdateClosed: false, autoUpdateChosen: false, autoUpdateOnly: [], usbInstall: false };
         try {
             var saved = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || '{}');
             if (typeof saved.showAdult === 'boolean') s.showAdult = saved.showAdult;
@@ -334,6 +340,8 @@
             // themselves, by their key in the catalog. Off, every app is (All under Choose the apps).
             if (typeof saved.autoUpdateChosen === 'boolean') s.autoUpdateChosen = saved.autoUpdateChosen;
             if (Array.isArray(saved.autoUpdateOnly)) s.autoUpdateOnly = saved.autoUpdateOnly.filter(function (k) { return typeof k === 'string' && k; });
+            // usbInstall (#195): installing to a USB drive, an experiment, off by default.
+            if (typeof saved.usbInstall === 'boolean') s.usbInstall = saved.usbInstall;
         } catch (e) {}
         return s;
     })();
@@ -342,6 +350,75 @@
     function syncVerbose() {
         if (ready && ready.verbose === settings.verboseLog) return;
         xhr('POST', '/settings', { verbose: settings.verboseLog }, function (err, res) { if (!err && res && res.ok && ready) ready.verbose = res.verbose; });
+    }
+
+    // Installing to a USB drive (#195), EXPERIMENTAL: the switch lives in this page's settings, and the
+    // service gets a copy so it honours an installPath only while the experiment is on. When on, the
+    // mounted drives are read from the service for the "Where to install" picker.
+    function syncUsb() {
+        usbCheck = null;
+        if (!ready || !ready.usb || ready.usb.enabled !== !!settings.usbInstall)
+            xhr('POST', '/settings', { usb: { enabled: !!settings.usbInstall } }, function (err, res) { if (!err && res && res.ok && ready) ready.usb = res.usb; });
+        if (settings.usbInstall) refreshStorages();
+        else usbDrives = [];
+    }
+    function refreshStorages() {
+        if (!settings.usbInstall) { usbDrives = []; return; }
+        usbReading = true;
+        xhr('GET', '/storages', null, function (err, res) {
+            var now = !err && res && res.ok && res.usb ? res.usb : [], was = usbDrives;
+            usbDrives = now; usbReading = false;
+            // Drawn again only when the drives changed: a sheet that is being read stays as it is. A
+            // file sent in for a drive waited for this answer before saying that there is none.
+            var same = now.length === was.length && now.every(function (d, i) { return d.path === was[i].path; });
+            if (sheet && ((!same && sheet.mode === 'app') || sheet.mode === 'upload')) renderSheet();
+        });
+    }
+    function usbDriveByPath(p) { for (var i = 0; i < usbDrives.length; i++) if (usbDrives[i].path === p) return usbDrives[i]; return null; }
+    // One row of the "Where to install" picker, in the same shape as the Variant and Version rows.
+    function storeRow(val, label, sub, sel) {
+        return '<div class="var f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="store:' + esc(val) + '" data-store="' + esc(val) + '"><span class="radio"></span><span class="vl">' + esc(label) + '</span><span class="vv">' + esc(sub) + '</span></div>';
+    }
+    // Whether x's build v may go to a drive at all: the switch on, a drive plugged in, a .wgt (the
+    // only kind the TV's installer is known to take there), and never TV-Store's own update.
+    function usbOffered(x, v) { return !!(settings.usbInstall && usbDrives.length && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.wgt$/i.test(String(v.file || ''))); }
+    // The picker for the sheet of x (an app's page, or a file sent in), '' when there is nothing to
+    // pick. The target starts at the TV's storage for every app, goes back there when the picked drive
+    // is gone, and starts at the drive for a file whose sender asked for one (wish).
+    function storePicker(x, v, can, wish) {
+        if (usbPickedFor !== x.key) { installTarget = 'internal'; usbPickedFor = x.key; usbWishFor = wish ? x.key : null; }
+        if (installTarget !== 'internal' && !usbDriveByPath(installTarget)) installTarget = 'internal';
+        if (!can || !usbOffered(x, v)) return '';
+        if (usbWishFor === x.key) { installTarget = usbDrives[0].path; usbWishFor = null; }
+        var h = '<div class="vhead"><span class="t">Where to install</span><span class="h">OK picks a place</span></div><div class="vbox">'
+            + storeRow('internal', 'TV storage', 'The TV\u2019s own internal storage', installTarget === 'internal')
+            + usbDrives.map(function (d) { return storeRow(d.path, 'USB drive', d.label, installTarget === d.path); }).join('')
+            + '</div>';
+        if (installTarget !== 'internal') h += '<div class="notice info">' + esc('Apps on a USB drive stop working while it is unplugged, and come back when you plug it in again. This is new and only tried on some models.') + '</div>';
+        return h;
+    }
+    // The drive x's install goes to, as picked on its sheet; null for the TV's own storage.
+    function usbTarget(x, v) { return usbPickedFor === x.key && installTarget !== 'internal' && usbOffered(x, v) && usbDriveByPath(installTarget) ? installTarget : null; }
+    // The check in Settings: does the TV's own installer answer TV-Store on this model, and which
+    // drives are there. Nothing is installed; what it found is in the log for a report.
+    function usbCheckRow() {
+        if (!settings.usbInstall) return '';
+        var hint = usbCheckBusy ? 'Asking the TV\u2026' : usbCheck || 'Asks the TV\u2019s own installer for its list of apps, to see whether it answers TV-Store on this model, and looks for plugged-in drives. Nothing is installed. What it finds goes into the TV-Store log.';
+        return '<div class="opt f" tabindex="0" data-k="usbcheck" data-act="usbcheck"><div class="ot"><div class="ont">Check USB installing on this TV</div><div class="oh">' + esc(hint) + '</div></div>' + CHEV + '</div>';
+    }
+    function runUsbCheck() {
+        if (usbCheckBusy) return;
+        usbCheckBusy = true; renderSheet(); focusKey('usbcheck');
+        xhr('POST', '/usb/probe', {}, function (err, res) {
+            usbCheckBusy = false;
+            var drives = !err && res && res.drives ? res.drives : [], names = drives.map(function (d) { return d.label; }).join(', ');
+            if (!err && res && res.drives) usbDrives = drives;
+            usbCheck = err ? 'The check did not run: ' + err.message + '.'
+                : (res.ok ? 'The TV\u2019s installer answered TV-Store.' : 'The TV\u2019s installer did not answer TV-Store' + (res.error ? ' (' + res.error + ')' : res.status ? ' (status ' + res.status + ')' : '') + ', so on this model a USB install falls back to the TV\u2019s storage.')
+                    + ' ' + (drives.length ? 'Drives found: ' + names + '.' : 'No drive found; plug one in and check again.')
+                    + (res.ok && drives.length ? ' Pick the drive on an app\u2019s page to try an install.' : '') + ' The TV-Store log has the details for a report.';
+            if (sheet && sheet.mode === 'settings') { renderSheet(); focusKey('usbcheck'); }
+        }, null, 45000);
     }
 
     // The sdb relay (#52): lives in the service, not in this page's settings, since it is a port the
@@ -2369,6 +2446,8 @@
         if (popup) closePop();
         if (!sheet) returnFocus = document.activeElement && document.activeElement.getAttribute('data-k');
         sheet = s; renderSheet(true);
+        // A fresh list of the plugged-in drives for the "Where to install" picker (#195).
+        if (settings.usbInstall && (s.mode === 'app' || s.mode === 'upload')) refreshStorages();
     }
     function closeSheet(then) {
         if (sheet && sheet.mode === 'backup') endBackupOffer();
@@ -2473,8 +2552,12 @@
         else if (mv && mv.done) h += '<div class="notice info">' + esc(x.name + ' moved to \u2018' + mv.source.name + '\u2019; its updates come from there now.') + '</div>';
         if (x.source !== 'official') h += '<div class="notice info">' + esc('From ' + x.sourceName + ', an independent repository you added. Its signature says the files come from its publisher; Apps2Samsung has not reviewed them.') + '</div>';
         var can = !v.needsHead && fits(v) && !me && armed() && !plan.missing && !setBlock && !(job && job.running);
+        // Where to install (#195), EXPERIMENTAL: only with the switch on, a drive plugged in and an
+        // app that can be installed at all.
+        h += storePicker(x, v, can, false);
+        var usbChosen = can && usbTarget(x, v);
         h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="install" data-act="install"' + (can ? (x.variants.length > 1 ? '' : ' data-default') : ' disabled') + '>'
-            + esc(me ? (st.update ? 'Update' : 'Reinstall') + ' from a phone or PC' : !fits(v) ? 'Needs Tizen ' + v.tizen + ' or newer' : v.needsHead ? 'Install from a phone or PC' : setBlock ? 'Fill in its settings first' : plan.missing ? 'Needs a ' + levelName(plan.level) + ' certificate' : job && job.running ? 'Another install is running' : label) + '</button>';
+            + esc(me ? (st.update ? 'Update' : 'Reinstall') + ' from a phone or PC' : !fits(v) ? 'Needs Tizen ' + v.tizen + ' or newer' : v.needsHead ? 'Install from a phone or PC' : setBlock ? 'Fill in its settings first' : plan.missing ? 'Needs a ' + levelName(plan.level) + ' certificate' : job && job.running ? 'Another install is running' : usbChosen ? 'Install on the USB drive' : label) + '</button>';
         if (st.installed && x.variants[st.variant].appId) h += '<button class="btn f" data-k="open" data-act="open">Open</button>';
         // Pin this build to the top of the store (#29); for a one-build app the button pins the app.
         h += '<button class="btn f" data-k="pin" data-act="pin">' + (isPinned(x, sheet.v) ? 'Unpin' : 'Pin') + '</button>';
@@ -2542,7 +2625,11 @@
         else if (plan.missing) h += '<div class="notice">' + esc(missingLevelText(x.name, plan)) + '</div>';
         else if (ids.partner && !levelsHeld().partner) h += '<div class="notice info">' + esc('This file asks for partner-level rights, and this TV only has a Public certificate. It will install, but those parts of the app will not work. ' + PARTNER_HOW) + '</div>';
         var can = armed() && !uploadTokenError && fits(x.variants[0]) && !plan.missing && !(job && job.running);
-        h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="upinstall" data-act="upinstall"' + (can ? ' data-default' : ' disabled') + '>' + (job && job.running ? 'Another install is running' : !fits(x.variants[0]) ? 'Needs Tizen ' + ids.requiredVersion + ' or newer' : plan.missing ? 'Needs a ' + levelName(plan.level) + ' certificate' : 'Install on this TV') + '</button>'
+        // Where to install (#195): the same picker as on an app's page. A phone or PC that sent the
+        // file for a USB drive (Apps2Samsung#1275) has the drive picked already; OK here still decides.
+        h += storePicker(x, x.variants[0], can, up.usb === true);
+        if (up.usb === true && can && !usbReading && !usbOffered(x, x.variants[0])) h += '<div class="notice info">' + esc(!settings.usbInstall ? 'This file was sent for a USB drive, but installing to a USB drive is off on this TV. Turn it on in Settings, or install it on the TV’s storage.' : !usbDrives.length ? 'This file was sent for a USB drive, but no drive is plugged in. Plug one in, or install it on the TV’s storage.' : 'This file was sent for a USB drive, but only a .wgt can go there yet. It installs on the TV’s storage.') + '</div>';
+        h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="upinstall" data-act="upinstall"' + (can ? ' data-default' : ' disabled') + '>' + (job && job.running ? 'Another install is running' : !fits(x.variants[0]) ? 'Needs Tizen ' + ids.requiredVersion + ' or newer' : plan.missing ? 'Needs a ' + levelName(plan.level) + ' certificate' : can && usbTarget(x, x.variants[0]) ? 'Install on the USB drive' : 'Install on this TV') + '</button>'
             + '<button class="btn f" data-k="close" data-act="close"' + (can ? '' : ' data-default') + '>Not now</button><button class="btn danger f" data-k="updiscard" data-act="updiscard">Discard</button></div>'
             + '<div class="hint">' + esc('Signed with your ' + (levelsHeld().public && levelsHeld().partner ? levelName(plan.level) + ' ' : '') + 'certificate, like every install. RETURN keeps the file waiting.') + '</div></div>';
         return h;
@@ -2666,6 +2753,7 @@
             + '<div class="sbody vscroll"><div class="opts">' + opt('showAdult', 'Show adult (18+) apps', 'Apps marked adult-only stay out of the store until this is on.')
             + opt('showBeta', 'Show beta versions', 'Off: only the released version of every app. On: an app whose developer has a newer test version out says so on its card, and its page lets you pick Stable or Beta. A beta installs over the app; pick Stable and install again to go back. TV-Store offers its own beta as an update.')
             + opt('showNeedsHead', 'Show apps that need a phone or PC', 'Some apps need Apps2Samsung on a phone or PC to install. Turn this off to keep them out of the store.')
+            + opt('usbInstall', 'Install apps to a USB drive (experiment)', 'Off: apps install on the TV\u2019s own storage. On: when a USB drive is plugged in, an app\u2019s page lets you pick it instead, for sets with little room left. New and only tried on some models; if a USB install does not take, the app installs on the TV\u2019s storage instead. Apps on a drive stop working while it is unplugged.') + usbCheckRow()
             + opt('verboseLog', 'Verbose logging', 'Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.')
             + browserRow() + relayRow() + devicesRows() + installerRow()
             + opt('autoUpdateApps', 'Update apps automatically', 'Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.') + autoRows()
@@ -3023,6 +3111,9 @@
         // Another source's copy of an installed package (#82): only from the sheet that said so.
         if (!v.upload && opts && opts.switchSource) req.switchSource = true;
         if (!v.upload && opts && opts.replaceOther) { req.replaceOther = true; job.replaceOther = true; }
+        // The USB drive picked on this app's page (#195); only for an install the person asked for here,
+        // never an automatic one, which always goes to the TV's own storage.
+        if (!(opts && (opts.auto || opts.quiet)) && usbTarget(x, v)) { req.installPath = usbTarget(x, v); job.toUsb = true; }
         // Sign with (#50): the choice made on the TV; the service takes the catalog's and the manifest's word otherwise.
         if (certChoiceOf(v)) req.certLevel = certChoiceOf(v);
         // TV-Store's own package sent in by hand (#30) is a self-update as well, under the same switch.
@@ -3058,6 +3149,9 @@
                 // Where it went on the TV: its own id, or one of its own beside another app (#84).
                 var pkg = rr.packageId || v.packageId, aid = rr.appId || v.appId;
                 me.appId = aid; me.renamed = rr.renamed || null;
+                // Where it landed (#195): the USB drive, or the TV's own storage when the drive route did
+                // not take and it fell back. Only worth a word when a drive was asked for.
+                if (me.toUsb) toast(rr.installTarget !== 'usb' ? me.app.name + ' is on the TV\u2019s storage: the USB drive did not take it.' : rr.usbConfirmed ? me.app.name + ' is on the USB drive.' : 'The TV took ' + me.app.name + ' for the USB drive. Look under On the TV to see that it is there.');
                 if (rr.renamed && rr.renamed.to && v.url && !pkgIds[v.url]) pkgIds[v.url] = rr.renamed.to;
                 if (pkg) { installed[pkg] = v.version; claims = null; rememberVariant(v, pkg); rememberWeb(x, v, pkg); rememberApp(x, v, pkg); }
                 if (pkg && ready) { ready.sourceOf = ready.sourceOf || {}; if (v.upload) delete ready.sourceOf[pkg]; else ready.sourceOf[pkg] = rr.source || x.source || 'official'; }
@@ -3095,8 +3189,8 @@
                     if (m) { me.bytes = parseInt(m[1], 10); me.step = Math.max(me.step, 1); }
                     // Signed means the next step has started: a failure to reach the TV after it (#90)
                     // belongs on "Installing on the TV", not on "Checking and signing".
-                    if (/signed with|removing the old copy|pushing to|handing to wascmd/.test(l)) me.step = Math.max(me.step, 2);
-                    if (/(vd_appinstall|wascmd) reply/.test(l)) me.step = Math.max(me.step, 3);
+                    if (/signed with|removing the old copy|pushing to|handing to wascmd|handing to the TV's 9013/.test(l)) me.step = Math.max(me.step, 2);
+                    if (/(vd_appinstall|wascmd|9013) reply/.test(l)) me.step = Math.max(me.step, 3);
                 });
                 if (sheet && sheet.mode === 'job' && job === me && me.running) renderSheet();
             }
@@ -3112,6 +3206,20 @@
             if (uploadTokenError) { renderSheet(true); return; }
             startInstall(x, 0);
         });
+    }
+    // A file a phone or PC sent to be installed on the USB drive at once. The service said it may
+    // (the experiment is on, a drive is in, the sender is allowed). The drive is read again here:
+    // without one the file gets its usual question instead of going to the TV's storage unasked.
+    function autoUpload() {
+        var up = upload, x = uploadApp(up);
+        xhr('GET', '/storages', null, function (err, res) {
+            usbDrives = !err && res && res.ok && res.usb ? res.usb : [];
+            if (!upload || upload.id !== up.id || (job && job.running)) return;
+            if (!settings.usbInstall || !usbDrives.length) { if (!sheet) openSheet({ mode: 'upload' }); return; }
+            usbPickedFor = x.key; installTarget = usbDrives[0].path; usbWishFor = null;
+            toast('Installing ' + x.name + ' on the USB drive, sent from ' + up.from);
+            installUpload();
+        }, null, 5000);
     }
     function discardUpload() {
         var id = upload && upload.id;
@@ -3139,6 +3247,7 @@
         planDue = 0;
         saveSettings(); confirmingAdult = false;
         if (key === 'verboseLog') syncVerbose();
+        if (key === 'usbInstall') syncUsb();
         apps = visible(catalogApps);
         renderPage(); renderSheet(); focusKey('opt:' + key);
     }
@@ -3167,6 +3276,7 @@
         if ((k = el.getAttribute('data-certrow'))) { selectCert(k); return; }
         if ((k = el.getAttribute('data-srcrow'))) { selectSource(k); return; }
         if ((k = el.getAttribute('data-src'))) { srcFilter = k; chip = 'all'; apps = visible(catalogApps); renderPage(); focusKey('src:' + k) || focusFirst(); return; }
+        if ((k = el.getAttribute('data-store'))) { installTarget = k; usbWishFor = null; renderSheet(); focusKey('store:' + k); return; }
         if ((k = el.getAttribute('data-var'))) { sheet.v = parseInt(k, 10); delete sheet.beta; renderSheet(); return; }
         if ((k = el.getAttribute('data-ch'))) { sheet.beta = k === 'beta'; renderSheet(); focusKey('ch:' + k); return; }
         if ((k = el.getAttribute('data-cert'))) { chooseCert(sheet.mode === 'upload' ? uploadApp(upload).variants[0] : sheet.app.variants[sheet.v], k); renderSheet(); focusKey('cert:' + k); return; }
@@ -3225,6 +3335,7 @@
             case 'vetro': launch(VETRO_APP); return;
             case 'updall': updateAll(); return;
             case 'backupopen': openBackup(); return;
+            case 'usbcheck': runUsbCheck(); return;
             case 'autoappsopen': sheet = { mode: 'autoapps' }; renderSheet(true); return;
             case 'autoall': autoSet(false, [], 'autoall'); return;
             case 'autonone': autoSet(true, [], 'autonone'); return;
@@ -3613,7 +3724,9 @@
             takeAuto(res.auto);
             if (backupTick(res)) return;
             var was = upload; upload = res.pending || null;
-            if (upload && upload.id !== seenUpload && !sheet) { seenUpload = upload.id; openSheet({ mode: 'upload' }); return; }
+            // Sent for a USB drive to be installed right away (Apps2Samsung#1275): no question here.
+            if (upload && upload.id !== seenUpload && upload.auto && !(job && job.running)) { seenUpload = upload.id; autoUpload(); return; }
+            if (upload && upload.id !== seenUpload && !upload.auto && !sheet) { seenUpload = upload.id; openSheet({ mode: 'upload' }); return; }
             if (sheet && sheet.mode === 'upload' && (!!was !== !!upload || (was && upload && was.id !== upload.id))) renderSheet(true);
         }, null, 2500);
     }, 3000);
@@ -3632,7 +3745,7 @@
             reviving = false;
             if (err) { problem = { title: 'The TV-Store service stopped', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; if (sheet) closeSheet(); renderPage(); focusFirst(); return; }
             withUploadToken(function () {});
-            setReady(ping); syncVerbose(); handPage();
+            setReady(ping); syncVerbose(); syncUsb(); handPage();
         });
     }
     document.addEventListener('visibilitychange', function () {
@@ -3695,7 +3808,7 @@
     withUploadToken(function () {});
     startService(function (err, ping) {
         if (err) { loading = false; problem = { title: 'The TV-Store service did not start', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; renderPage(); focusFirst(); return; }
-        ready = ping; renderFoot(); syncVerbose(); handPage();
+        ready = ping; renderFoot(); syncVerbose(); syncUsb(); handPage();
         // An update that landed is said once, in a toast, and put away. A marker that names neither
         // this version nor the one that sent it is about an update that was followed by another:
         // nothing to say about it. Only one that did not land stays, as a notice with a Got it.
