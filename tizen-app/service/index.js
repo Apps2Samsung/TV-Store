@@ -173,12 +173,10 @@ function usbWanted() { return USB_ENV ? USB_ENV === 'on' : USB_CFG.enabled; }
 function usbStatus() { return { enabled: usbWanted(), env: !!USB_ENV, mediaDir: MEDIA_DIR, last: INSTALLER_LAST === 'was9013' ? 'usb' : null }; }
 function saveUsb() { try { if (USB_FILE) fs.writeFileSync(USB_FILE, JSON.stringify({ enabled: USB_CFG.enabled })); } catch (e) { log('usb: cannot save settings: ' + e.message); } }
 function applyUsbSettings(u) {
-    if (!u || typeof u !== 'object' || typeof u.enabled !== 'boolean') return 'usb.enabled must be true or false';
-    if (USB_ENV) return null;   // forced by the environment; the switch does not change it
+    if (USB_ENV || USB_CFG.enabled === u.enabled) return;   // forced by the environment, or no change
     USB_CFG.enabled = u.enabled;
     saveUsb();
     log('usb: installing to a USB drive is ' + (u.enabled ? 'on (experiment, the switch in Settings)' : 'off again (the switch in Settings)'));
-    return null;
 }
 // The mounted removable drives: the directories under MEDIA_DIR whose name looks like a USB or SD mount.
 // No free-space figure: Node 4.4.3 has no statfs, and the page shows the drive by name until a reliable
@@ -187,12 +185,16 @@ function usbStorages() {
     var out = [];
     var names;
     try { names = fs.readdirSync(MEDIA_DIR); } catch (e) { return out; }
+    // mount: the directory sits on another device than MEDIA_DIR, as a plugged-in drive does. Not a
+    // filter (what a set leaves behind after a drive is pulled is not known yet), only a word for the log.
+    var parentDev = null;
+    try { parentDev = fs.statSync(MEDIA_DIR).dev; } catch (e) {}
     names.forEach(function (n) {
         if (!n || n.charAt(0) === '.') return;
         if (!/usb|sd[a-z]?\d|removable|drive/i.test(n)) return;
         var p = path.join(MEDIA_DIR, n), st;
         try { st = fs.statSync(p); } catch (e) { return; }
-        if (st && st.isDirectory()) out.push({ path: p, label: n });
+        if (st && st.isDirectory()) out.push({ path: p, label: n, mount: parentDev !== null && st.dev !== parentDev });
     });
     return out;
 }
@@ -603,11 +605,16 @@ function writeToken() { try { if (TOKEN_FILE) fs.writeFileSync(TOKEN_FILE, UPLOA
 writeToken();
 if (UPLOAD_FILE) { try { fs.unlinkSync(UPLOAD_FILE); } catch (e) {} }     // a previous run's leftover
 function unlink(f) { try { fs.unlinkSync(f); } catch (e) {} }
-function publicUpload() { return UPLOAD ? { id: UPLOAD.id, name: UPLOAD.name, size: UPLOAD.size, sha256: UPLOAD.sha256, from: UPLOAD.from, at: UPLOAD.at, ids: UPLOAD.ids } : null; }
+function publicUpload() { return UPLOAD ? { id: UPLOAD.id, name: UPLOAD.name, size: UPLOAD.size, sha256: UPLOAD.sha256, from: UPLOAD.from, at: UPLOAD.at, ids: UPLOAD.ids, usb: UPLOAD.usb === true } : null; }
 
 // PUT /upload?name=<file> with the package as the body, from a browser on the upload page.
+// &usb=1 (#195, Apps2Samsung#1275) is a wish from the phone or PC that sent it: the question on the TV
+// then stands on the USB drive. It decides nothing: the person at the TV still picks and presses Install,
+// and the wish means something only with the experiment on and a drive plugged in. The answer says
+// which of those hold, so the sender can tell its user what the TV will offer.
 function receiveUpload(req, res) {
-    var name = String(url.parse(req.url, true).query.name || '').replace(/^.*[\\\/]/, '').replace(/[^A-Za-z0-9._ -]/g, '_').trim();
+    var uq = url.parse(req.url, true).query, usbWish = /^(1|true|yes)$/i.test(String(uq.usb || ''));
+    var name = String(uq.name || '').replace(/^.*[\\\/]/, '').replace(/[^A-Za-z0-9._ -]/g, '_').trim();
     var from = relayMod.peerIp(req.socket);
     function refuse(code, why) { req.resume(); json(res, code, { ok: false, error: why }); }
     if (!/\.(wgt|tpk)$/i.test(name)) return refuse(400, 'send a .wgt or .tpk file');
@@ -631,9 +638,9 @@ function receiveUpload(req, res) {
         manifest.read(tmp, function (err, ids) {
             if (err) return fin(400, { ok: false, error: err.message });
             try { fs.renameSync(tmp, UPLOAD_FILE); } catch (e) { return fin(500, { ok: false, error: 'could not store the file: ' + e.message }); }
-            UPLOAD = { id: crypto.randomBytes(8).toString('hex'), name: name, size: size, sha256: h.digest('hex'), from: from, at: new Date().toISOString(), ids: ids };
-            log('upload: ' + name + ' (' + size + ' bytes, ' + ids.kind + ' ' + (ids.appId || ids.packageId) + (ids.version ? ' v' + ids.version : '') + ') from ' + from + ' waits for OK on the TV');
-            fin(200, { ok: true, upload: publicUpload() });
+            UPLOAD = { id: crypto.randomBytes(8).toString('hex'), name: name, size: size, sha256: h.digest('hex'), from: from, at: new Date().toISOString(), ids: ids, usb: usbWish };
+            log('upload: ' + name + ' (' + size + ' bytes, ' + ids.kind + ' ' + (ids.appId || ids.packageId) + (ids.version ? ' v' + ids.version : '') + ') from ' + from + ' waits for OK on the TV' + (usbWish ? ', asked for on a USB drive' : ''));
+            fin(200, { ok: true, upload: publicUpload(), usb: { enabled: usbWanted(), drives: usbWanted() ? usbStorages().length : 0 } });
         });
     });
     req.pipe(out);
@@ -1340,7 +1347,7 @@ function signAndInstall(entry, remoteName, inFile, outFile, cb) {
                             return finish(coded(r.code, r.message));
                         }
                         rememberCert(entry.packageId, cert.id);
-                        finish(null, { reply: out, certificate: cert.name, level: cert.level, via: via, installTarget: via === 'was9013' ? 'usb' : 'internal' });
+                        finish(null, { reply: out, certificate: cert.name, level: cert.level, via: via, installTarget: via === 'was9013' ? 'usb' : 'internal', usbConfirmed: via === 'was9013' ? entry.usbConfirmed === true : null });
             });
         });
     })(); });
@@ -1357,18 +1364,29 @@ function installSigned(entry, remoteName, outFile, size, cb) {
     // A USB drive asked for (#195): the TV's 9013 WAS daemon is the only installer that takes a
     // destination. It is tried first; when it does not take the package the app still installs on the
     // TV's own storage through wascmd or sdbd, so a model that refuses the channel is not left stuck.
-    if (entry.installPath && usbWanted() && !entry.self) {
+    if (entry.installPath && usbWanted() && !entry.self && !/\.wgt$/i.test(remoteName)) log('install: a USB drive was asked for, but only a .wgt goes there yet; installing on the TV\'s own storage');
+    if (entry.installPath && usbWanted() && !entry.self && /\.wgt$/i.test(remoteName)) {
         log('install: handing to the TV\'s 9013 installer for the USB drive ' + entry.installPath);
         var usbStarted = Date.now();
-        return was9013.installApp(id, outFile, entry.installPath, function (err, verdict, body) {
+        return was9013.installApp(id, outFile, entry.installPath, function (err, verdict, body, confirmed) {
             logv('timing: 9013 installApp took ' + (Date.now() - usbStarted) + ' ms');
-            var said = String(body || '').replace(/\s+/g, ' ').trim();
-            if (!err && (verdict === 'ok' || verdict === 'refused')) {
+            // The daemon's answer is what the first testers send back, so the log keeps a good part of it.
+            var said = String(body || '').replace(/\s+/g, ' ').trim().slice(0, 600) || 'nothing';
+            // A refusal in the installer's usual words ("install failed[118, -12]") is read by the
+            // caller like any other, certificate retry included. One in other words says nothing the
+            // caller can read, so the TV's own storage is tried instead of calling it installed.
+            if (!err && verdict === 'ok') {
                 INSTALLER_LAST = 'was9013';
-                log('install: 9013 reply (' + verdict + '): ' + (said.slice(0, 200) || 'nothing'));
+                entry.usbConfirmed = confirmed === true;
+                log('install: 9013 reply (ok, ' + (confirmed ? 'the app is in the TV\'s list' : 'not checked against the TV\'s list') + '): ' + said);
                 return cb(null, body, 'was9013');
             }
-            log('install: the 9013 USB install did not take (' + (err ? err.message : 'said: ' + (said.slice(0, 200) || 'nothing')) + '); installing on the TV\'s own storage instead');
+            if (!err && verdict === 'refused' && refusals.FAILED.test(String(body || ''))) {
+                INSTALLER_LAST = 'was9013';
+                log('install: 9013 reply (refused): ' + said);
+                return cb(null, body, 'was9013');
+            }
+            log('install: the 9013 USB install did not take (' + (err ? err.message : verdict + ', said: ' + said) + '); installing on the TV\'s own storage instead');
             viaInternal();
         });
     }
@@ -2225,8 +2243,9 @@ var SERVER = http.createServer(function (req, res) {
         if (b.browser !== undefined && (!b.browser || typeof b.browser !== 'object' || typeof b.browser.enabled !== 'boolean')) return json(res, 400, { ok: false, error: 'browser must be { enabled: true|false }' });
         if (b.relay !== undefined) { var why = relaySettingsProblem(b.relay); if (why) return json(res, 400, { ok: false, error: why }); }
         if (b.installer !== undefined) { var iwhy = installerSettingsProblem(b.installer); if (iwhy) return json(res, 400, { ok: false, error: iwhy }); }
-        if (b.usb !== undefined) { var uwhy = applyUsbSettings(b.usb); if (uwhy && !(b.usb && typeof b.usb === 'object' && typeof b.usb.enabled === 'boolean')) return json(res, 400, { ok: false, error: uwhy }); }
+        if (b.usb !== undefined && (!b.usb || typeof b.usb !== 'object' || typeof b.usb.enabled !== 'boolean')) return json(res, 400, { ok: false, error: 'usb must be { enabled: true|false }' });
         if (typeof b.verbose === 'boolean') setVerbose(b.verbose);
+        if (b.usb !== undefined) applyUsbSettings(b.usb);
         if (b.installer !== undefined) applyInstallerSettings(b.installer);
         if (b.browser !== undefined) applyBrowserSettings(b.browser);
         if (b.relay === undefined) return json(res, 200, { ok: true, verbose: VERBOSE, relay: relayStatus(), installer: installerStatus(), browser: browserStatus(), usb: usbStatus() });
@@ -2238,8 +2257,10 @@ var SERVER = http.createServer(function (req, res) {
     // at all, and what does it say for getAppList under the borrowed caller id. Never dlog on retail.
     if (route === '/usb/probe' && req.method === 'POST') return was9013.getAppList(function (err, status, b) {
         var said = String(b || '').replace(/\s+/g, ' ').trim();
-        log('usb: 9013 probe (getAppList) ' + (err ? 'error: ' + err.message : 'status ' + status + ', said: ' + (said.slice(0, 200) || 'nothing')));
-        json(res, 200, { ok: !err, status: err ? null : status, reply: err ? null : said.slice(0, 2000), error: err ? err.message : null, drives: usbStorages() });
+        var drives = usbStorages();
+        log('usb: check of the TV\'s 9013 installer (getAppList): ' + (err ? 'no answer: ' + err.message : 'status ' + status + ', ' + said.length + ' characters, starts: ' + (said.slice(0, 600) || 'nothing'))
+            + '; drives under ' + MEDIA_DIR + ': ' + (drives.length ? drives.map(function (d) { return d.label + (d.mount ? '' : ' (not a mount of its own)'); }).join(', ') : 'none'));
+        json(res, 200, { ok: !err && status === 200 && !!said, status: err ? null : status, length: said.length, error: err ? err.message : null, drives: drives });
     });
     if (route === '/logs') return json(res, 200, { logs: LOGS });
     if (route === '/uploads') return json(res, 200, { pending: publicUpload(), busy: UPLOAD_BUSY, backup: publicOffer(), restore: publicRestore(), auto: autoPublic() });

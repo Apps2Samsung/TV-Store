@@ -11,9 +11,13 @@
  *
  * EXPERIMENTAL and off by default (#195): it is reached only when the USB switch in Settings is on and
  * the app's page passed an installPath. Whether a retail set honours the borrowed id, and whether it
- * installs to the given path and launches from there, is what the first testers find out. Nothing here
- * decides whether it worked: interpret() reads the daemon's own answer, and the install path in index.js
- * falls back to internal storage when the daemon did not take the package. ES5, for the TV's Node 4.4.3.
+ * installs to the given path and launches from there, is what the first testers find out.
+ *
+ * What the daemon answers is not documented, so its words alone do not decide: interpret() reads the
+ * answers that are known (a refusal, an outright success) and calls the rest 'unknown'. An unknown
+ * answer is checked against the daemon's own app list: an app that was not there before and shows up
+ * within CONFIRM_MS is installed; one that never shows up is not, and the install path in index.js then
+ * falls back to the TV's own storage. ES5, for the TV's Node 4.4.3.
  */
 'use strict';
 var http = require('http');
@@ -26,6 +30,9 @@ var CALLER = process.env.A2S_WAS9013_CALLER || 'com.samsung.tv.store';
 var TMP_DIR = process.env.A2S_WAS9013_TMP || '/tmp';
 var TIMEOUT_MS = 5 * 60 * 1000;
 var MAX_BODY = 256 * 1024;
+// How long an answer nobody can read is given to show up in the app list, and how often that is asked.
+var CONFIRM_MS = parseInt(process.env.A2S_WAS9013_CONFIRM_MS || '90000', 10);
+var CONFIRM_EVERY_MS = parseInt(process.env.A2S_WAS9013_CONFIRM_EVERY_MS || '3000', 10);
 
 // A GET to the daemon with the caller id header. cb(err, { status, body }).
 function call(query, callerId, timeoutMs, cb) {
@@ -37,6 +44,8 @@ function call(query, callerId, timeoutMs, cb) {
             var body = '';
             res.on('data', function (d) { body += d.toString(); if (body.length > MAX_BODY) { try { res.destroy(); } catch (e) {} } });
             res.on('end', function () { finish(null, { status: res.statusCode, body: body }); });
+            // A reply cut off at MAX_BODY ends with close, not end.
+            res.on('close', function () { finish(null, { status: res.statusCode, body: body }); });
             res.on('error', function (e) { finish(e); });
         });
     } catch (ex) { return finish(ex); }
@@ -67,40 +76,66 @@ function stage(outFile, cb) {
     rd.pipe(wr);
 }
 
-// Install appId's package (the file at outFile) onto installPath, a USB mount. cb(err, verdict, body).
+// Whether the daemon's app list names appId. cb({ known, has }): known is false when the list could
+// not be read (an error, a bad status, an empty answer), and then has says nothing.
+function listed(appId, cb) {
+    getAppList(function (err, status, body) {
+        var t = String(body || '');
+        if (err || status !== 200 || !t.replace(/\s+/g, '')) return cb({ known: false, has: false });
+        cb({ known: true, has: t.indexOf(String(appId)) >= 0 });
+    });
+}
+
+// Install appId's package (the file at outFile) onto installPath, a USB mount.
+// cb(err, verdict, body, confirmed): verdict 'ok', 'refused' or 'unusable'; confirmed is true when the
+// daemon said so outright or the app list showed the app arrive, false when 'ok' rests on an answer
+// that could not be checked (the app was there already, or the list cannot be read).
 function installApp(appId, outFile, installPath, cb) {
-    stage(outFile, function (err, pkt) {
-        if (err) return cb(err);
-        function clean() { try { fs.unlinkSync(pkt); } catch (e) {} }
-        var q = query({ module: 'Was', func: 'installApp', appId: appId, appType: 0, packetPath: pkt, installPath: installPath });
-        call(q, CALLER, TIMEOUT_MS, function (err, res) {
-            clean();
+    listed(appId, function (before) {
+        stage(outFile, function (err, pkt) {
             if (err) return cb(err);
-            cb(null, interpret(res.status, res.body), res.body);
+            function clean() { try { fs.unlinkSync(pkt); } catch (e) {} }
+            var q = query({ module: 'Was', func: 'installApp', appId: appId, appType: 0, packetPath: pkt, installPath: installPath });
+            call(q, CALLER, TIMEOUT_MS, function (err, res) {
+                if (err) { clean(); return cb(err); }
+                var verdict = interpret(res.status, res.body);
+                if (verdict !== 'unknown') { clean(); return cb(null, verdict, res.body, verdict === 'ok'); }
+                // An answer nobody can read yet. Nothing to hold it against: take the daemon at its word.
+                if (!before.known || before.has) { clean(); return cb(null, 'ok', res.body, false); }
+                var until = Date.now() + CONFIRM_MS;
+                (function look() {
+                    listed(appId, function (now) {
+                        if (now.known && now.has) { clean(); return cb(null, 'ok', res.body, true); }
+                        if (Date.now() >= until) { clean(); return cb(null, 'unusable', res.body, false); }
+                        setTimeout(look, CONFIRM_EVERY_MS);
+                    });
+                })();
+            });
         });
     });
 }
 
-// The installed apps the daemon reports, for the on-screen probe a tester runs before any install.
+// The installed apps the daemon reports: for the check in Settings and to see an install arrive.
 function getAppList(cb) {
-    call(query({ module: 'Was', func: 'getAppList', feature: 65535, premium: 1, type: 65535, viewmode: 1, index: 0, count: 50 }), 'rcr-device', 30 * 1000, function (err, res) {
+    call(query({ module: 'Was', func: 'getAppList', feature: 65535, premium: 1, type: 65535, viewmode: 1, index: 0, count: 200 }), 'rcr-device', 30 * 1000, function (err, res) {
         if (err) return cb(err);
         cb(null, res.status, res.body);
     });
 }
 
-// What the daemon said. 'ok': it took the package. 'refused': it answered but turned it down (read like
-// wascmd's "install failed[...]"). 'unusable': it gave no useful answer (a bad status or empty body), so
-// the caller falls back to internal storage. The exact success wording of installApp is not documented,
-// so a 200 with a non-error body counts as ok; the first testers' logs will sharpen this.
+// What the daemon said. 'refused': it answered and turned the package down (wascmd's "install
+// failed[...]", or an error code other than 0). 'ok': it said outright that it installed. 'unusable':
+// no useful answer (a bad status, an empty body). 'unknown': anything else, which installApp checks
+// against the app list. The first testers' logs will sharpen this.
 function interpret(status, body) {
     var t = String(body || '');
     if (/(?:install|download) failed\[/i.test(t)) return 'refused';
-    if (/"?errorcode"?\s*[:=]\s*"?(?!0)/i.test(t)) return 'refused';
+    var code = /"?error_?code"?\s*[:=]\s*"?(-?\d+)/i.exec(t);
+    if (code && parseInt(code[1], 10) !== 0) return 'refused';
     if (status && status >= 400) return 'unusable';
-    if (/install completed|appInstall return\s*:\s*\[0\]|"?result"?\s*[:=]\s*"?(?:true|0|ok|success)/i.test(t)) return 'ok';
-    if (status === 200 && t.replace(/\s+/g, '')) return 'ok';
-    return 'unusable';
+    if (!t.replace(/\s+/g, '')) return 'unusable';
+    if (/install completed|appInstall return\s*:\s*\[0\]/i.test(t)) return 'ok';
+    return 'unknown';
 }
 
-module.exports = { installApp: installApp, getAppList: getAppList, interpret: interpret, host: HOST, port: PORT, caller: CALLER };
+module.exports = { installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, host: HOST, port: PORT, caller: CALLER };

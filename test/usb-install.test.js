@@ -1,9 +1,11 @@
 /* Installing to a USB drive (#195) against the real service, a fake sdbd and a fake 9013 WAS daemon.
  * The experiment is off by default (an installPath is ignored and the app goes to the TV's own storage
  * over sdbd); the Settings switch turns it on; /storages then lists the mounted drive; an install with
- * that drive's path goes through the 9013 daemon, not sdbd, and reports it landed on USB; when the daemon
- * gives no useful answer the app falls back to the TV's storage; and a path that is not a mounted drive
- * is refused. The service runs as a child with its data folder in a temp dir. */
+ * that drive's path goes through the 9013 daemon, not sdbd, and reports it landed on USB; an answer
+ * nobody can read counts only when the app arrives in the daemon's list; a refusal in words the service
+ * cannot read, no useful answer and an app that never arrives all fall back to the TV's storage; a path
+ * that is not a mounted drive is refused; and a file sent in with ?usb=1 carries that wish to the TV's
+ * screen. The service runs as a child with its data folder in a temp dir. */
 'use strict';
 var fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), cp = require('child_process');
 var zip = require('../tizen-app/service/zip.js');
@@ -26,6 +28,7 @@ var OK = 'install A2SProbe01.Probe package_path /x was_install_app return WAS_TR
 
 var shells = [];           // every shell command the fake sdbd saw
 var wasReply = { status: 200, body: 'install completed' };   // the fake 9013 daemon's next answer
+var wasApps = [], wasArrive = false;   // its app list, and whether an install shows up in it
 var wasSeen = [];          // the installApp requests the daemon saw
 var child = null, err = '', handle = null, wasSrv = null;
 var WD = setTimeout(function () { stop(); fail('watchdog (40 s)' + (err ? '\n' + err : '')); }, 40000);
@@ -33,7 +36,8 @@ function stop() { clearTimeout(WD); if (child) child.kill(); if (handle) try { h
 
 wasSrv = http.createServer(function (req, res) {
     var q = require('url').parse(req.url, true).query;
-    if (q.func === 'installApp') wasSeen.push({ appId: q.appId, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id });
+    if (q.func === 'getAppList') return res.end(JSON.stringify({ apps: wasApps }));
+    if (q.func === 'installApp') { wasSeen.push({ appId: q.appId, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id }); if (wasArrive) wasApps.push(q.appId); }
     res.statusCode = wasReply.status; res.end(wasReply.body);
 });
 
@@ -44,7 +48,7 @@ wasSrv.listen(WAS, '127.0.0.1', function () {
         handle = h;
         child = cp.spawn(process.execPath, [path.join(__dirname, '..', 'tizen-app', 'service', 'index.js')], {
             env: { HOME: dir, TMPDIR: dir, TMP: dir, TEMP: dir, PATH: process.env.PATH, A2S_SDB_PORT: String(SDB),
-                   A2S_WAS9013_PORT: String(WAS), A2S_WAS9013_TMP: WAS_TMP, A2S_MEDIA_DIR: MEDIA },
+                   A2S_WAS9013_PORT: String(WAS), A2S_WAS9013_TMP: WAS_TMP, A2S_WAS9013_CONFIRM_MS: '500', A2S_WAS9013_CONFIRM_EVERY_MS: '50', A2S_MEDIA_DIR: MEDIA },
             stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', function (d) { err += d; });
         var tries = 0;
@@ -69,6 +73,7 @@ function token() { return fs.readFileSync(path.join(dir, '.a2s-upload-token'), '
 // Upload the probe and install it with the given extra flags; cb(answer, installShellCalls, wasInstallCalls).
 function installUpload(flags, cb) {
     var beforeShell = shells.length, beforeWas = wasSeen.length;
+    wasApps = wasApps.filter(function (a) { return a !== 'A2SProbe01.Probe'; });   // not on the TV before each try
     call('PUT', '/upload?name=Probe.wgt', wgt, function (e, code, j) {
         if (e || code !== 200 || !j || !j.ok) fail('upload: ' + code + ' ' + JSON.stringify(j));
         var body = { upload: j.upload.id, token: token(), installed: true };
@@ -99,31 +104,70 @@ function run() {
                     if (!j.usb.some(function (d) { return d.path === DRIVE && d.label === 'USBDriveA1'; })) fail('/storages missing the drive: ' + JSON.stringify(j.usb));
 
                     // 3. On, with the drive's path: the 9013 daemon takes it; no sdbd install; lands on USB.
-                    wasReply = { status: 200, body: 'install completed' };
+                    wasReply = { status: 200, body: 'install completed' }; wasArrive = false;
                     installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
                         if (!j.ok) fail('usb: install failed: ' + JSON.stringify(j));
                         if (wasCalls.length !== 1) fail('usb: one 9013 install expected: ' + JSON.stringify(wasCalls));
                         if (wasCalls[0].installPath !== DRIVE) fail('usb: installPath: ' + JSON.stringify(wasCalls[0]));
                         if (wasCalls[0].id !== 'com.samsung.tv.store') fail('usb: caller id: ' + wasCalls[0].id);
                         if (sdbCalls.length !== 0) fail('usb: sdbd must not be used: ' + sdbCalls.length);
-                        if (j.result.installTarget !== 'usb') fail('usb: installTarget should be usb: ' + JSON.stringify(j.result));
+                        if (j.result.installTarget !== 'usb' || j.result.usbConfirmed !== true) fail('usb: should be usb, confirmed: ' + JSON.stringify(j.result));
+                        step4();
+                    });
+                });
+            });
+        });
+    });
+}
 
-                        // 4. The daemon gives no useful answer: fall back to the TV's own storage.
-                        wasReply = { status: 500, body: '' };
-                        installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-                            if (!j.ok) fail('fallback: install failed: ' + JSON.stringify(j));
-                            if (wasCalls.length !== 1) fail('fallback: the daemon should be tried once: ' + JSON.stringify(wasCalls));
-                            if (sdbCalls.length !== 1) fail('fallback: one sdbd install expected: ' + sdbCalls.length);
-                            if (j.result.installTarget !== 'internal') fail('fallback: installTarget should be internal: ' + JSON.stringify(j.result));
+// 4. An answer nobody can read: an install when the app arrives in the daemon's list...
+function step4() {
+    wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = true;
+    installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
+        if (!j.ok || wasCalls.length !== 1 || sdbCalls.length !== 0) fail('arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+        if (j.result.installTarget !== 'usb' || j.result.usbConfirmed !== true) fail('arrives: should be usb, confirmed: ' + JSON.stringify(j.result));
+        // ...and the TV's own storage when it never does.
+        wasArrive = false;
+        installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
+            if (!j.ok || wasCalls.length !== 1 || sdbCalls.length !== 1) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            if (j.result.installTarget !== 'internal') fail('never arrives: should be internal: ' + JSON.stringify(j.result));
+            step5();
+        });
+    });
+}
 
-                            // 5. A path that is not a mounted drive is refused.
-                            installUpload({ installPath: path.join(MEDIA, 'nope') }, function (j, sdbCalls, wasCalls) {
-                                if (j.ok || j.code !== 'BAD_INSTALL_PATH') fail('bad path should be refused: ' + JSON.stringify(j));
-                                if (wasCalls.length || sdbCalls.length) fail('bad path must install nothing: ' + JSON.stringify([wasCalls, sdbCalls]));
-                                stop();
-                                console.log('usb-install.test.js passed');
-                            });
-                        });
+// 5. A refusal in words the service cannot read is not an install: the TV's own storage.
+function step5() {
+    wasReply = { status: 200, body: '{"errorcode":"102","msg":"not allowed"}' };
+    installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
+        if (!j.ok || wasCalls.length !== 1 || sdbCalls.length !== 1) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+        if (j.result.installTarget !== 'internal') fail('refused in other words: should be internal: ' + JSON.stringify(j.result));
+        // The daemon gives no useful answer: the same.
+        wasReply = { status: 500, body: '' };
+        installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
+            if (!j.ok || wasCalls.length !== 1 || sdbCalls.length !== 1) fail('fallback: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            if (j.result.installTarget !== 'internal' || j.result.usbConfirmed !== null) fail('fallback: should be internal: ' + JSON.stringify(j.result));
+            step6();
+        });
+    });
+}
+
+// 6. A path that is not a mounted drive is refused; the check answers; a sender's wish reaches the screen.
+function step6() {
+    installUpload({ installPath: path.join(MEDIA, 'nope') }, function (j, sdbCalls, wasCalls) {
+        if (j.ok || j.code !== 'BAD_INSTALL_PATH') fail('bad path should be refused: ' + JSON.stringify(j));
+        if (wasCalls.length || sdbCalls.length) fail('bad path must install nothing: ' + JSON.stringify([wasCalls, sdbCalls]));
+        call('POST', '/usb/probe', '{}', function (e, code, j) {
+            if (e || code !== 200 || !j.ok || j.status !== 200 || !j.drives.some(function (d) { return d.label === 'USBDriveA1'; })) fail('/usb/probe: ' + code + ' ' + JSON.stringify(j));
+            call('PUT', '/upload?name=Probe.wgt&usb=1', wgt, function (e, code, j) {
+                if (e || code !== 200 || !j.ok || j.upload.usb !== true) fail('upload with the wish: ' + code + ' ' + JSON.stringify(j));
+                if (!j.usb || j.usb.enabled !== true || j.usb.drives !== 1) fail('the upload answer should say what the TV offers: ' + JSON.stringify(j.usb));
+                call('GET', '/uploads', null, function (e, code, j) {
+                    if (e || code !== 200 || !j.pending || j.pending.usb !== true) fail('/uploads should carry the wish: ' + JSON.stringify(j));
+                    call('PUT', '/upload?name=Probe.wgt', wgt, function (e, code, j) {
+                        if (e || code !== 200 || !j.ok || j.upload.usb !== false) fail('upload without the wish: ' + JSON.stringify(j));
+                        stop();
+                        console.log('PASS: off by default, the switch, /storages, a 9013 install, an unknown answer checked against the app list, three fallbacks, a bad path, the check, a sender\'s wish');
                     });
                 });
             });
