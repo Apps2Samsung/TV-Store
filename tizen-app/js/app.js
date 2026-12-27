@@ -3207,6 +3207,20 @@
             startInstall(x, 0);
         });
     }
+    // A file a phone or PC sent to be installed on the USB drive at once. The service said it may
+    // (the experiment is on, a drive is in, the sender is allowed). The drive is read again here:
+    // without one the file gets its usual question instead of going to the TV's storage unasked.
+    function autoUpload() {
+        var up = upload, x = uploadApp(up);
+        xhr('GET', '/storages', null, function (err, res) {
+            usbDrives = !err && res && res.ok && res.usb ? res.usb : [];
+            if (!upload || upload.id !== up.id || (job && job.running)) return;
+            if (!settings.usbInstall || !usbDrives.length) { if (!sheet) openSheet({ mode: 'upload' }); return; }
+            usbPickedFor = x.key; installTarget = usbDrives[0].path; usbWishFor = null;
+            toast('Installing ' + x.name + ' on the USB drive, sent from ' + up.from);
+            installUpload();
+        }, null, 5000);
+    }
     function discardUpload() {
         var id = upload && upload.id;
         xhr('POST', '/upload/discard', { id: id }, function () { if (upload && upload.id === id) upload = null; closeSheet(); });
@@ -3710,7 +3724,9 @@
             takeAuto(res.auto);
             if (backupTick(res)) return;
             var was = upload; upload = res.pending || null;
-            if (upload && upload.id !== seenUpload && !sheet) { seenUpload = upload.id; openSheet({ mode: 'upload' }); return; }
+            // Sent for a USB drive to be installed right away (Apps2Samsung#1275): no question here.
+            if (upload && upload.id !== seenUpload && upload.auto && !(job && job.running)) { seenUpload = upload.id; autoUpload(); return; }
+            if (upload && upload.id !== seenUpload && !upload.auto && !sheet) { seenUpload = upload.id; openSheet({ mode: 'upload' }); return; }
             if (sheet && sheet.mode === 'upload' && (!!was !== !!upload || (was && upload && was.id !== upload.id))) renderSheet(true);
         }, null, 2500);
     }, 3000);

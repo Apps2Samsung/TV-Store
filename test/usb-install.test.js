@@ -166,10 +166,47 @@ function step6() {
                     if (e || code !== 200 || !j.pending || j.pending.usb !== true) fail('/uploads should carry the wish: ' + JSON.stringify(j));
                     call('PUT', '/upload?name=Probe.wgt', wgt, function (e, code, j) {
                         if (e || code !== 200 || !j.ok || j.upload.usb !== false) fail('upload without the wish: ' + JSON.stringify(j));
-                        stop();
-                        console.log('PASS: off by default, the switch, /storages, a 9013 install, an unknown answer checked against the app list, three fallbacks, a bad path, the check, a sender\'s wish');
+                        if (j.install !== null || j.upload.auto !== false) fail('nothing installs by itself unasked: ' + JSON.stringify(j));
+                        return step7();
                     });
                 });
+            });
+        });
+    });
+}
+
+// 7. Sent to be installed on the drive right away: the service says the screen takes it, the sender
+// can read how it fared, and without usb=1 or with the experiment off the file waits for OK instead.
+function step7() {
+    call('PUT', '/upload?name=Probe.wgt&usb=1&install=1', wgt, function (e, code, j) {
+        if (e || code !== 200 || !j.ok || !j.install || j.install.auto !== true || j.upload.auto !== true) fail('install now: ' + code + ' ' + JSON.stringify(j));
+        var id = j.upload.id;
+        call('GET', '/upload/result?id=' + id, null, function (e, code, j) {
+            if (e || code !== 200 || j.result.state !== 'waiting') fail('result while waiting: ' + code + ' ' + JSON.stringify(j));
+            call('GET', '/upload/result?id=nope', null, function (e, code) {
+                if (code !== 404) fail('result of a file nobody sent: ' + code);
+                // The screen takes it: the same install a press would start, with the drive's path.
+                wasReply = { status: 200, body: 'install completed' }; wasArrive = false;
+                call('POST', '/install', JSON.stringify({ upload: id, token: token(), installed: true, installPath: DRIVE }), function (e, code, j) {
+                    if (e || !j.ok || j.result.installTarget !== 'usb') fail('the install the screen starts: ' + JSON.stringify(j));
+                    call('GET', '/upload/result?id=' + id, null, function (e, code, j) {
+                        if (e || code !== 200 || j.result.state !== 'done' || j.result.target !== 'usb' || j.result.confirmed !== true) fail('result after: ' + JSON.stringify(j));
+                        step8();
+                    });
+                });
+            });
+        });
+    });
+}
+
+function step8() {
+    call('PUT', '/upload?name=Probe.wgt&install=1', wgt, function (e, code, j) {
+        if (e || !j.ok || j.install !== null || j.upload.auto !== false) fail('install=1 without usb=1 asks for nothing: ' + JSON.stringify(j));
+        call('POST', '/settings', JSON.stringify({ usb: { enabled: false } }), function () {
+            call('PUT', '/upload?name=Probe.wgt&usb=1&install=1', wgt, function (e, code, j) {
+                if (e || !j.ok || j.install.auto !== false || j.install.why !== 'usb-off' || j.upload.auto !== false) fail('with the experiment off it waits: ' + JSON.stringify(j));
+                stop();
+                console.log('PASS: off by default, the switch, /storages, a 9013 install, an unknown answer checked against the app list, three fallbacks, a bad path, the check, a sender\'s wish, install now');
             });
         });
     });

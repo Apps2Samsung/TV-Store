@@ -605,7 +605,21 @@ function writeToken() { try { if (TOKEN_FILE) fs.writeFileSync(TOKEN_FILE, UPLOA
 writeToken();
 if (UPLOAD_FILE) { try { fs.unlinkSync(UPLOAD_FILE); } catch (e) {} }     // a previous run's leftover
 function unlink(f) { try { fs.unlinkSync(f); } catch (e) {} }
-function publicUpload() { return UPLOAD ? { id: UPLOAD.id, name: UPLOAD.name, size: UPLOAD.size, sha256: UPLOAD.sha256, from: UPLOAD.from, at: UPLOAD.at, ids: UPLOAD.ids, usb: UPLOAD.usb === true } : null; }
+function publicUpload() { return UPLOAD ? { id: UPLOAD.id, name: UPLOAD.name, size: UPLOAD.size, sha256: UPLOAD.sha256, from: UPLOAD.from, at: UPLOAD.at, ids: UPLOAD.ids, usb: UPLOAD.usb === true, auto: UPLOAD.auto === true } : null; }
+// How the last file sent in fared, for the phone or PC that sent it (GET /upload/result?id=):
+// { id, state: waiting|installing|done|failed, target: usb|internal|null, confirmed, error }.
+var UPLOAD_RESULT = null;
+// &install=1 with &usb=1 (Apps2Samsung#1275): install it on the USB drive right away, with nobody at
+// the remote. Who may: whoever may install from a browser (the LAN, or the devices picked under
+// "Devices that may connect"), and only with the USB experiment switched on at the TV, a drive
+// plugged in and a .wgt. Anything else leaves the file waiting for OK on the screen, and says why.
+function autoWhy(req, name) {
+    if (!usbWanted()) return 'usb-off';
+    if (!/\.wgt$/i.test(name)) return 'not-a-wgt';
+    if (!usbStorages().length) return 'no-drive';
+    if (!fromThisTv(req) && (!lanHost(req) || !browserAllowed(req))) return 'not-allowed';
+    return null;
+}
 
 // PUT /upload?name=<file> with the package as the body, from a browser on the upload page.
 // &usb=1 (#195, Apps2Samsung#1275) is a wish from the phone or PC that sent it: the question on the TV
@@ -613,7 +627,7 @@ function publicUpload() { return UPLOAD ? { id: UPLOAD.id, name: UPLOAD.name, si
 // and the wish means something only with the experiment on and a drive plugged in. The answer says
 // which of those hold, so the sender can tell its user what the TV will offer.
 function receiveUpload(req, res) {
-    var uq = url.parse(req.url, true).query, usbWish = /^(1|true|yes)$/i.test(String(uq.usb || ''));
+    var uq = url.parse(req.url, true).query, usbWish = /^(1|true|yes)$/i.test(String(uq.usb || '')), nowWish = usbWish && /^(1|true|yes)$/i.test(String(uq.install || ''));
     var name = String(uq.name || '').replace(/^.*[\\\/]/, '').replace(/[^A-Za-z0-9._ -]/g, '_').trim();
     var from = relayMod.peerIp(req.socket);
     function refuse(code, why) { req.resume(); json(res, code, { ok: false, error: why }); }
@@ -639,8 +653,12 @@ function receiveUpload(req, res) {
             if (err) return fin(400, { ok: false, error: err.message });
             try { fs.renameSync(tmp, UPLOAD_FILE); } catch (e) { return fin(500, { ok: false, error: 'could not store the file: ' + e.message }); }
             UPLOAD = { id: crypto.randomBytes(8).toString('hex'), name: name, size: size, sha256: h.digest('hex'), from: from, at: new Date().toISOString(), ids: ids, usb: usbWish };
+            var why = nowWish ? autoWhy(req, name) : null;
+            UPLOAD.auto = nowWish && !why;
+            UPLOAD_RESULT = { id: UPLOAD.id, state: 'waiting', target: null, confirmed: null, error: null };
+            if (nowWish) log('upload: ' + from + ' asked to install it on a USB drive right away: ' + (why ? 'no (' + why + '), it waits for OK on the TV' : 'the TV-Store screen takes it'));
             log('upload: ' + name + ' (' + size + ' bytes, ' + ids.kind + ' ' + (ids.appId || ids.packageId) + (ids.version ? ' v' + ids.version : '') + ') from ' + from + ' waits for OK on the TV' + (usbWish ? ', asked for on a USB drive' : ''));
-            fin(200, { ok: true, upload: publicUpload(), usb: { enabled: usbWanted(), drives: usbWanted() ? usbStorages().length : 0 } });
+            fin(200, { ok: true, upload: publicUpload(), usb: { enabled: usbWanted(), drives: usbWanted() ? usbStorages().length : 0 }, install: nowWish ? { auto: !why, why: why } : null });
         });
     });
     req.pipe(out);
@@ -655,6 +673,7 @@ function installUpload(b, cb) {
     if (!DATA_DIR) return cb(new Error('the service has no folder it can write to'));
     var up = UPLOAD, outFile = path.join(DATA_DIR, 'job-' + Date.now() + '.signed.wgt');
     UPLOAD_BUSY = true;
+    if (UPLOAD_RESULT && UPLOAD_RESULT.id === up.id) UPLOAD_RESULT.state = 'installing';
     log('install: uploaded ' + up.size + ' bytes, ' + up.name + ' from ' + up.from + ', SHA-256 ' + up.sha256 + ', confirmed on the TV; signing');
     var entry = { appId: up.ids.appId, packageId: up.ids.packageId, file: up.name, name: up.ids.name, requiredVersion: up.ids.requiredVersion, tizen: b.tizen, installed: !!b.installed, replace: !!b.replace,
                   certLevel: b.certLevel, manifestPartner: !!up.ids.partner,
@@ -675,6 +694,12 @@ function installUpload(b, cb) {
         if (!err || !fs.existsSync(UPLOAD_FILE)) { UPLOAD = null; unlink(UPLOAD_FILE); }
         // A file sent in by hand comes from no source: the app is read as before #82 again.
         if (!err) forgetSource(entry.packageId);
+        if (UPLOAD_RESULT && UPLOAD_RESULT.id === up.id) {
+            UPLOAD_RESULT.state = err ? 'failed' : 'done';
+            UPLOAD_RESULT.error = err ? String(err.message || err).slice(0, 400) : null;
+            UPLOAD_RESULT.target = !err && r ? r.installTarget || 'internal' : null;
+            UPLOAD_RESULT.confirmed = !err && r && r.installTarget === 'usb' ? r.usbConfirmed === true : null;
+        }
         cb(err, r);
     });
 }
@@ -2168,6 +2193,12 @@ var SERVER = http.createServer(function (req, res) {
     // from the TV-Store screen, below the gate and with the token.
     if (route === '/upload' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(uploadPage()); }
     if (route === '/upload' && (req.method === 'PUT' || req.method === 'POST')) return receiveUpload(req, res);
+    // How that file fared, for whoever sent it (Apps2Samsung#1275).
+    if (route === '/upload/result' && req.method === 'GET') {
+        var wantId = String(url.parse(req.url, true).query.id || '');
+        if (!UPLOAD_RESULT || UPLOAD_RESULT.id !== wantId) return json(res, 404, { ok: false, error: 'TV-Store knows no such file any more' });
+        return json(res, 200, { ok: true, result: UPLOAD_RESULT });
+    }
     // The relay's state is for the phone or PC that could not get through it (#58).
     // backupPublic says that GET /backup/public exists (#149): /ping is not for the LAN.
     if (route === '/relay' && req.method === 'GET') { probeOnAsk(); return json(res, 200, { ok: true, relay: relayPublic(), backupPublic: true }); }

@@ -164,6 +164,25 @@ test('a file sent in for a USB drive: the drive is picked already, and OK instal
     });
 });
 
+test('a file sent in to be installed on the drive right away: no question, it installs there', function (done) {
+    var w = waiting(true); w.auto = true;
+    start({ on: true, drives: ONE, serviceOn: true, pending: w }, function (p) {
+        p.settle(function () {
+            eq(p.installs.length, 1, 'installs');
+            eq([p.installs[0].upload, p.installs[0].installPath], ['up1', DRIVE], 'the install');
+            hasNot(p.html('sheet'), 'A file arrived from a phone or PC', 'the screen');
+            // The drive was pulled in between: the usual question, and nothing installs unasked.
+            start({ on: true, drives: [], serviceOn: true, pending: w }, function (q) {
+                q.settle(function () {
+                    eq(q.installs.length, 0, 'installs without a drive');
+                    has(q.html('sheet'), 'A file arrived from a phone or PC', 'the screen without a drive');
+                    done();
+                });
+            });
+        });
+    });
+});
+
 test('a file sent in without the wish: the picker stands on the TV\'s storage', function (done) {
     start({ on: true, drives: ONE, serviceOn: true, pending: waiting(false) }, function (p) {
         var h = p.html('sheet');
