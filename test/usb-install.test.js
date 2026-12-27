@@ -1,0 +1,132 @@
+/* Installing to a USB drive (#195) against the real service, a fake sdbd and a fake 9013 WAS daemon.
+ * The experiment is off by default (an installPath is ignored and the app goes to the TV's own storage
+ * over sdbd); the Settings switch turns it on; /storages then lists the mounted drive; an install with
+ * that drive's path goes through the 9013 daemon, not sdbd, and reports it landed on USB; when the daemon
+ * gives no useful answer the app falls back to the TV's storage; and a path that is not a mounted drive
+ * is refused. The service runs as a child with its data folder in a temp dir. */
+'use strict';
+var fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), cp = require('child_process');
+var zip = require('../tizen-app/service/zip.js');
+var Buf = require('../tizen-app/service/compat.js');
+var fake = require('./fake-sdbd.js');
+
+function fail(m) { stop(); console.error('FAIL: ' + m); process.exit(1); }
+var SDB = 26196, WAS = 29016, F = path.join(__dirname, 'fixtures');
+function pem(f) { return fs.readFileSync(path.join(F, f), 'utf8'); }
+var PC = { name: 'PC - Public', authorKeyPem: pem('author.key'), authorCertPem: pem('author.crt'), distributorKeyPem: pem('distributor.key'), distributorCertPem: pem('distributor.crt') };
+
+var dir = path.join(os.tmpdir(), 'a2s-usb-' + process.pid + '-' + Date.now()); fs.mkdirSync(dir);
+var MEDIA = path.join(dir, 'media'); fs.mkdirSync(MEDIA);
+var DRIVE = path.join(MEDIA, 'USBDriveA1'); fs.mkdirSync(DRIVE);
+var WAS_TMP = path.join(dir, 'wastmp'); fs.mkdirSync(WAS_TMP);
+
+var wgt = zip.write([{ name: 'index.html', data: Buf.from('<html></html>') },
+    { name: 'config.xml', data: Buf.from('<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" version="1.0.0"><name>Probe</name><tizen:application id="A2SProbe01.Probe" package="A2SProbe01" required_version="2.3"/></widget>') }]);
+var OK = 'install A2SProbe01.Probe package_path /x was_install_app return WAS_TRUE installing[100] app_id[A2SProbe01.Probe] install completed\n';
+
+var shells = [];           // every shell command the fake sdbd saw
+var wasReply = { status: 200, body: 'install completed' };   // the fake 9013 daemon's next answer
+var wasSeen = [];          // the installApp requests the daemon saw
+var child = null, err = '', handle = null, wasSrv = null;
+var WD = setTimeout(function () { stop(); fail('watchdog (40 s)' + (err ? '\n' + err : '')); }, 40000);
+function stop() { clearTimeout(WD); if (child) child.kill(); if (handle) try { handle.server.close(); } catch (e) {} if (wasSrv) try { wasSrv.close(); } catch (e) {} }
+
+wasSrv = http.createServer(function (req, res) {
+    var q = require('url').parse(req.url, true).query;
+    if (q.func === 'installApp') wasSeen.push({ appId: q.appId, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id });
+    res.statusCode = wasReply.status; res.end(wasReply.body);
+});
+
+wasSrv.listen(WAS, '127.0.0.1', function () {
+    fake.start(SDB, {
+        shell: function (cmd) { shells.push(cmd); return cmd.indexOf('vd_appinstall') >= 0 ? OK : 'ok\n'; }
+    }, function (h) {
+        handle = h;
+        child = cp.spawn(process.execPath, [path.join(__dirname, '..', 'tizen-app', 'service', 'index.js')], {
+            env: { HOME: dir, TMPDIR: dir, TMP: dir, TEMP: dir, PATH: process.env.PATH, A2S_SDB_PORT: String(SDB),
+                   A2S_WAS9013_PORT: String(WAS), A2S_WAS9013_TMP: WAS_TMP, A2S_MEDIA_DIR: MEDIA },
+            stdio: ['ignore', 'ignore', 'pipe'] });
+        child.stderr.on('data', function (d) { err += d; });
+        var tries = 0;
+        (function waitUp() {
+            call('GET', '/ping', null, function (e, code) {
+                if (e || code !== 200) { if (++tries > 100 || child.exitCode !== null) fail('the service never answered /ping' + (err ? '\n' + err : '')); return setTimeout(waitUp, 100); }
+                run();
+            });
+        })();
+    });
+});
+
+function call(method, p, data, cb) {
+    var req = http.request({ host: '127.0.0.1', port: 8077, path: p, method: method, headers: data ? { 'Content-Length': data.length, 'Content-Type': typeof data === 'string' ? 'application/json' : 'application/octet-stream' } : {} }, function (res) {
+        var b = ''; res.on('data', function (d) { b += d; }); res.on('end', function () { var j = null; try { j = JSON.parse(b); } catch (e) {} cb(null, res.statusCode, j, b); });
+    });
+    req.on('error', function (e) { cb(e); });
+    if (data) req.write(data);
+    req.end();
+}
+function token() { return fs.readFileSync(path.join(dir, '.a2s-upload-token'), 'utf8').trim(); }
+// Upload the probe and install it with the given extra flags; cb(answer, installShellCalls, wasInstallCalls).
+function installUpload(flags, cb) {
+    var beforeShell = shells.length, beforeWas = wasSeen.length;
+    call('PUT', '/upload?name=Probe.wgt', wgt, function (e, code, j) {
+        if (e || code !== 200 || !j || !j.ok) fail('upload: ' + code + ' ' + JSON.stringify(j));
+        var body = { upload: j.upload.id, token: token(), installed: true };
+        Object.keys(flags).forEach(function (k) { body[k] = flags[k]; });
+        call('POST', '/install', JSON.stringify(body), function (e, code, j) {
+            if (e || code !== 200 || !j) fail('install call: ' + code + ' ' + JSON.stringify(j));
+            cb(j, shells.slice(beforeShell).filter(function (c) { return c.indexOf('vd_appinstall') >= 0; }), wasSeen.slice(beforeWas));
+        });
+    });
+}
+
+function run() {
+    call('POST', '/cert', JSON.stringify({ authorKeyPem: PC.authorKeyPem, authorCertPem: PC.authorCertPem, distributorKeyPem: PC.distributorKeyPem, distributorCertPem: PC.distributorCertPem, certificates: [PC] }), function (e, code, j) {
+        if (e || code !== 200 || !j.ok) fail('hand-over: ' + code + ' ' + JSON.stringify(j));
+
+        // 1. Off by default: an installPath is ignored, so the app installs over sdbd and not the daemon.
+        installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
+            if (!j.ok) fail('off: install failed: ' + JSON.stringify(j));
+            if (wasCalls.length !== 0) fail('off: the 9013 daemon must not be used: ' + JSON.stringify(wasCalls));
+            if (sdbCalls.length !== 1) fail('off: one sdbd install expected: ' + sdbCalls.length);
+            if (j.result.installTarget !== 'internal') fail('off: installTarget should be internal: ' + JSON.stringify(j.result));
+
+            // 2. Turn the switch on; /ping and /storages then report it.
+            call('POST', '/settings', JSON.stringify({ usb: { enabled: true } }), function (e, code, j) {
+                if (e || code !== 200 || !j.ok || !j.usb || j.usb.enabled !== true) fail('settings on: ' + code + ' ' + JSON.stringify(j));
+                call('GET', '/storages', null, function (e, code, j) {
+                    if (e || code !== 200 || !j.ok || !j.enabled) fail('/storages: ' + code + ' ' + JSON.stringify(j));
+                    if (!j.usb.some(function (d) { return d.path === DRIVE && d.label === 'USBDriveA1'; })) fail('/storages missing the drive: ' + JSON.stringify(j.usb));
+
+                    // 3. On, with the drive's path: the 9013 daemon takes it; no sdbd install; lands on USB.
+                    wasReply = { status: 200, body: 'install completed' };
+                    installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
+                        if (!j.ok) fail('usb: install failed: ' + JSON.stringify(j));
+                        if (wasCalls.length !== 1) fail('usb: one 9013 install expected: ' + JSON.stringify(wasCalls));
+                        if (wasCalls[0].installPath !== DRIVE) fail('usb: installPath: ' + JSON.stringify(wasCalls[0]));
+                        if (wasCalls[0].id !== 'com.samsung.tv.store') fail('usb: caller id: ' + wasCalls[0].id);
+                        if (sdbCalls.length !== 0) fail('usb: sdbd must not be used: ' + sdbCalls.length);
+                        if (j.result.installTarget !== 'usb') fail('usb: installTarget should be usb: ' + JSON.stringify(j.result));
+
+                        // 4. The daemon gives no useful answer: fall back to the TV's own storage.
+                        wasReply = { status: 500, body: '' };
+                        installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
+                            if (!j.ok) fail('fallback: install failed: ' + JSON.stringify(j));
+                            if (wasCalls.length !== 1) fail('fallback: the daemon should be tried once: ' + JSON.stringify(wasCalls));
+                            if (sdbCalls.length !== 1) fail('fallback: one sdbd install expected: ' + sdbCalls.length);
+                            if (j.result.installTarget !== 'internal') fail('fallback: installTarget should be internal: ' + JSON.stringify(j.result));
+
+                            // 5. A path that is not a mounted drive is refused.
+                            installUpload({ installPath: path.join(MEDIA, 'nope') }, function (j, sdbCalls, wasCalls) {
+                                if (j.ok || j.code !== 'BAD_INSTALL_PATH') fail('bad path should be refused: ' + JSON.stringify(j));
+                                if (wasCalls.length || sdbCalls.length) fail('bad path must install nothing: ' + JSON.stringify([wasCalls, sdbCalls]));
+                                stop();
+                                console.log('usb-install.test.js passed');
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
