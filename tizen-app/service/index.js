@@ -20,6 +20,7 @@ var zip = require('./zip.js');
 var catalogTrust = require('./catalog.js');
 var CATALOG_KEY = require('./catalog-key.js');
 var manifest = require('./manifest.js');
+var apkwrap = require('./apkwrap.js');
 var refusals = require('./refusal.js');
 var certs = require('./certs.js');
 var sdbhosts = require('./sdbhosts.js');
@@ -565,12 +566,12 @@ function receiveUpload(req, res) {
     var name = String(url.parse(req.url, true).query.name || '').replace(/^.*[\\\/]/, '').replace(/[^A-Za-z0-9._ -]/g, '_').trim();
     var from = relayMod.peerIp(req.socket);
     function refuse(code, why) { req.resume(); json(res, code, { ok: false, error: why }); }
-    if (!/\.(wgt|tpk)$/i.test(name)) return refuse(400, 'send a .wgt or .tpk file');
+    if (!/\.(wgt|tpk|apk)$/i.test(name)) return refuse(400, 'send a .wgt, .tpk or .apk file');
     if (!UPLOAD_FILE) return refuse(500, 'the service has no folder it can write to');
     if (UPLOAD_BUSY) return refuse(409, 'the TV is installing the previous file; try again in a minute');
     var declared = parseInt(req.headers['content-length'] || '0', 10);
     if (declared > UPLOAD_MAX) return refuse(413, 'too big: at most ' + Math.round(UPLOAD_MAX / 1048576) + ' MB');
-    var tmp = UPLOAD_FILE + '.part', out = fs.createWriteStream(tmp), h = crypto.createHash('sha256'), size = 0, done = false;
+    var tmp = UPLOAD_FILE + '.part', out = fs.createWriteStream(tmp), h = crypto.createHash('sha256'), size = 0, done = false, UPLOAD_SIZE = size, UPLOAD_SHA = '';
     function fin(code, obj) { if (done) return; done = true; if (!obj.ok) { try { out.destroy(); } catch (e) {} unlink(tmp); log('upload: refused ' + name + ' from ' + from + ': ' + obj.error); } json(res, code, obj); }
     log('upload: receiving ' + name + ' from ' + from + (declared ? ', ' + declared + ' bytes' : ''));
     req.on('data', function (d) {
@@ -583,12 +584,26 @@ function receiveUpload(req, res) {
     out.on('finish', function () {
         if (done) return;
         if (!size) return fin(400, { ok: false, error: 'the file is empty' });
-        manifest.read(tmp, function (err, ids) {
-            if (err) return fin(400, { ok: false, error: err.message });
-            try { fs.renameSync(tmp, UPLOAD_FILE); } catch (e) { return fin(500, { ok: false, error: 'could not store the file: ' + e.message }); }
-            UPLOAD = { id: crypto.randomBytes(8).toString('hex'), name: name, size: size, sha256: h.digest('hex'), from: from, at: new Date().toISOString(), ids: ids };
-            log('upload: ' + name + ' (' + size + ' bytes, ' + ids.kind + ' ' + (ids.appId || ids.packageId) + (ids.version ? ' v' + ids.version : '') + ') from ' + from + ' waits for OK on the TV');
-            fin(200, { ok: true, upload: publicUpload() });
+        var apk = /\.apk$/i.test(name);
+        function stored() {
+            manifest.read(apk ? tmp + '.tpk' : tmp, function (err, ids) {
+                if (err) return fin(400, { ok: false, error: err.message });
+                try { fs.renameSync(apk ? tmp + '.tpk' : tmp, UPLOAD_FILE); } catch (e) { return fin(500, { ok: false, error: 'could not store the file: ' + e.message }); }
+                UPLOAD = { id: crypto.randomBytes(8).toString('hex'), name: name, size: UPLOAD_SIZE, sha256: UPLOAD_SHA, from: from, at: new Date().toISOString(), ids: ids };
+                log('upload: ' + name + ' (' + UPLOAD_SIZE + ' bytes, ' + ids.kind + ' ' + (ids.appId || ids.packageId) + (ids.version ? ' v' + ids.version : '') + ') from ' + from + ' waits for OK on the TV');
+                fin(200, { ok: true, upload: publicUpload() });
+            });
+        }
+        if (!apk) { UPLOAD_SIZE = size; UPLOAD_SHA = h.digest('hex'); return stored(); }
+        // An APK is wrapped in a TizenForge wrapper TPK (apkwrap.js) before the TV sees it.
+        log('upload: ' + name + ' is an APK; wrapping it in a Tizen package');
+        apkwrap.build(tmp, tmp + '.tpk', function (err) {
+            if (err) { unlink(tmp); return fin(400, { ok: false, error: err.message }); }
+            UPLOAD_SIZE = fs.statSync(tmp + '.tpk').size;
+            var hs = crypto.createHash('sha256'), rs = fs.createReadStream(tmp + '.tpk');
+            rs.on('data', function (d) { hs.update(d); });
+            rs.on('error', function () { unlink(tmp + '.tpk'); fin(500, { ok: false, error: 'could not read the wrapped package' }); });
+            rs.on('end', function () { UPLOAD_SHA = hs.digest('hex'); unlink(tmp); stored(); });
         });
     });
     req.pipe(out);
@@ -629,8 +644,8 @@ function uploadPage() {
         + '<style>body{margin:0;background:#0D1B2A;color:#F4F7FB;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;padding:24px 16px}.card{max-width:520px;margin:0 auto;background:#142638;border-radius:20px;padding:22px}h1{font-size:22px;margin:0 0 6px}p{color:#9FB0C6;line-height:1.5;margin:8px 0}'
         + '.btn{display:block;width:100%;padding:16px;border:0;border-radius:14px;background:#2DD4BF;color:#042F2E;font:inherit;font-weight:700;font-size:18px;margin-top:16px}.btn[disabled]{background:rgba(244,247,251,.14);color:#9FB0C6}input[type=file]{width:100%;margin-top:12px;color:#9FB0C6}'
         + '.bar{height:10px;border-radius:5px;background:rgba(244,247,251,.14);overflow:hidden;margin-top:16px;display:none}.bar i{display:block;height:100%;width:0;background:#2DD4BF}.msg{margin-top:14px;font-size:16px;line-height:1.5}.ok{color:#30C46E}.bad{color:#FF6B5E}.mono{font-family:Menlo,Consolas,monospace;font-size:14px}</style></head>'
-        + '<body><div class="card"><h1>Send an app to this TV</h1><p>Pick a Tizen package (<b>.wgt</b> or <b>.tpk</b>). It goes to TV-Store on <span class="mono">' + escHtml(ip) + '</span>. Nothing installs until you press <b>Install</b> on the TV screen.</p>' + waiting
-        + '<input type="file" id="f" accept=".wgt,.tpk"><button class="btn" id="b" disabled>Send to the TV</button><div class="bar"><i id="i"></i></div><div class="msg" id="m"></div></div>'
+        + '<body><div class="card"><h1>Send an app to this TV</h1><p>Pick a Tizen package (<b>.wgt</b> or <b>.tpk</b>) or an Android app (<b>.apk</b>). An APK is wrapped in a TizenForge package on the TV (the TizenForge ATL runtime and its loader must be on the TV). It goes to TV-Store on <span class="mono">' + escHtml(ip) + '</span>. Nothing installs until you press <b>Install</b> on the TV screen.</p>' + waiting
+        + '<input type="file" id="f" accept=".wgt,.tpk,.apk"><button class="btn" id="b" disabled>Send to the TV</button><div class="bar"><i id="i"></i></div><div class="msg" id="m"></div></div>'
         + '<script>(function(){var f=document.getElementById("f"),b=document.getElementById("b"),m=document.getElementById("m"),bar=document.querySelector(".bar"),i=document.getElementById("i");'
         + 'function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")}'
         + 'f.onchange=function(){b.disabled=!f.files.length;m.textContent=""};'

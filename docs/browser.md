@@ -1,15 +1,24 @@
 # From a phone or PC browser
 
-## Your own app (.wgt or .tpk)
+## Your own app (.wgt, .tpk or .apk)
 
 Open `http://<TV IP>:8077/upload` on a phone or PC in the same network (Settings shows it as a QR
-code), pick a `.wgt` or `.tpk` and send it. The TV keeps the file and TV-Store asks on screen:
+code), pick a `.wgt`, `.tpk` or `.apk` and send it. The TV keeps the file and TV-Store asks on screen:
 who sent it, what the package calls itself, its hash, then **Install on this TV**, **Not now** or
 **Discard**. Nothing installs until OK is pressed on the remote. The file is signed with your
 certificate and installed like a catalog app, without the catalog's hash check (the file is yours).
 
-One file waits at a time (a new one replaces it), at most 400 MB, and it must be a Tizen package
-(a zip with `config.xml` or `tizen-manifest.xml` at its root). The upload page is open to the
+One file waits at a time (a new one replaces it), at most 400 MB, and a `.wgt`/`.tpk` must be a Tizen
+package (a zip with `config.xml` or `tizen-manifest.xml` at its root).
+
+An `.apk` is wrapped on the TV in a TizenForge wrapper package (`bin/TizenForge.Loader.dll`,
+`bin/libtfloader.so`, the APK under `shared/res/app/`, a manifest, session.json and apk.json) before
+the screen asks, so an Android app can be installed from a browser the same way. This needs the
+TizenForge Android runtime (ATL) on the TV and its two loader files in the service's runtime folder
+(`/opt/usr/apps/A2STVStore/res/atl/` — the service runs under its own Smack label and cannot read
+the ATL package's files): copy `TizenForge.Loader.dll` and `libtfloader.so` from
+`/opt/usr/apps/io.github.tizenforge.atl/bin/` there. Without them the upload is refused and no
+file waits. The upload page is open to the
 network like the log; the install is not: only the TV-Store screen can start it, with a key the
 service writes into the app's private data folder at every start, where no other app on the TV
 can read it. The TV must be armed first.
