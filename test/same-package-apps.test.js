@@ -9,7 +9,9 @@
  *   - a TV behind both is the original, the app the catalog lists first;
  *   - the app TV-Store itself installed is the one it wrote down, whatever the versions say,
  *     until the TV has a version that app never had;
- *   - an install from here writes that down, and the record goes into a backup. */
+ *   - an install from here writes that down, and the record goes into a backup;
+ *   - a copy TV-Store installed before it kept that record is written down while the version on
+ *     the TV still matches one of the two apps only. */
 'use strict';
 var harness = require('./page-harness.js'), page = harness.page, fail = harness.fail;
 var backup = require('../tizen-app/service/backup.js');
@@ -62,7 +64,7 @@ var CASES = [
 
 var WD = setTimeout(function () { fail('watchdog (30 s)'); }, 30000);
 (function next(i) {
-    if (i >= CASES.length) return install();
+    if (i >= CASES.length) return learn();
     var c = CASES[i], inst = { A2STVStore: '0.0.0' }; inst[PKG] = c.tv;
     var p = page({ catalog: c.same ? sameNames(catalog('2.4.1')) : catalog('2.4.1'), installed: inst, storage: c.storage || {} });
     p.settle(function () {
@@ -71,6 +73,25 @@ var WD = setTimeout(function () { fail('watchdog (30 s)'); }, 30000);
     });
 })(0);
 
+// Installed by a TV-Store from before the record: the fork's version is on the TV, so it is the fork,
+// and that is written down. A copy that matches neither version is not.
+function learn() {
+    var p = page({ catalog: sameNames(catalog('2.4.1')), installed: { A2STVStore: '0.0.0', TubePkg001: '2.4.1' }, storage: { 'a2s.tvstore.variants': { TubePkg001: 'TizenTubeCobalt.wgt' } } });
+    p.settle(function () {
+        p.press('tabTv');
+        p.settle(function () {
+            eq(p.stored('a2s.tvstore.apps'), { TubePkg001: 'c:TizenTube' }, 'an older install, written down from its version');
+            var q = page({ catalog: sameNames(catalog('2.4.1')), installed: { A2STVStore: '0.0.0', TubePkg001: '2.0.0' }, storage: { 'a2s.tvstore.variants': { TubePkg001: 'TizenTubeCobalt.wgt' } } });
+            q.settle(function () {
+                q.press('tabTv');
+                q.settle(function () {
+                    eq(q.stored('a2s.tvstore.apps'), null, 'a version that matches neither app writes nothing down');
+                    install();
+                });
+            });
+        });
+    });
+}
 // An install of the fork from here is written down, and stays the fork when the original moves past it.
 function install() {
     var p = page({ catalog: sameNames(catalog('2.4.1')), installed: { A2STVStore: '0.0.0' } });

@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.57';
+    var VERSION = '0.3.58';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -1404,6 +1404,7 @@
     function claimOf(pkg) {
         if (!claims) {
             claims = {};
+            var learned = false;
             Object.keys(installed).forEach(function (p) {
                 // Only the source the package came from claims it (#82): its updates come from there.
                 var from = sourceOfPkg(p), have = installed[p], file = installedFile[p], cands = [];
@@ -1425,7 +1426,12 @@
                 if (!rec && installedApp.hasOwnProperty(p)) { rec = candOf(installedApp[p]); if (rec && !notBehind(rec)) rec = null; }
                 var same = cands.filter(exact), near = cands.filter(notBehind);
                 claims[p] = (rec || best(same.length ? same : near.length ? near : cands)).app.key;
+                // A copy TV-Store installed before it kept that record (0.3.57): written down now, while
+                // the version still says which of the apps it is. Later both can be ahead of the TV, and
+                // the file name is the same in both (Apps2Samsung#1276 had this with its own record).
+                if (!installedApp.hasOwnProperty(p) && file && cands.length > 1 && same.length === 1 && same[0].vs.some(function (v) { return v.file === file; })) { installedApp[p] = same[0].app.key; learned = true; }
             });
+            if (learned) saveApps();
         }
         return claims[pkg];
     }
