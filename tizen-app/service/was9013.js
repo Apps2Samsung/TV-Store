@@ -101,7 +101,12 @@ function installApp(appId, outFile, installPath, cb) {
                 var verdict = interpret(res.status, res.body);
                 if (verdict !== 'unknown') { clean(); return cb(null, verdict, res.body, verdict === 'ok'); }
                 // An answer nobody can read yet. Nothing to hold it against: take the daemon at its word.
-                if (!before.known || before.has) { clean(); return cb(null, 'ok', res.body, false); }
+                // The copy stays a while: a daemon that answers first and installs after still needs it.
+                if (!before.known || before.has) {
+                    var later = setTimeout(clean, CONFIRM_MS);
+                    if (later && later.unref) later.unref();
+                    return cb(null, 'ok', res.body, false);
+                }
                 var until = Date.now() + CONFIRM_MS;
                 (function look() {
                     listed(appId, function (now) {

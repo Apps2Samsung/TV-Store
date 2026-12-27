@@ -94,6 +94,8 @@ function run() {
                     apps = ['had.App'];
                     was.installApp('had.App', pkgFile, '/opt/media/USBDriveA1', function (err, verdict, body, confirmed) {
                         if (err || verdict !== 'ok' || confirmed !== false) fail('update: ' + (err ? err.message : verdict + ' ' + confirmed));
+                        // Unchecked, so the daemon may still be reading it: the staged copy is kept for now.
+                        if (staged().length !== 1) fail('the staged copy should stay while an unchecked install may still run: ' + staged().length);
 
                         // 7. The list does not answer: the daemon is taken at its word, unchecked.
                         apps = null;
