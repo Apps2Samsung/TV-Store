@@ -232,6 +232,13 @@ function step7() {
 }
 
 function step8() {
+    // A .tpk sent for the drive is taken the same way as a .wgt (Apps2Samsung sends both).
+    call('PUT', '/upload?name=Native.tpk&usb=1&install=1', tpk, function (e, code, j) {
+        if (e || !j.ok || !j.install || j.install.auto !== true || j.install.why) fail('a .tpk sent for the drive: ' + JSON.stringify(j));
+        step8b();
+    });
+}
+function step8b() {
     call('PUT', '/upload?name=Probe.wgt&install=1', wgt, function (e, code, j) {
         if (e || !j.ok || j.install !== null || j.upload.auto !== false) fail('install=1 without usb=1 asks for nothing: ' + JSON.stringify(j));
         call('POST', '/settings', JSON.stringify({ usb: { enabled: false } }), function () {

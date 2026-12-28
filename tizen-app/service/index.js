@@ -661,10 +661,10 @@ var UPLOAD_RESULT = null;
 // &install=1 with &usb=1 (Apps2Samsung#1275): install it on the USB drive right away, with nobody at
 // the remote. Who may: whoever may install from a browser (the LAN, or the devices picked under
 // "Devices that may connect"), and only with the USB experiment switched on at the TV, a drive
-// plugged in and a .wgt. Anything else leaves the file waiting for OK on the screen, and says why.
+// plugged in (a .tpk too since 0.3.61, as an experiment). Anything else leaves the file waiting for OK on the screen, and says why.
 function autoWhy(req, name) {
     if (!usbWanted()) return 'usb-off';
-    if (!/\.wgt$/i.test(name)) return 'not-a-wgt';
+    if (!/\.(wgt|tpk)$/i.test(name)) return 'not-a-wgt';
     if (!usbStorages().length) return 'no-drive';
     if (!fromThisTv(req) && (!lanHost(req) || !browserAllowed(req))) return 'not-allowed';
     return null;
