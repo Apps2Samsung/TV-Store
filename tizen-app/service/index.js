@@ -23,6 +23,7 @@ var manifest = require('./manifest.js');
 var refusals = require('./refusal.js');
 var certs = require('./certs.js');
 var sdbhosts = require('./sdbhosts.js');
+var ownaddr = require('./ownaddr.js');
 var wascmd = require('./wascmd.js');
 var was9013 = require('./was9013.js');
 var iconsMod = require('./icons.js');
@@ -108,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.61';
+var VERSION = '0.3.62';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -994,12 +995,32 @@ function fromThisTv(req) {
     return /^127\./.test(a) || ownAddresses().indexOf(a) >= 0;
 }
 
-// This TV's own LAN IPv4 is the address sdbd accepts a connection on (phase 0: not loopback).
-function ownIp() {
-    try { var ifs = os.networkInterfaces();
-        for (var n in ifs) for (var i = 0; i < ifs[n].length; i++) { var a = ifs[n][i]; if (a.family === 'IPv4' && !a.internal) return a.address; }
+// This TV's own LAN IPv4: the address sdbd accepts a connection on (phase 0: not loopback), and the
+// one a phone or PC is given in the QR codes. A TV can have several (cable, Wi-Fi, Wi-Fi Direct, a
+// self-assigned one), so ownaddr.js picks: the one a phone last reached this service on, then the
+// active connection the screen read from Tizen, then a guess. A change of the choice goes in the log.
+var ADDR_REACHED = null, ADDR_SCREEN = null, ADDR_SAID = null;
+function ownAddress() {
+    var ifs = null;
+    try { ifs = os.networkInterfaces(); } catch (e) {}
+    var a = ownaddr.pick(ifs, { reached: ADDR_REACHED, screen: ADDR_SCREEN });
+    var said = a.ip + '|' + a.why + '|' + a.others.join(',');
+    if (said !== ADDR_SAID) {
+        ADDR_SAID = said;
+        var why = { reached: 'a phone or PC reached TV-Store on it', screen: 'the TV\'s active connection, as the screen read it', guess: 'a guess, nothing has connected yet', only: 'the only one', none: '' }[a.why];
+        log('address: ' + (a.ip ? 'phones and PCs are given ' + a.ip + ' (' + why + ')' + (a.others.length ? '; this TV also has ' + a.others.join(', ') : '') : 'this TV has no network address, so no phone or PC can reach TV-Store'));
+    }
+    return a;
+}
+function ownIp() { return ownAddress().ip; }
+// A request from the network came in on one of this TV's addresses: that address works.
+function noteReached(req) {
+    try {
+        var local = ownaddr.clean(req.socket.localAddress), peer = relayMod.peerIp(req.socket);
+        if (!local || /^127\./.test(local) || local === ADDR_REACHED) return;
+        if (/^127\./.test(peer) || ownAddresses().indexOf(peer) >= 0) return;      // the TV talking to itself proves nothing
+        ADDR_REACHED = local;
     } catch (e) {}
-    return null;
 }
 
 // HTTPS without certificate validation: the TV's CA store is too old for today's chains, so
@@ -2248,6 +2269,7 @@ function autoRound(tryNo) {
 var SERVER = http.createServer(function (req, res) {
     if (req.method === 'OPTIONS') { cors(res, 204, 'text/plain'); return res.end(); }
     if (!SEEN_REQUEST) SEEN_REQUEST = Date.now();
+    noteReached(req);
     var route = url.parse(req.url).pathname;
     // The page polls /ping and /logs all the time; those would drown the rest.
     if (VERBOSE && !/^\/(ping|logs|log\.txt|uploads|icon\/.*|store\/state)$/.test(route)) res.on('finish', function () { logv('http: ' + req.method + ' ' + route + ' -> ' + res.statusCode); });
@@ -2320,7 +2342,7 @@ var SERVER = http.createServer(function (req, res) {
         return setTimeout(function () { handOver('service: TV-Store was updated'); exitSelf(); }, 100);
     }
     if (route === '/ping') probeOnAsk();
-    if (route === '/ping') return json(res, 200, { ok: true, service: 'tv-store', ownIp: ownIp(), logUrl: 'http://' + ownIp() + ':' + PORT + '/log.txt', signerReady: signer.ready, certReady: haveCerts(),
+    if (route === '/ping') return json(res, 200, { ok: true, service: 'tv-store', ownIp: ownIp(), otherIps: ownAddress().others, logUrl: ownIp() ? 'http://' + ownIp() + ':' + PORT + '/log.txt' : null, signerReady: signer.ready, certReady: haveCerts(),
         certCount: haveCerts() ? loadCerts().certificates.length : 0, certNames: certs.names(loadCerts()), certificates: certs.summary(loadCerts()),
         certFile: CERT_FILE, certError: CERT_ERROR, duid: DUID || null, node: process.version, verbose: VERBOSE, relay: relayStatus(), installer: installerStatus(), usb: usbStatus(), remembered: rememberedLevels(), selfUpdate: SELF_UPDATE, bootStart: AUTO.boot,
         sources: SOURCES.map(publicSource), sourceOf: sourceOfPackage(), browser: browserStatus(), userSettings: usetKeys() });
@@ -2335,6 +2357,14 @@ var SERVER = http.createServer(function (req, res) {
     if (route === '/log/page' && req.method === 'POST') return body(req, function (err, b) {
         if (err || !b || !Array.isArray(b.lines)) return json(res, 400, { ok: false, error: 'need { lines: [text] }' });
         json(res, 200, { ok: true, verbose: VERBOSE, logged: logPage(b.lines) });
+    });
+    // The address of the TV's active connection, from the TV-Store screen (tizen.systeminfo).
+    if (route === '/address' && req.method === 'POST') return body(req, function (err, b) {
+        if (err || !b || typeof b.ip !== 'string') return json(res, 400, { ok: false, error: 'need { ip }' });
+        if (!fromThisTv(req)) return json(res, 403, { ok: false, error: 'only the TV-Store screen says which connection is active' });
+        ADDR_SCREEN = ownaddr.clean(b.ip).slice(0, 40);
+        var a = ownAddress();
+        json(res, 200, { ok: true, ownIp: a.ip, otherIps: a.others, why: a.why });
     });
     if (route === '/settings' && req.method === 'POST') return body(req, function (err, b) {
         if (err || !b || (typeof b.verbose !== 'boolean' && b.relay === undefined && b.installer === undefined && b.browser === undefined && b.usb === undefined)) return json(res, 400, { ok: false, error: 'need { verbose: true|false }, { relay: { enabled, port, allow } }, { installer: { mode } }, { browser: { enabled } } and/or { usb: { enabled } }' });
