@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.61';
+    var VERSION = '0.3.62';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -286,6 +286,7 @@
     var confirmingAdult = false;
     var device = '';
     var tvIp = '';             // this TV's IP now, from systeminfo
+    var tvIps = {}, tvNetType = '', addrSent = '';   // per adapter, the connection in use, and what the service was told
     var tvFree = 0;            // free bytes on the TV's own storage, 0 when unknown
     var usbDrives = [];        // mounted USB drives the service found (#195), [{ path, label }]
     var installTarget = 'internal';  // where the open app's install goes: 'internal' or a drive path
@@ -917,12 +918,36 @@
             return '<span class="qr"><img alt="" src="' + q.createDataURL(cell, cell * 4) + '" style="width:' + px + 'px;height:' + px + 'px"></span>';
         } catch (e) { return ''; }
     }
-    function logUrl() { return ready && ready.logUrl ? ready.logUrl : (tvIp ? 'http://' + tvIp + ':8077/log.txt' : ''); }
+    // The address of the connection the TV is using, once Tizen said which one that is; the service
+    // gets it (ownaddr.js there picks the address the QR codes carry) when it is known and when it changes.
+    function activeIp() {
+        var ip = tvNetType === 'WIFI' ? tvIps.WIFI_NETWORK : tvNetType === 'ETHERNET' ? tvIps.ETHERNET_NETWORK : '';
+        if (ip) tvIp = ip;
+        syncAddress();
+    }
+    function syncAddress() {
+        var ip = tvNetType === 'WIFI' ? tvIps.WIFI_NETWORK : tvNetType === 'ETHERNET' ? tvIps.ETHERNET_NETWORK : '';
+        if (!ready || !ip || ip === addrSent) return;
+        addrSent = ip;
+        xhr('POST', '/address', { ip: ip }, function (err, res) {
+            if (err || !res || !res.ok) { addrSent = ''; return; }
+            if (ready) { ready.ownIp = res.ownIp; ready.otherIps = res.otherIps || []; ready.logUrl = res.ownIp ? 'http://' + res.ownIp + ':8077/log.txt' : null; }
+        });
+    }
+    // The TV's address for a phone or PC: what the service picked, else what Tizen told this page.
+    function ownIpNow() { return ready && ready.ownIp && ready.ownIp !== 'null' ? ready.ownIp : tvIp; }
+    // A TV with more than one address: the others, for when the code does not open. path as in '/log.txt'.
+    function otherAddresses(path) {
+        var ip = ownIpNow(), others = ((ready && ready.otherIps) || []).filter(function (a) { return a && a !== ip; }).slice(0, 3);
+        if (!others.length) return '';
+        return ' Does not open? This TV has more than one address: try ' + others.map(function (a) { return '<span class="mono">' + esc('http://' + a + ':8077' + path) + '</span>'; }).join(' or ') + '.';
+    }
+    function logUrl() { var ip = ownIpNow(); return ip ? 'http://' + ip + ':8077/log.txt' : ''; }
     // The log, for a bug report: scan it with a phone, or type the address on a PC in the same network.
     function logBlock() {
         var u = logUrl();
-        if (!u) return '';
-        return '<div class="qrrow">' + qr(u, 120) + '<div><b>The TV-Store log</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network. Attach it to a bug report.</span></div></div>';
+        if (!u) return '<div class="qrrow"><div><b>The TV-Store log</b><span>This TV has no network address right now, so there is no code to scan. Connect the TV to your network and open Settings again.</span></div></div>';
+        return '<div class="qrrow">' + qr(u, 120) + '<div><b>The TV-Store log</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network. Attach it to a bug report.' + otherAddresses('/log.txt') + '</span></div></div>';
     }
 
     // ---- the service ------------------------------------------------------------------------------
@@ -1073,8 +1098,10 @@
         // "4.0", "6.5", "10.0": what the apps' required_version is held against (#47).
         try { var pv = /^\s*(\d+(?:\.\d+)?)/.exec(String(tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version') || '')); if (pv) tvTizen = pv[1]; } catch (e) {}
         ['ETHERNET_NETWORK', 'WIFI_NETWORK'].forEach(function (t) {
-            try { tizen.systeminfo.getPropertyValue(t, function (n) { if (n && n.ipAddress && !tvIp) tvIp = n.ipAddress; }, function () {}); } catch (e) {}
+            try { tizen.systeminfo.getPropertyValue(t, function (n) { if (n && n.ipAddress) { tvIps[t] = n.ipAddress; if (!tvIp) tvIp = n.ipAddress; activeIp(); } }, function () {}); } catch (e) {}
         });
+        // Which of the two is in use: a TV on Wi-Fi can still report an address for its cable adapter.
+        try { tizen.systeminfo.getPropertyValue('NETWORK', function (n) { tvNetType = String((n && n.networkType) || '').toUpperCase(); activeIp(); }, function () {}); } catch (e) {}
         // Free space, for the store in a browser (#101): the internal storage's available bytes.
         try { tizen.systeminfo.getPropertyValue('STORAGE', function (st) { var u = st && st.units && st.units[0]; if (u && u.availableCapacity) tvFree = u.availableCapacity; }, function () {}); } catch (e) {}
         try { if (window.webapis && webapis.productinfo && webapis.productinfo.getDuid) tvDuid = String(webapis.productinfo.getDuid() || '').trim(); } catch (e) {}
@@ -2784,9 +2811,9 @@
         // The store in a browser (#101): its address, as a QR for a phone.
         if (browserOn() && ready.browser.url) h += '<div class="qrrow">' + qr(ready.browser.url, 120) + '<div><b>Browse and install from your phone</b><span>Scan, or open <span class="mono">' + esc(ready.browser.url) + '</span> on a computer in the same network. Install there and TV-Store installs it here, while it is open.</span></div></div>';
         // Your own file (#30): the upload page's address, as a QR for a phone.
-        if (ready && ready.ownIp) {
-            var u = 'http://' + ready.ownIp + ':8077/upload';
-            h += '<div class="qrrow">' + qr(u, 120) + '<div><b>Install your own app</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network, and send a .wgt or .tpk. TV-Store then asks here whether to install it.</span></div></div>';
+        if (ownIpNow()) {
+            var u = 'http://' + ownIpNow() + ':8077/upload';
+            h += '<div class="qrrow">' + qr(u, 120) + '<div><b>Install your own app</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network, and send a .wgt or .tpk. TV-Store then asks here whether to install it.' + otherAddresses('/upload') + '</span></div></div>';
         }
         // The table and the QR codes take the focus too, one after another, so the way down to the
         // end of Settings always shows where the remote is.
@@ -3757,7 +3784,7 @@
             reviving = false;
             if (err) { problem = { title: 'The TV-Store service stopped', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; if (sheet) closeSheet(); renderPage(); focusFirst(); return; }
             withUploadToken(function () {});
-            setReady(ping); syncVerbose(); syncUsb(); handPage();
+            setReady(ping); syncVerbose(); syncUsb(); syncAddress(); handPage();
         });
     }
     document.addEventListener('visibilitychange', function () {
@@ -3820,7 +3847,7 @@
     withUploadToken(function () {});
     startService(function (err, ping) {
         if (err) { loading = false; problem = { title: 'The TV-Store service did not start', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; renderPage(); focusFirst(); return; }
-        ready = ping; renderFoot(); syncVerbose(); syncUsb(); handPage();
+        ready = ping; renderFoot(); syncVerbose(); syncUsb(); syncAddress(); handPage();
         // An update that landed is said once, in a toast, and put away. A marker that names neither
         // this version nor the one that sent it is about an update that was followed by another:
         // nothing to say about it. Only one that did not land stays, as a notice with a Got it.
