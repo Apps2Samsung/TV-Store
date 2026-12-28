@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.59';
+    var VERSION = '0.3.60';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -349,7 +349,8 @@
     // The service keeps its own copy (it logs before the page is up); this page's setting wins.
     function syncVerbose() {
         if (ready && ready.verbose === settings.verboseLog) return;
-        xhr('POST', '/settings', { verbose: settings.verboseLog }, function (err, res) { if (!err && res && res.ok && ready) ready.verbose = res.verbose; });
+        // Turned on: the claims are worked out again, so the log gets them (see claimOf).
+        xhr('POST', '/settings', { verbose: settings.verboseLog }, function (err, res) { if (!err && res && res.ok && ready) ready.verbose = res.verbose; claimLog = ''; claims = null; });
     }
 
     // Installing to a USB drive (#195), EXPERIMENTAL: the switch lives in this page's settings, and the
@@ -1477,11 +1478,14 @@
     //     and so never saw the fork's update);
     //   - else the first in catalog order (the provider the heads list first).
     // Among equals the app that has the file TV-Store installed goes first.
-    var claims = null;
+    // With verbose logging on, each package that several apps ship goes into the TV-Store log with
+    // the app it was given to and why: the service cannot see this, and a report about an update
+    // from the wrong app (Apps2Samsung#1276) cannot be read without it. Sent when it changes.
+    var claims = null, claimLog = '';
     function claimOf(pkg) {
         if (!claims) {
             claims = {};
-            var learned = false;
+            var learned = false, said = [];
             Object.keys(installed).forEach(function (p) {
                 // Only the source the package came from claims it (#82): its updates come from there.
                 var from = sourceOfPkg(p), have = installed[p], file = installedFile[p], cands = [];
@@ -1503,12 +1507,18 @@
                 if (!rec && installedApp.hasOwnProperty(p)) { rec = candOf(installedApp[p]); if (rec && !notBehind(rec)) rec = null; }
                 var same = cands.filter(exact), near = cands.filter(notBehind);
                 claims[p] = (rec || best(same.length ? same : near.length ? near : cands)).app.key;
+                if (settings.verboseLog && cands.length > 1) said.push('claim: ' + p + ' v' + (have || '?') + ' on the TV -> ' + claims[p]
+                    + ' (' + (rec ? 'the app TV-Store wrote down' : same.length ? 'its file has the version on the TV' : near.length ? 'not behind the TV' : 'first in catalog order') + ')'
+                    + '; candidates ' + cands.map(function (c) { return c.app.key + ' ' + c.vs.map(function (v) { return v.file + ' v' + (v.version || '?'); }).join(' + '); }).join(', ')
+                    + '; app written down: ' + (installedWeb.hasOwnProperty(p) ? installedWeb[p].key + ' (web version)' : installedApp.hasOwnProperty(p) ? installedApp[p] + (rec ? '' : ' (not used: the TV is past it, or the catalog no longer has it)') : 'none')
+                    + '; file written down: ' + (file || 'none') + '; source ' + (from || 'official'));
                 // A copy TV-Store installed before it kept that record (0.3.57): written down now, while
                 // the version still says which of the apps it is. Later both can be ahead of the TV, and
                 // the file name is the same in both (Apps2Samsung#1276 had this with its own record).
                 if (!installedApp.hasOwnProperty(p) && file && cands.length > 1 && same.length === 1 && same[0].vs.some(function (v) { return v.file === file; })) { installedApp[p] = same[0].app.key; learned = true; }
             });
             if (learned) saveApps();
+            if (said.length && said.join('\n') !== claimLog) { claimLog = said.join('\n'); xhr('POST', '/log/page', { lines: said }, function () {}); }
         }
         return claims[pkg];
     }

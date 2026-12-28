@@ -105,10 +105,27 @@ function log(m) {
 // on from Settings when a problem needs more. Kept in a file next to the log so it survives a restart.
 // Verbose lines start with "verbose" and never contain " install:", which the page reads as progress.
 // Never log key material: the /cert body is not logged, only that it arrived.
+// The package's version, for the first line of every run: a log someone sends then says which
+// TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
+// to config.xml and the page's.
+var VERSION = '0.3.60';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
 function logv(m) { if (VERBOSE) log('verbose ' + m); }
+// What the screen worked out, for a verbose log (which catalog app it gave a package to): the
+// service cannot see that. At most 40 lines of 400 characters, one line each, and never the
+// " install:" the page reads as progress.
+function logPage(lines) {
+    if (!VERBOSE || !Array.isArray(lines)) return 0;
+    var n = 0;
+    lines.slice(0, 40).forEach(function (l) {
+        if (typeof l !== 'string' || !l) return;
+        logv('page: ' + l.replace(/[\r\n]+/g, ' ').replace(/install:/g, 'install').slice(0, 400));
+        n++;
+    });
+    return n;
+}
 function setVerbose(on) {
     on = !!on;
     if (on === VERBOSE) return;
@@ -2269,6 +2286,10 @@ var SERVER = http.createServer(function (req, res) {
         clearSelfMark();
         json(res, 200, { ok: true });
     });
+    if (route === '/log/page' && req.method === 'POST') return body(req, function (err, b) {
+        if (err || !b || !Array.isArray(b.lines)) return json(res, 400, { ok: false, error: 'need { lines: [text] }' });
+        json(res, 200, { ok: true, verbose: VERBOSE, logged: logPage(b.lines) });
+    });
     if (route === '/settings' && req.method === 'POST') return body(req, function (err, b) {
         if (err || !b || (typeof b.verbose !== 'boolean' && b.relay === undefined && b.installer === undefined && b.browser === undefined && b.usb === undefined)) return json(res, 400, { ok: false, error: 'need { verbose: true|false }, { relay: { enabled, port, allow } }, { installer: { mode } }, { browser: { enabled } } and/or { usb: { enabled } }' });
         if (b.browser !== undefined && (!b.browser || typeof b.browser !== 'object' || typeof b.browser.enabled !== 'boolean')) return json(res, 400, { ok: false, error: 'browser must be { enabled: true|false }' });
@@ -2438,7 +2459,7 @@ SERVER.on('listening', function () {
     if (RECLAIMING) { RECLAIMING = false; HANDED_OVER = false; LISTEN_TRIES = 0; writeToken(); readSelfMark(); log('service: started again, has port ' + PORT + ' back'); }
     if (LISTEN_TRIES) readSelfMark();
     if (LISTEN_TRIES) log('service: port ' + PORT + ' came free after ' + Math.round((Date.now() - LISTEN_SINCE) / 1000) + ' s');
-    log('TV-Store service on port ' + PORT + ', node ' + process.version + ' ' + process.arch + ', this TV ' + ownIp() + ', data ' + DATA_DIR + (VERBOSE ? ', verbose logging on' : ''));
+    log('TV-Store service on port ' + PORT + ', v' + VERSION + ', node ' + process.version + ' ' + process.arch + ', this TV ' + ownIp() + ', data ' + DATA_DIR + (VERBOSE ? ', verbose logging on' : ''));
     // A marker from the last run: it ended inside a wascmd call (the Tizen 9 start-up crash of
     // #67 and #68, or TV-Store closed mid-install), so this TV keeps to sdbd until Settings says
     // otherwise. Nothing is started here: a probe at start-up is what took the service down.

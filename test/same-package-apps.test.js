@@ -11,7 +11,8 @@
  *     until the TV has a version that app never had;
  *   - an install from here writes that down, and the record goes into a backup;
  *   - a copy TV-Store installed before it kept that record is written down while the version on
- *     the TV still matches one of the two apps only. */
+ *     the TV still matches one of the two apps only;
+ *   - with verbose logging on, the claim and its reason go to the TV-Store log, once. */
 'use strict';
 var harness = require('./page-harness.js'), page = harness.page, fail = harness.fail;
 var backup = require('../tizen-app/service/backup.js');
@@ -120,12 +121,36 @@ function later(apps) {
             var part = backup.pagePart({ apps: { TubePkg001: 'c:TizenTube', GonePkg001: 'p:gone', Bad: 7 } });
             eq(part.apps, { TubePkg001: 'c:TizenTube', GonePkg001: 'p:gone' }, 'the record in a backup');
             eq(backup.forInstalled({ page: part, service: {} }, ['TubePkg001']).apps, { TubePkg001: 'c:TizenTube' }, 'the record after a restore');
+            verbose();
+        });
+    });
+}
+// Verbose logging: which app got the package, and why, is handed to the service for its log.
+function verbose() {
+    var sent = [];
+    var p = page({ catalog: sameNames(catalog('2.4.1')), installed: { A2STVStore: '0.0.0', TubePkg001: '2.1.1' },
+        storage: { 'a2s.store.settings': { verboseLog: true }, 'a2s.tvstore.apps': { TubePkg001: 'c:TizenTube' } },
+        answer: function (m, path, body) { if (path === '/log/page') { sent.push(body.lines); return { ok: true }; } return null; } });
+    p.settle(function () {
+        p.press('tabTv');
+        p.settle(function () {
+            var all = [].concat.apply([], sent);
+            if (sent.length !== 1 || all.length !== 1) fail('one claim line, sent once, expected: ' + JSON.stringify(sent));
+            ['claim: TubePkg001 v2.1.1 on the TV -> c:TizenTube (the app TV-Store wrote down)', 'p:tizentube TizenTubeCobalt.wgt v2.1.1 + TizenTubeOld.wgt v2.1.1',
+             'c:TizenTube TizenTubeCobalt.wgt v2.4.1 + TizenTubeOld.wgt v2.4.1', 'app written down: c:TizenTube', 'file written down: none'].forEach(function (part) {
+                if (all[0].indexOf(part) < 0) fail('the claim line lacks "' + part + '": ' + all[0]);
+            });
+            var q = page({ catalog: sameNames(catalog('2.4.1')), installed: { A2STVStore: '0.0.0', TubePkg001: '2.1.1' },
+                answer: function (m, path) { if (path === '/log/page') fail('a claim was logged with verbose logging off'); return null; } });
+            q.settle(function () { q.press('tabTv'); q.settle(function () {
             clearTimeout(WD);
             console.log('PASS');
             console.log('  two apps with one name and one package: the TV\'s version says which, the fork is not read as the original');
             console.log('  the row shows the icon of the build on the TV and says whose build an update is');
             console.log('  the app TV-Store installed is written down and kept in a backup');
+            console.log('  verbose logging: the claim and its reason go to the log, once');
             process.exit(0);
+            }); });
         });
     });
 }
