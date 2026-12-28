@@ -23,6 +23,9 @@ if (attr('tizen:service', 'auto-restart') !== 'true') fail('the service is not s
 // The version the page shows and reports is the package's: 0.3.51 was bumped in config.xml only.
 var shown = /var VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(__dirname, '../tizen-app/js/app.js'), 'utf8'));
 if (!shown || shown[1] !== attr('widget', 'version')) fail('app.js says version ' + (shown && shown[1]) + ', config.xml says ' + attr('widget', 'version'));
+// And the version the service writes in the first line of its log.
+var logged = /^var VERSION = '([^']+)';/m.exec(fs.readFileSync(path.join(__dirname, '../tizen-app/service/index.js'), 'utf8'));
+if (!logged || logged[1] !== attr('widget', 'version')) fail('the service says version ' + (logged && logged[1]) + ', config.xml says ' + attr('widget', 'version'));
 
 console.log('PASS');
 console.log('  package    :', pkg);
