@@ -108,7 +108,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.60';
+var VERSION = '0.3.61';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -220,6 +220,38 @@ function usbStorages() {
 function usbPathOk(p) {
     var want = path.resolve(String(p || ''));
     return usbStorages().some(function (d) { return path.resolve(d.path) === want; });
+}
+// Where an install's work files go (the download, the copies made on the way and the signed package).
+// With a USB drive as the target they go on the drive, in a folder of TV-Store's own, so a TV whose
+// storage is full can still install there; when the drive cannot be written, or without a drive, they
+// go in the service's data folder as before. entry.workOnUsb says which, for the words of an error.
+var USB_WORK = '.a2s-tvstore';
+function usbWorkDir(drive) {
+    var d = path.join(String(drive), USB_WORK);
+    try {
+        if (!fs.existsSync(d)) fs.mkdirSync(d);
+        var t = path.join(d, '.write-' + Date.now());
+        fs.writeFileSync(t, 'x'); fs.unlinkSync(t);
+        return d;
+    } catch (e) { log('usb: cannot write on ' + drive + ' (' + e.message + ')'); return null; }
+}
+function workDir(entry) {
+    entry.workOnUsb = false;
+    if (!entry.installPath || !usbWanted() || entry.self) return DATA_DIR;
+    var d = usbWorkDir(entry.installPath);
+    if (!d) { log('install: the download and the signed copy go on the TV\'s own storage, the USB drive cannot be written'); return DATA_DIR; }
+    entry.workOnUsb = true;
+    log('install: the download and the signed copy go on the USB drive (' + d + '), not on the TV\'s own storage');
+    return d;
+}
+// The appType values tried for a .tpk on a USB drive, in order. Which one the TV's installer takes is
+// not known yet: a .wgt is 0, and a tester's log decides the rest. A2S_WAS9013_TPK_TYPES overrides.
+var TPK_TYPES = String(process.env.A2S_WAS9013_TPK_TYPES || '1,4').split(',').map(function (t) { return parseInt(t, 10); }).filter(function (t) { return t === t; });
+// A full disk in plain words (#195): Node's own "ENOSPC: no space left on device, write" and sdbd's
+// "sync FAIL: No space left on device" say nothing a person at the TV can act on.
+function spaceError(err, entry) {
+    var said = refusals.space(err, { name: entry && (entry.name || entry.file || entry.packageId), onUsb: !!(entry && entry.workOnUsb), driveOffered: usbWanted() && usbStorages().length > 0 });
+    return said ? coded(said.code, said.message) : err;
 }
 // Read once: whether the binary is there, whether this service may run it and how this Node starts
 // a process cannot change while the service runs, and the page polls /ping all the time.
@@ -612,7 +644,7 @@ function relaySettingsProblem(r) {
 // can read it. Other apps on the TV reach this port too, and none of them gets an upload signed
 // with the user's certificate that way. The page is open to the LAN like the log; the file is
 // capped, checked to be a Tizen package, and shown on the TV with where it came from.
-var UPLOAD = null;             // { id, name, size, sha256, from, at, ids }, the file at UPLOAD_FILE
+var UPLOAD = null;             // { id, name, size, sha256, from, at, ids, path }, the file at path
 var UPLOAD_BUSY = false;       // its install is running: no replacing or discarding meanwhile
 var UPLOAD_MAX = 400 * 1024 * 1024;
 var UPLOAD_FILE = DATA_DIR ? path.join(DATA_DIR, 'upload.pkg') : null;
@@ -629,10 +661,10 @@ var UPLOAD_RESULT = null;
 // &install=1 with &usb=1 (Apps2Samsung#1275): install it on the USB drive right away, with nobody at
 // the remote. Who may: whoever may install from a browser (the LAN, or the devices picked under
 // "Devices that may connect"), and only with the USB experiment switched on at the TV, a drive
-// plugged in and a .wgt. Anything else leaves the file waiting for OK on the screen, and says why.
+// plugged in (a .tpk too since 0.3.61, as an experiment). Anything else leaves the file waiting for OK on the screen, and says why.
 function autoWhy(req, name) {
     if (!usbWanted()) return 'usb-off';
-    if (!/\.wgt$/i.test(name)) return 'not-a-wgt';
+    if (!/\.(wgt|tpk)$/i.test(name)) return 'not-a-wgt';
     if (!usbStorages().length) return 'no-drive';
     if (!fromThisTv(req) && (!lanHost(req) || !browserAllowed(req))) return 'not-allowed';
     return null;
@@ -653,7 +685,11 @@ function receiveUpload(req, res) {
     if (UPLOAD_BUSY) return refuse(409, 'the TV is installing the previous file; try again in a minute');
     var declared = parseInt(req.headers['content-length'] || '0', 10);
     if (declared > UPLOAD_MAX) return refuse(413, 'too big: at most ' + Math.round(UPLOAD_MAX / 1048576) + ' MB');
-    var tmp = UPLOAD_FILE + '.part', out = fs.createWriteStream(tmp), h = crypto.createHash('sha256'), size = 0, done = false;
+    // Asked for on a USB drive, with the experiment on and a drive in: the file waits on the drive, so
+    // a TV whose storage is full can still take it in.
+    var drive = usbWish && usbWanted() ? usbStorages()[0] : null, driveDir = drive ? usbWorkDir(drive.path) : null;
+    var keep = driveDir ? path.join(driveDir, 'upload.pkg') : UPLOAD_FILE;
+    var tmp = keep + '.part', out = fs.createWriteStream(tmp), h = crypto.createHash('sha256'), size = 0, done = false;
     function fin(code, obj) { if (done) return; done = true; if (!obj.ok) { try { out.destroy(); } catch (e) {} unlink(tmp); log('upload: refused ' + name + ' from ' + from + ': ' + obj.error); } json(res, code, obj); }
     log('upload: receiving ' + name + ' from ' + from + (declared ? ', ' + declared + ' bytes' : ''));
     req.on('data', function (d) {
@@ -662,14 +698,16 @@ function receiveUpload(req, res) {
         if (size > UPLOAD_MAX) { fin(413, { ok: false, error: 'too big: at most ' + Math.round(UPLOAD_MAX / 1048576) + ' MB' }); req.destroy(); }
     });
     req.on('error', function (e) { fin(400, { ok: false, error: 'the upload broke off: ' + e.message }); });
-    out.on('error', function (e) { fin(500, { ok: false, error: 'could not store the file: ' + e.message }); });
+    out.on('error', function (e) { fin(e.code === 'ENOSPC' ? 507 : 500, { ok: false, error: e.code === 'ENOSPC' ? (driveDir ? 'the USB drive in the TV is full' : 'the TV\'s own storage is full: remove an app or two on the TV and send it again') : 'could not store the file: ' + e.message }); });
     out.on('finish', function () {
         if (done) return;
         if (!size) return fin(400, { ok: false, error: 'the file is empty' });
         manifest.read(tmp, function (err, ids) {
             if (err) return fin(400, { ok: false, error: err.message });
-            try { fs.renameSync(tmp, UPLOAD_FILE); } catch (e) { return fin(500, { ok: false, error: 'could not store the file: ' + e.message }); }
-            UPLOAD = { id: crypto.randomBytes(8).toString('hex'), name: name, size: size, sha256: h.digest('hex'), from: from, at: new Date().toISOString(), ids: ids, usb: usbWish };
+            if (UPLOAD && UPLOAD.path && UPLOAD.path !== keep) unlink(UPLOAD.path);     // the file this one replaces
+            try { fs.renameSync(tmp, keep); } catch (e) { return fin(500, { ok: false, error: 'could not store the file: ' + e.message }); }
+            UPLOAD = { id: crypto.randomBytes(8).toString('hex'), name: name, size: size, sha256: h.digest('hex'), from: from, at: new Date().toISOString(), ids: ids, usb: usbWish, path: keep };
+            if (driveDir) log('upload: kept on the USB drive (' + keep + '), not on the TV\'s own storage');
             var why = nowWish ? autoWhy(req, name) : null;
             UPLOAD.auto = nowWish && !why;
             UPLOAD_RESULT = { id: UPLOAD.id, state: 'waiting', target: null, confirmed: null, error: null };
@@ -688,7 +726,7 @@ function installUpload(b, cb) {
     if (String(b.token || '') !== UPLOAD_TOKEN) { log('upload: refused an install of ' + UPLOAD.name + ' without the token'); return cb(coded('NO_TOKEN', 'only the TV-Store screen may install an uploaded file')); }
     if (UPLOAD_BUSY) return cb(coded('BUSY', 'that file is being installed'));
     if (!DATA_DIR) return cb(new Error('the service has no folder it can write to'));
-    var up = UPLOAD, outFile = path.join(DATA_DIR, 'job-' + Date.now() + '.signed.wgt');
+    var up = UPLOAD, outFile;
     UPLOAD_BUSY = true;
     if (UPLOAD_RESULT && UPLOAD_RESULT.id === up.id) UPLOAD_RESULT.state = 'installing';
     log('install: uploaded ' + up.size + ' bytes, ' + up.name + ' from ' + up.from + ', SHA-256 ' + up.sha256 + ', confirmed on the TV; signing');
@@ -703,12 +741,14 @@ function installUpload(b, cb) {
     }
     var gate = selfGate(entry) || tizenGate(entry);
     if (gate) { UPLOAD_BUSY = false; return cb(gate); }
-    signAndInstall(entry, up.name.replace(/[^A-Za-z0-9._-]/g, '_'), UPLOAD_FILE, outFile, function (err, r) {
+    outFile = path.join(workDir(entry), 'job-' + Date.now() + '.signed.wgt');
+    signAndInstall(entry, up.name.replace(/[^A-Za-z0-9._-]/g, '_'), up.path, outFile, function (err, r) {
+        b.workOnUsb = entry.workOnUsb;
         UPLOAD_BUSY = false;
         unlink(outFile);
         // The file is gone once signed (signAndInstall drops it); a failure before that (no
         // certificate yet) keeps the upload waiting for another try.
-        if (!err || !fs.existsSync(UPLOAD_FILE)) { UPLOAD = null; unlink(UPLOAD_FILE); }
+        if (!err || !fs.existsSync(up.path)) { if (UPLOAD === up) UPLOAD = null; unlink(up.path); }
         // A file sent in by hand comes from no source: the app is read as before #82 again.
         if (!err) forgetSource(entry.packageId);
         if (UPLOAD_RESULT && UPLOAD_RESULT.id === up.id) {
@@ -1078,7 +1118,7 @@ function install(entry, cb) {
         if (!DATA_DIR) return cb(new Error('the service has no folder it can write to'));
         var own = selfGate(entry);
         if (own) return cb(own);
-        var base = path.join(DATA_DIR, 'job-' + Date.now()), inFile = base + '.in.wgt', outFile = base + '.signed.wgt', renFile = base + '.renamed.wgt', setFile = base + '.settings.wgt';
+        var base = path.join(workDir(entry), 'job-' + Date.now()), inFile = base + '.in.wgt', outFile = base + '.signed.wgt', renFile = base + '.renamed.wgt', setFile = base + '.settings.wgt';
         function clean(err, r) { [inFile, outFile, renFile, setFile].forEach(function (f) { try { fs.unlinkSync(f); } catch (e) {} }); cb(err, r); }
         log('install: downloading ' + downloadUrl);
         var started = Date.now();
@@ -1406,12 +1446,15 @@ function installSigned(entry, remoteName, outFile, size, cb) {
     // A USB drive asked for (#195): the TV's 9013 WAS daemon is the only installer that takes a
     // destination. It is tried first; when it does not take the package the app still installs on the
     // TV's own storage through wascmd or sdbd, so a model that refuses the channel is not left stuck.
-    if (entry.installPath && usbWanted() && !entry.self && !/\.wgt$/i.test(remoteName)) log('install: a USB drive was asked for, but only a .wgt goes there yet; installing on the TV\'s own storage');
-    if (entry.installPath && usbWanted() && !entry.self && /\.wgt$/i.test(remoteName)) {
-        log('install: handing to the TV\'s 9013 installer for the USB drive ' + entry.installPath);
+    // A .tpk goes the same way as an experiment of its own: the appType it takes is a guess (TPK_TYPES),
+    // and a set that takes none of them installs it on its own storage like any other refusal.
+    if (entry.installPath && usbWanted() && !entry.self) {
+        var isWgt = /\.wgt$/i.test(remoteName), types = isWgt ? [0] : TPK_TYPES;
+        log('install: handing to the TV\'s 9013 installer for the USB drive ' + entry.installPath + (isWgt ? '' : ' (a .tpk: untried on a drive, appType ' + types.join(' then ') + ')'));
         var usbStarted = Date.now();
-        return was9013.installApp(id, outFile, entry.installPath, function (err, verdict, body, confirmed) {
+        return was9013.installApp(id, outFile, entry.installPath, function (err, verdict, body, confirmed, how) {
             logv('timing: 9013 installApp took ' + (Date.now() - usbStarted) + ' ms');
+            if (how) log('install: 9013 took its answer from appType ' + how.appType + ', the package read ' + (how.direct ? 'from the drive itself' : 'from a copy in /tmp'));
             // The daemon's answer is what the first testers send back, so the log keeps a good part of it.
             var said = String(body || '').replace(/\s+/g, ' ').trim().slice(0, 600) || 'nothing';
             // A refusal in the installer's usual words ("install failed[118, -12]") is read by the
@@ -1430,7 +1473,7 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             }
             log('install: the 9013 USB install did not take (' + (err ? err.message : verdict + ', said: ' + said) + '); installing on the TV\'s own storage instead');
             viaInternal();
-        });
+        }, { appTypes: types, log: function (m) { log('install: 9013 ' + m); } });
     }
     viaInternal();
     function viaInternal() {
@@ -1471,6 +1514,9 @@ function installSigned(entry, remoteName, outFile, size, cb) {
                 if (entry.self) { writeSelfMark(entry); log('self-update: sending vd_appinstall; the installer stops TV-Store now. Open TV-Store again in a minute'); }
                 c.shell('0 vd_appinstall ' + id + ' ' + remote, function (err, out) {
                     c.end();
+                    // The pushed copy is of no use once the installer answered. Whether this service may
+                    // remove it differs per set; when it may not, the file stays as it always did.
+                    if (!entry.self) fs.unlink(remote, function (e) { logv('install: the pushed copy in the staging folder ' + (e ? 'stays (' + e.code + ')' : 'is removed')); });
                     // Still running: a refusal or a lost connection means nothing was replaced, so the
                     // marker goes; "install completed" keeps it, for the next start to confirm the version.
                     if (entry.self) {
@@ -2310,7 +2356,7 @@ var SERVER = http.createServer(function (req, res) {
     if (route === '/usb/probe' && req.method === 'POST') return was9013.getAppList(function (err, status, b) {
         var said = String(b || '').replace(/\s+/g, ' ').trim();
         var drives = usbStorages();
-        log('usb: check of the TV\'s 9013 installer (getAppList): ' + (err ? 'no answer: ' + err.message : 'status ' + status + ', ' + said.length + ' characters, starts: ' + (said.slice(0, 600) || 'nothing'))
+        log('usb: check of the TV\'s 9013 installer (getAppList): ' + (err ? 'no answer: ' + err.message : 'status ' + status + ', ' + said.length + ' characters, app types in it: ' + (was9013.appTypes(b) || 'none named') + ', starts: ' + (said.slice(0, 600) || 'nothing'))
             + '; drives under ' + MEDIA_DIR + ': ' + (drives.length ? drives.map(function (d) { return d.label + (d.mount ? '' : ' (not a mount of its own)'); }).join(', ') : 'none'));
         json(res, 200, { ok: !err && status === 200 && !!said, status: err ? null : status, length: said.length, error: err ? err.message : null, drives: drives });
     });
@@ -2340,6 +2386,7 @@ var SERVER = http.createServer(function (req, res) {
     if (route === '/upload/discard' && req.method === 'POST') return body(req, function () {
         if (UPLOAD_BUSY) return json(res, 409, { ok: false, error: 'that file is being installed' });
         if (UPLOAD) log('upload: ' + UPLOAD.name + ' discarded on the TV');
+        if (UPLOAD) unlink(UPLOAD.path);
         UPLOAD = null; unlink(UPLOAD_FILE);
         json(res, 200, { ok: true });
     });
@@ -2429,7 +2476,7 @@ var SERVER = http.createServer(function (req, res) {
         if (err || !b || !(b.url || b.upload)) return json(res, 400, { ok: false, error: 'need { url, file, appId } or { upload, token }' });
         if (AUTO_RUN) return json(res, 200, { ok: false, error: 'TV-Store is installing an update of ' + AUTO_RUN.name + ' that started while it was closed. Try again when it is done.', code: 'BUSY' });
         INSTALLS++;
-        (b.upload ? installUpload : install)(b, function (err, r) { INSTALLS--; if (err) { log('install: failed' + (err.code ? ' [' + err.code + ']' : '') + ': ' + err.message); return json(res, 200, { ok: false, error: err.message, code: err.code || null }); } json(res, 200, { ok: true, result: r }); });
+        (b.upload ? installUpload : install)(b, function (err, r) { INSTALLS--; err = spaceError(err, b); if (err) { log('install: failed' + (err.code ? ' [' + err.code + ']' : '') + ': ' + err.message); return json(res, 200, { ok: false, error: err.message, code: err.code || null }); } json(res, 200, { ok: true, result: r }); });
     });
     cors(res, 404, 'text/plain'); res.end('not found');
 });

@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.60';
+    var VERSION = '0.3.61';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -380,9 +380,9 @@
     function storeRow(val, label, sub, sel) {
         return '<div class="var f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="store:' + esc(val) + '" data-store="' + esc(val) + '"><span class="radio"></span><span class="vl">' + esc(label) + '</span><span class="vv">' + esc(sub) + '</span></div>';
     }
-    // Whether x's build v may go to a drive at all: the switch on, a drive plugged in, a .wgt (the
-    // only kind the TV's installer is known to take there), and never TV-Store's own update.
-    function usbOffered(x, v) { return !!(settings.usbInstall && usbDrives.length && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.wgt$/i.test(String(v.file || ''))); }
+    // Whether x's build v may go to a drive at all: the switch on, a drive plugged in, and never
+    // TV-Store's own update. A .tpk is offered too, with a word that nobody has seen one land there.
+    function usbOffered(x, v) { return !!(settings.usbInstall && usbDrives.length && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.(wgt|tpk)$/i.test(String(v.file || ''))); }
     // The picker for the sheet of x (an app's page, or a file sent in), '' when there is nothing to
     // pick. The target starts at the TV's storage for every app, goes back there when the picked drive
     // is gone, and starts at the drive for a file whose sender asked for one (wish).
@@ -395,7 +395,9 @@
             + storeRow('internal', 'TV storage', 'The TV\u2019s own internal storage', installTarget === 'internal')
             + usbDrives.map(function (d) { return storeRow(d.path, 'USB drive', d.label, installTarget === d.path); }).join('')
             + '</div>';
-        if (installTarget !== 'internal') h += '<div class="notice info">' + esc('Apps on a USB drive stop working while it is unplugged, and come back when you plug it in again. This is new and only tried on some models.') + '</div>';
+        if (installTarget !== 'internal') h += '<div class="notice info">' + esc('Apps on a USB drive stop working while it is unplugged, and come back when you plug it in again. This is new and only tried on some models.'
+            + (/\.tpk$/i.test(String(v.file || '')) ? ' This app is a .tpk, and nobody has seen one of those land on a drive yet: if the TV does not take it there, it installs on the TV\u2019s storage.' : '')
+            + ' The download goes on the drive too, so it also works when the TV\u2019s storage is full.') + '</div>';
         return h;
     }
     // The drive x's install goes to, as picked on its sheet; null for the TV's own storage.
@@ -2638,7 +2640,7 @@
         // Where to install (#195): the same picker as on an app's page. A phone or PC that sent the
         // file for a USB drive (Apps2Samsung#1275) has the drive picked already; OK here still decides.
         h += storePicker(x, x.variants[0], can, up.usb === true);
-        if (up.usb === true && can && !usbReading && !usbOffered(x, x.variants[0])) h += '<div class="notice info">' + esc(!settings.usbInstall ? 'This file was sent for a USB drive, but installing to a USB drive is off on this TV. Turn it on in Settings, or install it on the TV’s storage.' : !usbDrives.length ? 'This file was sent for a USB drive, but no drive is plugged in. Plug one in, or install it on the TV’s storage.' : 'This file was sent for a USB drive, but only a .wgt can go there yet. It installs on the TV’s storage.') + '</div>';
+        if (up.usb === true && can && !usbReading && !usbOffered(x, x.variants[0])) h += '<div class="notice info">' + esc(!settings.usbInstall ? 'This file was sent for a USB drive, but installing to a USB drive is off on this TV. Turn it on in Settings, or install it on the TV’s storage.' : !usbDrives.length ? 'This file was sent for a USB drive, but no drive is plugged in. Plug one in, or install it on the TV’s storage.' : 'This file was sent for a USB drive, but it cannot go there. It installs on the TV’s storage.') + '</div>';
         h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="upinstall" data-act="upinstall"' + (can ? ' data-default' : ' disabled') + '>' + (job && job.running ? 'Another install is running' : !fits(x.variants[0]) ? 'Needs Tizen ' + ids.requiredVersion + ' or newer' : plan.missing ? 'Needs a ' + levelName(plan.level) + ' certificate' : can && usbTarget(x, x.variants[0]) ? 'Install on the USB drive' : 'Install on this TV') + '</button>'
             + '<button class="btn f" data-k="close" data-act="close"' + (can ? '' : ' data-default') + '>Not now</button><button class="btn danger f" data-k="updiscard" data-act="updiscard">Discard</button></div>'
             + '<div class="hint">' + esc('Signed with your ' + (levelsHeld().public && levelsHeld().partner ? levelName(plan.level) + ' ' : '') + 'certificate, like every install. RETURN keeps the file waiting.') + '</div></div>';
