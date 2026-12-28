@@ -9,6 +9,9 @@
  * is copied there first and removed after). The daemon trusts the caller's `id` header to name who is
  * asking; TV-Store borrows com.samsung.tv.store, the same id the TV's own store uses for installApp.
  *
+ * A .tpk is tried too, as an experiment inside the experiment: the appType it takes is a guess until
+ * a tester's log says which one the daemon accepts (appTypes() puts the list's own values in the log).
+ *
  * EXPERIMENTAL and off by default (#195): it is reached only when the USB switch in Settings is on and
  * the app's page passed an installPath. Whether a retail set honours the borrowed id, and whether it
  * installs to the given path and launches from there, is what the first testers find out.
@@ -86,38 +89,86 @@ function listed(appId, cb) {
     });
 }
 
+// Whether file sits on the drive itself (TV-Store keeps an install's work files there when it can).
+function under(file, dir) {
+    var f = path.resolve(String(file || '')), d = path.resolve(String(dir || ''));
+    return !!dir && f.length > d.length && f.indexOf(d) === 0 && /[\\\/]/.test(f.charAt(d.length));
+}
+
 // Install appId's package (the file at outFile) onto installPath, a USB mount.
-// cb(err, verdict, body, confirmed): verdict 'ok', 'refused' or 'unusable'; confirmed is true when the
-// daemon said so outright or the app list showed the app arrive, false when 'ok' rests on an answer
-// that could not be checked (the app was there already, or the list cannot be read).
-function installApp(appId, outFile, installPath, cb) {
+// cb(err, verdict, body, confirmed, how): verdict 'ok', 'refused' or 'unusable'; confirmed is true when
+// the daemon said so outright or the app list showed the app arrive, false when 'ok' rests on an answer
+// that could not be checked (the app was there already, or the list cannot be read). how says what
+// the answer came from: { appType, direct }.
+//
+// opts.appTypes: the appType values to try in order, [0] (a .wgt) when left out. Which value a .tpk
+// takes is not known, so the caller hands in its guesses and the first one the daemon takes wins.
+// A package that already sits on the drive is handed over where it is, with no copy in the TV's /tmp,
+// but only when the app list can tell whether it arrived: the daemon may not be able to read the
+// drive, and an answer nobody can check would then pass for an install. When the daemon does not take
+// it from the drive, the copy in /tmp is tried as before. opts.log gets a line per try that failed.
+function installApp(appId, outFile, installPath, cb, opts) {
+    opts = opts || {};
+    var types = opts.appTypes && opts.appTypes.length ? opts.appTypes.slice() : [0];
+    var say = typeof opts.log === 'function' ? opts.log : function () {};
     listed(appId, function (before) {
-        stage(outFile, function (err, pkt) {
-            if (err) return cb(err);
-            function clean() { try { fs.unlinkSync(pkt); } catch (e) {} }
-            var q = query({ module: 'Was', func: 'installApp', appId: appId, appType: 0, packetPath: pkt, installPath: installPath });
-            call(q, CALLER, TIMEOUT_MS, function (err, res) {
-                if (err) { clean(); return cb(err); }
-                var verdict = interpret(res.status, res.body);
-                if (verdict !== 'unknown') { clean(); return cb(null, verdict, res.body, verdict === 'ok'); }
-                // An answer nobody can read yet. Nothing to hold it against: take the daemon at its word.
-                // The copy stays a while: a daemon that answers first and installs after still needs it.
-                if (!before.known || before.has) {
-                    var later = setTimeout(clean, CONFIRM_MS);
-                    if (later && later.unref) later.unref();
-                    return cb(null, 'ok', res.body, false);
-                }
-                var until = Date.now() + CONFIRM_MS;
-                (function look() {
-                    listed(appId, function (now) {
-                        if (now.known && now.has) { clean(); return cb(null, 'ok', res.body, true); }
-                        if (Date.now() >= until) { clean(); return cb(null, 'unusable', res.body, false); }
-                        setTimeout(look, CONFIRM_EVERY_MS);
-                    });
-                })();
+        var checkable = before.known && !before.has;
+        var plans = [], copy = null, last = { err: null, verdict: 'unusable', body: '' };
+        if (checkable && under(outFile, installPath)) plans.push({ appType: types[0], direct: true });
+        types.forEach(function (t) { plans.push({ appType: t, direct: false }); });
+        function clean() { if (copy) { try { fs.unlinkSync(copy); } catch (e) {} copy = null; } }
+        function packet(plan, then) {
+            if (plan.direct) return then(null, outFile);
+            if (copy) return then(null, copy);
+            stage(outFile, function (err, pkt) { if (!err) copy = pkt; then(err, pkt); });
+        }
+        function give(err, verdict, body, confirmed, plan) { clean(); cb(err, verdict, body, confirmed, plan); }
+        (function attempt(i) {
+            var plan = plans[i];
+            function next(why) {
+                if (i + 1 >= plans.length) return last.err ? give(last.err) : give(null, last.verdict, last.body, false, plan);
+                say('appType ' + plan.appType + (plan.direct ? ', read from the drive' : '') + ' did not take (' + why + '); trying appType ' + plans[i + 1].appType + (plans[i + 1].direct ? ', read from the drive' : ', from a copy in ' + TMP_DIR));
+                attempt(i + 1);
+            }
+            packet(plan, function (err, pkt) {
+                if (err) { last = { err: err, verdict: 'unusable', body: '' }; return next(err.message); }
+                var q = query({ module: 'Was', func: 'installApp', appId: appId, appType: plan.appType, packetPath: pkt, installPath: installPath });
+                call(q, CALLER, TIMEOUT_MS, function (err, res) {
+                    if (err) { last = { err: err, verdict: 'unusable', body: '' }; return next(err.message); }
+                    var verdict = interpret(res.status, res.body);
+                    last = { err: null, verdict: verdict, body: res.body };
+                    if (verdict === 'ok') return give(null, 'ok', res.body, true, plan);
+                    // The installer's own refusal: it read the package and said no. Another try changes nothing.
+                    if (verdict === 'refused' && /(?:install|download) failed\[/i.test(String(res.body || ''))) return give(null, 'refused', res.body, false, plan);
+                    if (verdict !== 'unknown') return next(verdict);
+                    // An answer nobody can read yet. Nothing to hold it against: take the daemon at its word.
+                    // The copy stays a while: a daemon that answers first and installs after still needs it.
+                    if (!checkable) {
+                        var kept = copy; copy = null;
+                        var later = setTimeout(function () { try { fs.unlinkSync(kept); } catch (e) {} }, CONFIRM_MS);
+                        if (later && later.unref) later.unref();
+                        return cb(null, 'ok', res.body, false, plan);
+                    }
+                    var until = Date.now() + CONFIRM_MS;
+                    (function look() {
+                        listed(appId, function (now) {
+                            if (now.known && now.has) return give(null, 'ok', res.body, true, plan);
+                            if (Date.now() >= until) { last.verdict = 'unusable'; return next('the app did not show up in the TV\'s list'); }
+                            setTimeout(look, CONFIRM_EVERY_MS);
+                        });
+                    })();
+                });
             });
-        });
+        })(0);
     });
+}
+
+// The appType values the app list holds, as "2 x12, 4 x3": what a report needs to tell which value
+// the daemon uses for which kind of app. '' when the list names none.
+function appTypes(body) {
+    var re = /"app_?type"\s*:\s*"?([A-Za-z0-9_-]+)/gi, m, n = {}, keys = [];
+    while ((m = re.exec(String(body || '')))) { if (!n[m[1]]) { n[m[1]] = 0; keys.push(m[1]); } n[m[1]]++; }
+    return keys.sort().map(function (k) { return k + ' x' + n[k]; }).join(', ');
 }
 
 // The installed apps the daemon reports: for the check in Settings and to see an install arrive.
@@ -143,4 +194,4 @@ function interpret(status, body) {
     return 'unknown';
 }
 
-module.exports = { installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, host: HOST, port: PORT, caller: CALLER };
+module.exports = { installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, under: under, host: HOST, port: PORT, caller: CALLER };

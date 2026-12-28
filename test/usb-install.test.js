@@ -24,12 +24,15 @@ var WAS_TMP = path.join(dir, 'wastmp'); fs.mkdirSync(WAS_TMP);
 
 var wgt = zip.write([{ name: 'index.html', data: Buf.from('<html></html>') },
     { name: 'config.xml', data: Buf.from('<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" version="1.0.0"><name>Probe</name><tizen:application id="A2SProbe01.Probe" package="A2SProbe01" required_version="2.3"/></widget>') }]);
+var tpk = zip.write([{ name: 'bin/native.dll', data: Buf.from('x') },
+    { name: 'tizen-manifest.xml', data: Buf.from('<manifest xmlns="http://tizen.org/ns/packages" api-version="6" package="org.a2s.native" version="1.0.0"><ui-application appid="org.a2s.native" exec="native.dll" type="dotnet"><label>Native</label></ui-application></manifest>') }]);
 var OK = 'install A2SProbe01.Probe package_path /x was_install_app return WAS_TRUE installing[100] app_id[A2SProbe01.Probe] install completed\n';
 
 var shells = [];           // every shell command the fake sdbd saw
 var wasReply = { status: 200, body: 'install completed' };   // the fake 9013 daemon's next answer
 var wasApps = [], wasArrive = false;   // its app list, and whether an install shows up in it
 var wasSeen = [];          // the installApp requests the daemon saw
+var wasArriveType = null;  // when set: only an install asked with this appType shows up in the list
 var child = null, err = '', handle = null, wasSrv = null;
 var WD = setTimeout(function () { stop(); fail('watchdog (40 s)' + (err ? '\n' + err : '')); }, 40000);
 function stop() { clearTimeout(WD); if (child) child.kill(); if (handle) try { handle.server.close(); } catch (e) {} if (wasSrv) try { wasSrv.close(); } catch (e) {} }
@@ -37,7 +40,7 @@ function stop() { clearTimeout(WD); if (child) child.kill(); if (handle) try { h
 wasSrv = http.createServer(function (req, res) {
     var q = require('url').parse(req.url, true).query;
     if (q.func === 'getAppList') return res.end(JSON.stringify({ apps: wasApps }));
-    if (q.func === 'installApp') { wasSeen.push({ appId: q.appId, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id }); if (wasArrive) wasApps.push(q.appId); }
+    if (q.func === 'installApp') { wasSeen.push({ appId: q.appId, appType: q.appType, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id }); if (wasArrive || (wasArriveType && q.appType === wasArriveType)) wasApps.push(q.appId); }
     res.statusCode = wasReply.status; res.end(wasReply.body);
 });
 
@@ -110,6 +113,12 @@ function run() {
                         if (wasCalls.length !== 1) fail('usb: one 9013 install expected: ' + JSON.stringify(wasCalls));
                         if (wasCalls[0].installPath !== DRIVE) fail('usb: installPath: ' + JSON.stringify(wasCalls[0]));
                         if (wasCalls[0].id !== 'com.samsung.tv.store') fail('usb: caller id: ' + wasCalls[0].id);
+                        // The signed copy was made on the drive and handed over where it is: nothing of
+                        // it on the TV's own storage, and nothing left behind on the drive.
+                        if (wasCalls[0].packetPath.indexOf(path.join(DRIVE, '.a2s-tvstore')) !== 0) fail('usb: the package should be read from the drive: ' + wasCalls[0].packetPath);
+                        if (wasCalls[0].appType !== '0') fail('usb: a .wgt is appType 0: ' + JSON.stringify(wasCalls[0]));
+                        if (fs.readdirSync(path.join(DRIVE, '.a2s-tvstore')).length) fail('usb: work files stayed on the drive: ' + fs.readdirSync(path.join(DRIVE, '.a2s-tvstore')).join(','));
+                        if (fs.readdirSync(dir).some(function (f) { return /^job-/.test(f); })) fail('usb: a work file was made on the TV\'s own storage');
                         if (sdbCalls.length !== 0) fail('usb: sdbd must not be used: ' + sdbCalls.length);
                         if (j.result.installTarget !== 'usb' || j.result.usbConfirmed !== true) fail('usb: should be usb, confirmed: ' + JSON.stringify(j.result));
                         step4();
@@ -129,7 +138,9 @@ function step4() {
         // ...and the TV's own storage when it never does.
         wasArrive = false;
         installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-            if (!j.ok || wasCalls.length !== 1 || sdbCalls.length !== 1) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            // Read from the drive first, then from a copy in the daemon's tmp folder, then the TV's storage.
+            if (!j.ok || wasCalls.length !== 2 || sdbCalls.length !== 1) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            if (wasCalls[0].packetPath.indexOf(DRIVE) !== 0 || wasCalls[1].packetPath.indexOf(WAS_TMP) !== 0) fail('never arrives: the drive first, then the copy: ' + JSON.stringify(wasCalls));
             if (j.result.installTarget !== 'internal') fail('never arrives: should be internal: ' + JSON.stringify(j.result));
             step5();
         });
@@ -140,13 +151,31 @@ function step4() {
 function step5() {
     wasReply = { status: 200, body: '{"errorcode":"102","msg":"not allowed"}' };
     installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-        if (!j.ok || wasCalls.length !== 1 || sdbCalls.length !== 1) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+        if (!j.ok || wasCalls.length !== 2 || sdbCalls.length !== 1) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
         if (j.result.installTarget !== 'internal') fail('refused in other words: should be internal: ' + JSON.stringify(j.result));
         // The daemon gives no useful answer: the same.
         wasReply = { status: 500, body: '' };
         installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-            if (!j.ok || wasCalls.length !== 1 || sdbCalls.length !== 1) fail('fallback: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            if (!j.ok || wasCalls.length !== 2 || sdbCalls.length !== 1) fail('fallback: ' + JSON.stringify([j, wasCalls, sdbCalls]));
             if (j.result.installTarget !== 'internal' || j.result.usbConfirmed !== null) fail('fallback: should be internal: ' + JSON.stringify(j.result));
+            stepTpk();
+        });
+    });
+}
+
+// A .tpk goes to the daemon too. Its appType is a guess: 1, then 4, and the first the daemon takes wins.
+function stepTpk() {
+    wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = false; wasArriveType = '4';
+    var beforeShell = shells.length, beforeWas = wasSeen.length;
+    wasApps = wasApps.filter(function (a) { return a !== 'org.a2s.native'; });
+    call('PUT', '/upload?name=Native.tpk', tpk, function (e, code, j) {
+        if (e || code !== 200 || !j || !j.ok) fail('tpk upload: ' + code + ' ' + JSON.stringify(j));
+        call('POST', '/install', JSON.stringify({ upload: j.upload.id, token: token(), installed: false, installPath: DRIVE }), function (e, code, j) {
+            var was = wasSeen.slice(beforeWas), sdb = shells.slice(beforeShell).filter(function (c) { return c.indexOf('vd_appinstall') >= 0; });
+            wasArriveType = null;
+            if (e || !j.ok) fail('tpk: ' + JSON.stringify(j));
+            if (was.map(function (w) { return w.appType; }).join(',') !== '1,1,4') fail('tpk: appType 1 from the drive, 1 from the copy, then 4: ' + JSON.stringify(was));
+            if (sdb.length !== 0 || j.result.installTarget !== 'usb' || j.result.usbConfirmed !== true) fail('tpk: should be on the drive, confirmed: ' + JSON.stringify([j.result, sdb]));
             step6();
         });
     });
@@ -162,11 +191,14 @@ function step6() {
             call('PUT', '/upload?name=Probe.wgt&usb=1', wgt, function (e, code, j) {
                 if (e || code !== 200 || !j.ok || j.upload.usb !== true) fail('upload with the wish: ' + code + ' ' + JSON.stringify(j));
                 if (!j.usb || j.usb.enabled !== true || j.usb.drives !== 1) fail('the upload answer should say what the TV offers: ' + JSON.stringify(j.usb));
+                // Sent for the drive, so it waits on the drive and not on the TV's own storage.
+                if (!fs.existsSync(path.join(DRIVE, '.a2s-tvstore', 'upload.pkg')) || fs.existsSync(path.join(dir, 'upload.pkg'))) fail('a file sent for the drive should wait on the drive');
                 call('GET', '/uploads', null, function (e, code, j) {
                     if (e || code !== 200 || !j.pending || j.pending.usb !== true) fail('/uploads should carry the wish: ' + JSON.stringify(j));
                     call('PUT', '/upload?name=Probe.wgt', wgt, function (e, code, j) {
                         if (e || code !== 200 || !j.ok || j.upload.usb !== false) fail('upload without the wish: ' + JSON.stringify(j));
                         if (j.install !== null || j.upload.auto !== false) fail('nothing installs by itself unasked: ' + JSON.stringify(j));
+                        if (fs.existsSync(path.join(DRIVE, '.a2s-tvstore', 'upload.pkg')) || !fs.existsSync(path.join(dir, 'upload.pkg'))) fail('the file it replaced should be gone from the drive, and this one on the TV');
                         return step7();
                     });
                 });
@@ -206,7 +238,7 @@ function step8() {
             call('PUT', '/upload?name=Probe.wgt&usb=1&install=1', wgt, function (e, code, j) {
                 if (e || !j.ok || j.install.auto !== false || j.install.why !== 'usb-off' || j.upload.auto !== false) fail('with the experiment off it waits: ' + JSON.stringify(j));
                 stop();
-                console.log('PASS: off by default, the switch, /storages, a 9013 install, an unknown answer checked against the app list, three fallbacks, a bad path, the check, a sender\'s wish, install now');
+                console.log('PASS: off by default, the switch, /storages, a 9013 install, an unknown answer checked against the app list, three fallbacks, a bad path, the check, a sender\'s wish, install now, work files on the drive, a .tpk');
             });
         });
     });

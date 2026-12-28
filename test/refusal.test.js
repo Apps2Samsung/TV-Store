@@ -35,4 +35,13 @@ var inst = r.FAILED.exec('app_id[X] install failed[118, -12], reason: Check cert
 if (!inst || inst[1] !== '118, -12' || inst[2].indexOf('Check certificate error') !== 0) fail('FAILED: "install failed[118, -12], reason" keeps its code and reason');
 if (r.FAILED.test('install X installing[100] app_id[X] install completed\n')) fail('FAILED: "install completed" is no failure');
 if (r.tizenVersionOf({ tizen: '6.5.0' }) !== '6.5' || r.tizenVersionOf({ tizen: 'x' }) !== '' || r.tizenVersionOf(null) !== '') fail('tizenVersionOf');
+// A full disk, in Node's words and in sdbd's (#195).
+function enospc() { var e = new Error('ENOSPC: no space left on device, write'); e.code = 'ENOSPC'; return e; }
+var sp = r.space(enospc(), { name: 'Nuvio' });
+if (!sp || sp.code !== 'NO_SPACE' || sp.message.indexOf('The TV\'s own storage is full') !== 0 || sp.message.indexOf('Nuvio was not installed') < 0 || sp.message.indexOf('Where to install') >= 0) fail('space: a full TV: ' + JSON.stringify(sp));
+sp = r.space(new Error('sync FAIL: No space left on device'), { name: 'Nuvio', driveOffered: true });
+if (!sp || sp.message.indexOf('The TV\'s own storage is full') !== 0 || sp.message.indexOf('pick the USB drive under "Where to install"') < 0) fail('space: a full staging folder with a drive in: ' + JSON.stringify(sp));
+sp = r.space(enospc(), { name: 'Nuvio', onUsb: true });
+if (!sp || sp.message.indexOf('The USB drive or the TV\'s own storage is full') !== 0) fail('space: work files on the drive: ' + JSON.stringify(sp));
+if (r.space(new Error('socket hang up'), {}) !== null || r.space(null) !== null) fail('space: another error is left alone');
 console.log('PASS: refusals read as another certificate (removable), a rejected certificate, a Tizen version too low, or as the TV said');

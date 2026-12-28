@@ -5,7 +5,7 @@
  * Settings is written down, told to the service, and still on after the page starts again. With it on
  * and a drive plugged in the page shows the picker with the TV's storage picked; OK on the drive makes
  * the button say so and the install carry its path; the next app starts at the TV's storage again.
- * Without a drive there is no picker. A .tpk is not offered a drive. A file sent in from a phone or PC
+ * Without a drive there is no picker. A .tpk is offered a drive with a word that it is untried. A file sent in from a phone or PC
  * gets the same picker, with the drive picked already when the sender asked for it, and the check in
  * Settings says what it found. */
 'use strict';
@@ -139,10 +139,15 @@ test('on, without a drive: no picker', function (done) {
     });
 });
 
-test('a .tpk is not offered a drive', function (done) {
+test('a .tpk is offered the drive too, with a word that it is untried', function (done) {
     start({ on: true, drives: ONE, serviceOn: true }, function (p) {
         p.press('', { 'data-app': N });
-        p.settle(function () { hasNot(p.html('sheet'), 'Where to install', 'the sheet of a .tpk'); done(); });
+        p.settle(function () {
+            has(p.html('sheet'), 'Where to install', 'the sheet of a .tpk');
+            hasNot(p.html('sheet'), 'nobody has seen one', 'the sheet of a .tpk before the drive is picked');
+            p.press('', { 'data-store': ONE[0].path });
+            p.settle(function () { has(p.html('sheet'), 'nobody has seen one of those land on a drive yet', 'the sheet of a .tpk with the drive picked'); done(); });
+        });
     });
 });
 

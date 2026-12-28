@@ -54,4 +54,21 @@ function refusal(code, reason, entry) {
     return { code: 'INSTALL_FAILED', message: m };
 }
 
-module.exports = { refusal: refusal, tizenVersionOf: tizenVersionOf, FAILED: FAILED };
+// A full disk in plain words (#195): Node's own "ENOSPC: no space left on device, write" (the download
+// or the signed copy did not fit) and sdbd's "sync FAIL: No space left on device" (the push to the
+// staging folder did not fit) say nothing a person at the TV can act on. -> { code: 'NO_SPACE', message },
+// or null when err is about something else. o: { name, onUsb (the work files were on a USB drive),
+// driveOffered (the USB experiment is on and a drive is in, so the picker is a way out) }.
+function space(err, o) {
+    o = o || {};
+    if (!err || err.code === 'NO_SPACE') return null;
+    var m = String(err.message || err);
+    if (err.code !== 'ENOSPC' && !/ENOSPC|no space left on device/i.test(m)) return null;
+    var onUsb = !!o.onUsb && err.code === 'ENOSPC', name = o.name || 'the app';
+    return { code: 'NO_SPACE', message: (onUsb ? 'The USB drive or the TV\'s own storage is full' : 'The TV\'s own storage is full') + ', so there was no room for the package and ' + name + ' was not installed (' + m + '). '
+        + (onUsb ? 'Free some room on the drive, or remove an app or two you do not use (Apps, Settings on the TV), and try again.'
+                 : 'Remove an app or two you do not use (Apps, Settings on the TV), restart the TV and try again.'
+                   + (o.driveOffered ? ' Or pick the USB drive under "Where to install" on the app\'s page: the download then goes on the drive too.' : '')) };
+}
+
+module.exports = { refusal: refusal, space: space, tizenVersionOf: tizenVersionOf, FAILED: FAILED };
