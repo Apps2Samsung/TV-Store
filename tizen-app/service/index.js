@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.64';
+var VERSION = '0.3.65';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -250,7 +250,7 @@ function workDir(entry) {
 var TPK_TYPES = String(process.env.A2S_WAS9013_TPK_TYPES || '1,4').split(',').map(function (t) { return parseInt(t, 10); }).filter(function (t) { return t === t; });
 // A full disk in plain words (#195): Node's own "ENOSPC: no space left on device, write" and sdbd's
 // "sync FAIL: No space left on device" say nothing a person at the TV can act on.
-var RUNNING = {};
+var RUNNING = {}, SWEEPING = false;
 function spaceError(err, entry) {
     var said = refusals.space(err, { name: entry && (entry.name || entry.file || entry.packageId), onUsb: !!(entry && entry.workOnUsb), driveOffered: usbWanted() && usbStorages().length > 0, driveFailed: !!(entry && entry.usbFailed) });
     return said ? coded(said.code, said.message) : err;
@@ -2391,6 +2391,12 @@ var SERVER = http.createServer(function (req, res) {
         log('usb: check of the TV\'s 9013 installer (getAppList): ' + (err ? 'no answer: ' + err.message : 'status ' + status + ', ' + said.length + ' characters, app types in it: ' + (was9013.appTypes(b) || 'none named') + ', starts: ' + (said.slice(0, 600) || 'nothing'))
             + '; drives under ' + MEDIA_DIR + ': ' + (drives.length ? drives.map(function (d) { return d.label + (d.mount ? '' : ' (not a mount of its own)'); }).join(', ') : 'none'));
         json(res, 200, { ok: !err && status === 200 && !!said, status: err ? null : status, length: said.length, error: err ? err.message : null, drives: drives });
+        // Then the list once per type bit, for the log only: which bit holds the native apps says
+        // which appType a .tpk takes on a drive, if this installer knows native apps at all.
+        if (!err && status === 200 && !SWEEPING) {
+            SWEEPING = true;
+            was9013.sweep(function (lines) { SWEEPING = false; lines.forEach(function (l) { log('usb: check, the app list by type: ' + l); }); });
+        }
     });
     if (route === '/logs') return json(res, 200, { logs: LOGS });
     if (route === '/uploads') return json(res, 200, { pending: publicUpload(), busy: UPLOAD_BUSY, backup: publicOffer(), restore: publicRestore(), auto: autoPublic() });

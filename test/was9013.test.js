@@ -15,6 +15,7 @@ var PORT = 29013;
 // The daemon's next answer to installApp: { status, body }; apps is its app list (null: the list does
 // not answer), and arrive adds the installed app to it, as a real install would.
 var reply = { status: 200, body: 'install completed' }, apps = [], arrive = false;
+var byType = null;   // when set: the app list per type bit, { '2': [{ id, type }] }
 var seen = [];   // { url, id, query, pkt }: what the fake daemon received
 var srv = http.createServer(function (req, res) {
     var u = require('url').parse(req.url, true), q = u.query;
@@ -22,6 +23,7 @@ var srv = http.createServer(function (req, res) {
     seen.push(rec);
     if (q.func === 'getAppList') {
         if (apps === null) { res.statusCode = 500; return res.end(''); }
+        if (byType) return res.end(JSON.stringify({ apps: (byType[q.type] || []).map(function (a) { return { app_id: a.id, app_type: a.type }; }) }));
         return res.end(JSON.stringify({ apps: apps.map(function (a) { return { appId: a }; }) }));
     }
     // Prove the package was staged somewhere the daemon could read it.
@@ -107,6 +109,17 @@ function run() {
                             was.getAppList(function (err, status) {
                                 if (err || status !== 200) fail('getAppList: ' + (err ? err.message : status));
                                 if (seen[0].id !== 'rcr-device' || seen[0].query.func !== 'getAppList') fail('getAppList request: ' + seen[0].id + ' ' + seen[0].url);
+                                // 9. The list by type bit: sixteen reads, one line each, nothing installed.
+                                byType = { '2': [{ id: 'Web0000001.App', type: 2 }, { id: 'Web0000002.App', type: 2 }], '4': [{ id: 'org.native.app', type: 4 }] }; seen = [];
+                                return was.sweep(function (lines) {
+                                    if (lines.length !== 16 || seen.length !== 16 || installs().length !== 0) fail('sweep: sixteen list reads and no install: ' + lines.length + ' ' + seen.length);
+                                    if (seen.map(function (r) { return r.query.type; }).join(',') !== '1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384,32768') fail('sweep: one bit at a time: ' + seen.map(function (r) { return r.query.type; }).join(','));
+                                    if (lines[1].indexOf('type 2: status 200') !== 0 || lines[1].indexOf('2 apps (Web0000001.App, Web0000002.App)') < 0 || lines[1].indexOf('app types in it: 2 x2') < 0) fail('sweep: the web bit: ' + lines[1]);
+                                    if (lines[2].indexOf('1 apps (org.native.app)') < 0 || lines[2].indexOf('4 x1') < 0) fail('sweep: the native bit: ' + lines[2]);
+                                    if (lines[0].indexOf('0 apps') < 0 || lines[0].indexOf('says: {"apps":[]}') < 0) fail('sweep: an empty bit says what came back: ' + lines[0]);
+                                    srv.close();
+                                    console.log('PASS: the request, the caller id, staging, the readable answers, an unknown answer held against the app list, and the list by type bit');
+                                });
                                 srv.close();
                                 console.log('PASS: the request, the caller id, staging, the readable answers, and an unknown answer held against the app list');
                             });
