@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.65';
+var VERSION = '0.3.66';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -251,6 +251,23 @@ var TPK_TYPES = String(process.env.A2S_WAS9013_TPK_TYPES || '1,4').split(',').ma
 // A full disk in plain words (#195): Node's own "ENOSPC: no space left on device, write" and sdbd's
 // "sync FAIL: No space left on device" say nothing a person at the TV can act on.
 var RUNNING = {}, SWEEPING = false;
+// Whether a path the TV's list gives lies on one of the plugged-in drives.
+function usbPlace(p, drives) {
+    p = String(p || '');
+    return !!p && (drives || usbStorages()).some(function (d) { return p === d.path || p.indexOf(d.path + '/') === 0; });
+}
+// After an answer nobody could check (the app was on the TV already): ask the TV's list where the app
+// is now and put it in the log, so a report shows whether the drive has it. The log only.
+function usbWhereNow(id, name) {
+    var t = setTimeout(function () {
+        was9013.getAppList(function (err, status, b) {
+            if (err) return log('install: 9013, where ' + name + ' is now: the TV\'s list did not answer (' + err.message + ')');
+            var hit = was9013.places(b).filter(function (a) { return a.id === id; })[0];
+            log('install: 9013, where ' + name + ' is now: ' + (hit ? (hit.path || 'no path given') + (usbPlace(hit.path) ? ', on the USB drive' : ', not on the USB drive') : 'not in the TV\'s list'));
+        });
+    }, 8000);
+    if (t && t.unref) t.unref();
+}
 function spaceError(err, entry) {
     var said = refusals.space(err, { name: entry && (entry.name || entry.file || entry.packageId), onUsb: !!(entry && entry.workOnUsb), driveOffered: usbWanted() && usbStorages().length > 0, driveFailed: !!(entry && entry.usbFailed) });
     return said ? coded(said.code, said.message) : err;
@@ -1485,7 +1502,8 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             if (!err && verdict === 'ok') {
                 INSTALLER_LAST = 'was9013';
                 entry.usbConfirmed = confirmed === true;
-                log('install: 9013 reply (ok, ' + (confirmed ? 'the app is in the TV\'s list' : 'not checked against the TV\'s list') + '): ' + said);
+                log('install: 9013 reply (' + (confirmed ? 'ok, the app is in the TV\'s list' : 'the TV took the request, and that is all TV-Store knows: the app was on the TV already or the list could not be read, so nothing shows whether it was installed or where') + '): ' + said);
+                if (!confirmed) usbWhereNow(id, entry.name || entry.file || id);
                 return cb(null, body, 'was9013');
             }
             if (!err && verdict === 'refused' && refusals.FAILED.test(String(body || ''))) {
@@ -2390,6 +2408,10 @@ var SERVER = http.createServer(function (req, res) {
         var drives = usbStorages();
         log('usb: check of the TV\'s 9013 installer (getAppList): ' + (err ? 'no answer: ' + err.message : 'status ' + status + ', ' + said.length + ' characters, app types in it: ' + (was9013.appTypes(b) || 'none named') + ', starts: ' + (said.slice(0, 600) || 'nothing'))
             + '; drives under ' + MEDIA_DIR + ': ' + (drives.length ? drives.map(function (d) { return d.label + (d.mount ? '' : ' (not a mount of its own)'); }).join(', ') : 'none'));
+        // Where each app is, one line per app: the path tells an app on a drive from one on the TV.
+        var where = err ? [] : was9013.places(b);
+        where.forEach(function (a) { log('usb: check, where the TV\'s installer says the app is: ' + a.id + (a.title ? ' (' + a.title + ')' : '') + ' -> ' + (a.path || 'no path given') + (usbPlace(a.path, drives) ? ', on the USB drive' : '')); });
+        if (!err && !where.length) log('usb: check, the TV\'s list gave no app with a path');
         json(res, 200, { ok: !err && status === 200 && !!said, status: err ? null : status, length: said.length, error: err ? err.message : null, drives: drives });
         // Then the list once per type bit, for the log only: which bit holds the native apps says
         // which appType a .tpk takes on a drive, if this installer knows native apps at all.
