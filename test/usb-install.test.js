@@ -170,7 +170,12 @@ function stepTpk() {
     wasApps = wasApps.filter(function (a) { return a !== 'org.a2s.native'; });
     call('PUT', '/upload?name=Native.tpk', tpk, function (e, code, j) {
         if (e || code !== 200 || !j || !j.ok) fail('tpk upload: ' + code + ' ' + JSON.stringify(j));
-        call('POST', '/install', JSON.stringify({ upload: j.upload.id, token: token(), installed: false, installPath: DRIVE }), function (e, code, j) {
+        // The same install asked for again while it runs (a second press, or the browser sending the
+        // request again after a silent connection): refused, so the first one keeps its files.
+        var again = null, ask = JSON.stringify({ upload: j.upload.id, token: token(), installed: false, installPath: DRIVE });
+        setTimeout(function () { call('POST', '/install', ask, function (e2, c2, j2) { again = j2 || { error: String(e2) }; }); }, 150);
+        call('POST', '/install', ask, function (e, code, j) {
+            if (!again || again.ok !== false || again.code !== 'BUSY' || !/still installing/.test(again.error)) fail('tpk: a second request for the running install should be refused as busy: ' + JSON.stringify(again));
             var was = wasSeen.slice(beforeWas), sdb = shells.slice(beforeShell).filter(function (c) { return c.indexOf('vd_appinstall') >= 0; });
             wasArriveType = null;
             if (e || !j.ok) fail('tpk: ' + JSON.stringify(j));
