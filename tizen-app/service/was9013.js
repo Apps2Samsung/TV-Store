@@ -187,6 +187,22 @@ function appIds(body) {
     return out;
 }
 
+// Where the daemon says each app is: [{ id, title, path }] from the list's app_id, app_title and
+// app_installed_path. The path is the one thing that tells an app on a USB drive from one on the TV's
+// own storage. [] when the list cannot be read.
+function places(body) {
+    var list = null;
+    try { var j = JSON.parse(String(body || '')); list = j && j.rsp && j.rsp.applist; } catch (e) {}
+    if (!list || typeof list.length !== 'number') return [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+        var a = list[i] || {};
+        if (a.app_id === undefined || a.app_id === null) continue;
+        out.push({ id: String(a.app_id), title: String(a.app_title || a.app_runtitle || ''), path: String(a.app_installed_path || '') });
+    }
+    return out;
+}
+
 // The app list asked for one type bit at a time. The list is asked with type=65535, all sixteen bits,
 // so the type reads as a mask: which bit brings back which apps says what the daemon calls a web app
 // and what a native one, and so which appType a .tpk would take, if any. Only reads, nothing is
@@ -221,4 +237,4 @@ function interpret(status, body) {
     return 'unknown';
 }
 
-module.exports = { installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, appIds: appIds, sweep: sweep, under: under, host: HOST, port: PORT, caller: CALLER };
+module.exports = { installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, appIds: appIds, places: places, sweep: sweep, under: under, host: HOST, port: PORT, caller: CALLER };

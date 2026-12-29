@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.65';
+    var VERSION = '0.3.66';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -3198,7 +3198,7 @@
                 me.appId = aid; me.renamed = rr.renamed || null;
                 // Where it landed (#195): the USB drive, or the TV's own storage when the drive route did
                 // not take and it fell back. Only worth a word when a drive was asked for.
-                if (me.toUsb) toast(rr.installTarget !== 'usb' ? me.app.name + ' is on the TV\u2019s storage: the USB drive did not take it.' : rr.usbConfirmed ? me.app.name + ' is on the USB drive.' : 'The TV took ' + me.app.name + ' for the USB drive. Look under On the TV to see that it is there.');
+                if (me.toUsb) toast(rr.installTarget !== 'usb' ? me.app.name + ' is on the TV\u2019s storage: the USB drive did not take it.' : rr.usbConfirmed ? me.app.name + ' is on the USB drive.' : 'The TV took the request for ' + me.app.name + ', but TV-Store could not confirm it is on the USB drive. Settings, Check USB installing writes where each app is to the log.');
                 if (rr.renamed && rr.renamed.to && v.url && !pkgIds[v.url]) pkgIds[v.url] = rr.renamed.to;
                 if (pkg) { installed[pkg] = v.version; claims = null; rememberVariant(v, pkg); rememberWeb(x, v, pkg); rememberApp(x, v, pkg); }
                 if (pkg && ready) { ready.sourceOf = ready.sourceOf || {}; if (v.upload) delete ready.sourceOf[pkg]; else ready.sourceOf[pkg] = rr.source || x.source || 'official'; }
