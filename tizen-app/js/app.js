@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.62';
+    var VERSION = '0.3.63';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -1500,7 +1500,8 @@
     // (every Jellyfin build is AprZAARz4r; TizenTube and the group of its forks are both xvvl3S1TT1),
     // and the TV has one of them. In this order:
     //   - the app TV-Store wrote down when it installed the package, unless the TV now has a
-    //     version that app never had (a phone or PC put another app's copy over it);
+    //     version that app never had, or one that only another of the apps offers (a phone or PC
+    //     put another app's copy over it; that record is then dropped);
     //   - the app whose file carries the installed version;
     //   - an app that is not behind the TV: a copy newer than everything an app offers is not that
     //     app's (Apps2Samsung#1252: a fork at 2.3.0 was read as the original, whose newest is 2.1.1,
@@ -1533,13 +1534,20 @@
                 }
                 // The Jellyfin apps all declare 0.1.0 (#124): the one TV-Store installed is the one it wrote down.
                 var rec = installedWeb.hasOwnProperty(p) ? candOf(installedWeb[p].key) : null;
-                if (!rec && installedApp.hasOwnProperty(p)) { rec = candOf(installedApp[p]); if (rec && !notBehind(rec)) rec = null; }
-                var same = cands.filter(exact), near = cands.filter(notBehind);
+                var same = cands.filter(exact), near = cands.filter(notBehind), stale = '';
+                if (!rec && installedApp.hasOwnProperty(p)) {
+                    rec = candOf(installedApp[p]);
+                    if (rec && !notBehind(rec)) rec = null;
+                    // The TV has a version the app written down does not offer and another app does: a
+                    // phone or PC put that other app's copy over it (the fork taken from here, then the
+                    // original put back from a PC). The record is dropped, so the version decides again.
+                    else if (rec && same.length && same.indexOf(rec) < 0) { stale = installedApp[p]; rec = null; delete installedApp[p]; learned = true; }
+                }
                 claims[p] = (rec || best(same.length ? same : near.length ? near : cands)).app.key;
                 if (settings.verboseLog && cands.length > 1) said.push('claim: ' + p + ' v' + (have || '?') + ' on the TV -> ' + claims[p]
                     + ' (' + (rec ? 'the app TV-Store wrote down' : same.length ? 'its file has the version on the TV' : near.length ? 'not behind the TV' : 'first in catalog order') + ')'
                     + '; candidates ' + cands.map(function (c) { return c.app.key + ' ' + c.vs.map(function (v) { return v.file + ' v' + (v.version || '?'); }).join(' + '); }).join(', ')
-                    + '; app written down: ' + (installedWeb.hasOwnProperty(p) ? installedWeb[p].key + ' (web version)' : installedApp.hasOwnProperty(p) ? installedApp[p] + (rec ? '' : ' (not used: the TV is past it, or the catalog no longer has it)') : 'none')
+                    + '; app written down: ' + (installedWeb.hasOwnProperty(p) ? installedWeb[p].key + ' (web version)' : stale ? stale + ' (dropped: the version on the TV is another app\'s)' : installedApp.hasOwnProperty(p) ? installedApp[p] + (rec ? '' : ' (not used: the TV is past it, or the catalog no longer has it)') : 'none')
                     + '; file written down: ' + (file || 'none') + '; source ' + (from || 'official'));
                 // A copy TV-Store installed before it kept that record (0.3.57): written down now, while
                 // the version still says which of the apps it is. Later both can be ahead of the TV, and

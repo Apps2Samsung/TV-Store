@@ -8,7 +8,8 @@
  *     not the icon of the other repository that the group card has;
  *   - a TV behind both is the original, the app the catalog lists first;
  *   - the app TV-Store itself installed is the one it wrote down, whatever the versions say,
- *     until the TV has a version that app never had;
+ *     until the TV has a version that app never had, or one only the other app offers (the fork
+ *     taken from here, then the original put back from a PC): that record is dropped;
  *   - an install from here writes that down, and the record goes into a backup;
  *   - a copy TV-Store installed before it kept that record is written down while the version on
  *     the TV still matches one of the two apps only;
@@ -60,7 +61,11 @@ var CASES = [
     { what: 'the same TV without that record', tv: '2.0.0', same: true, storage: { 'a2s.tvstore.variants': { TubePkg001: 'TizenTubeCobalt.wgt' } },
       want: [{ key: 'p:tizentube', icon: 'c', line: 'v2.0.0 installed · v2.1.1 in the catalog (TizenTubeCobalt)' }] },
     { what: 'a record the TV has outgrown', tv: '2.4.1', same: true, storage: { 'a2s.tvstore.variants': { TubePkg001: 'TizenTubeCobalt.wgt' }, 'a2s.tvstore.apps': { TubePkg001: 'p:tizentube' } },
-      want: [{ key: 'c:TizenTube', icon: 'f', line: 'v2.4.1 · jay · Tizen 6+' }] }
+      want: [{ key: 'c:TizenTube', icon: 'f', line: 'v2.4.1 · jay · Tizen 6+' }] },
+    { what: 'the fork written down, the original put back from a PC', tv: '2.1.1', same: true, storage: { 'a2s.tvstore.variants': { TubePkg001: 'TizenTubeCobalt.wgt' }, 'a2s.tvstore.apps': { TubePkg001: 'c:TizenTube' } },
+      want: [{ key: 'p:tizentube', icon: 'c', line: 'v2.1.1 · TizenTubeCobalt' }], apps: { TubePkg001: 'p:tizentube' } },
+    { what: 'the same without a file written down', tv: '2.1.1', same: true, storage: { 'a2s.tvstore.apps': { TubePkg001: 'c:TizenTube' } },
+      want: [{ key: 'p:tizentube', icon: 'c', line: 'v2.1.1 · variant not known' }], apps: {} }
 ];
 
 var WD = setTimeout(function () { fail('watchdog (30 s)'); }, 30000);
@@ -70,7 +75,7 @@ var WD = setTimeout(function () { fail('watchdog (30 s)'); }, 30000);
     var p = page({ catalog: c.same ? sameNames(catalog('2.4.1')) : catalog('2.4.1'), installed: inst, storage: c.storage || {} });
     p.settle(function () {
         p.press('tabTv');
-        p.settle(function () { eq(rows(p.html('page')), c.want, c.what); next(i + 1); });
+        p.settle(function () { eq(rows(p.html('page')), c.want, c.what); if (c.apps) eq(p.stored('a2s.tvstore.apps') || {}, c.apps, c.what + ', the record'); next(i + 1); });
     });
 })(0);
 
@@ -128,7 +133,7 @@ function later(apps) {
 // Verbose logging: which app got the package, and why, is handed to the service for its log.
 function verbose() {
     var sent = [];
-    var p = page({ catalog: sameNames(catalog('2.4.1')), installed: { A2STVStore: '0.0.0', TubePkg001: '2.1.1' },
+    var p = page({ catalog: sameNames(catalog('2.4.1')), installed: { A2STVStore: '0.0.0', TubePkg001: '2.0.0' },
         storage: { 'a2s.store.settings': { verboseLog: true }, 'a2s.tvstore.apps': { TubePkg001: 'c:TizenTube' } },
         answer: function (m, path, body) { if (path === '/log/page') { sent.push(body.lines); return { ok: true }; } return null; } });
     p.settle(function () {
@@ -136,7 +141,7 @@ function verbose() {
         p.settle(function () {
             var all = [].concat.apply([], sent);
             if (sent.length !== 1 || all.length !== 1) fail('one claim line, sent once, expected: ' + JSON.stringify(sent));
-            ['claim: TubePkg001 v2.1.1 on the TV -> c:TizenTube (the app TV-Store wrote down)', 'p:tizentube TizenTubeCobalt.wgt v2.1.1 + TizenTubeOld.wgt v2.1.1',
+            ['claim: TubePkg001 v2.0.0 on the TV -> c:TizenTube (the app TV-Store wrote down)', 'p:tizentube TizenTubeCobalt.wgt v2.1.1 + TizenTubeOld.wgt v2.1.1',
              'c:TizenTube TizenTubeCobalt.wgt v2.4.1 + TizenTubeOld.wgt v2.4.1', 'app written down: c:TizenTube', 'file written down: none'].forEach(function (part) {
                 if (all[0].indexOf(part) < 0) fail('the claim line lacks "' + part + '": ' + all[0]);
             });
