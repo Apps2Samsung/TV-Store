@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.63';
+var VERSION = '0.3.64';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -250,8 +250,9 @@ function workDir(entry) {
 var TPK_TYPES = String(process.env.A2S_WAS9013_TPK_TYPES || '1,4').split(',').map(function (t) { return parseInt(t, 10); }).filter(function (t) { return t === t; });
 // A full disk in plain words (#195): Node's own "ENOSPC: no space left on device, write" and sdbd's
 // "sync FAIL: No space left on device" say nothing a person at the TV can act on.
+var RUNNING = {};
 function spaceError(err, entry) {
-    var said = refusals.space(err, { name: entry && (entry.name || entry.file || entry.packageId), onUsb: !!(entry && entry.workOnUsb), driveOffered: usbWanted() && usbStorages().length > 0 });
+    var said = refusals.space(err, { name: entry && (entry.name || entry.file || entry.packageId), onUsb: !!(entry && entry.workOnUsb), driveOffered: usbWanted() && usbStorages().length > 0, driveFailed: !!(entry && entry.usbFailed) });
     return said ? coded(said.code, said.message) : err;
 }
 // Read once: whether the binary is there, whether this service may run it and how this Node starts
@@ -1492,6 +1493,7 @@ function installSigned(entry, remoteName, outFile, size, cb) {
                 log('install: 9013 reply (refused): ' + said);
                 return cb(null, body, 'was9013');
             }
+            entry.usbFailed = true;
             log('install: the 9013 USB install did not take (' + (err ? err.message : verdict + ', said: ' + said) + '); installing on the TV\'s own storage instead');
             viaInternal();
         }, { appTypes: types, log: function (m) { log('install: 9013 ' + m); } });
@@ -2505,8 +2507,18 @@ var SERVER = http.createServer(function (req, res) {
     if (route === '/install' && req.method === 'POST') return body(req, function (err, b) {
         if (err || !b || !(b.url || b.upload)) return json(res, 400, { ok: false, error: 'need { url, file, appId } or { upload, token }' });
         if (AUTO_RUN) return json(res, 200, { ok: false, error: 'TV-Store is installing an update of ' + AUTO_RUN.name + ' that started while it was closed. Try again when it is done.', code: 'BUSY' });
+        // One install of a package at a time. A second request for the one that is running (a second
+        // press, or the browser sending the request again) would download over the file the first is
+        // installing from.
+        var running = String(b.upload || b.file || b.url);
+        if (RUNNING[running]) return json(res, 200, { ok: false, error: 'TV-Store is still installing ' + (b.name || b.file || 'this app') + '. An install on a USB drive can take a few minutes; wait for it to finish.', code: 'BUSY' });
+        RUNNING[running] = true;
+        // An install can be silent for minutes (a .tpk tried on a USB drive waits for the TV's list
+        // three times over). Node ends a connection that says nothing for 2 minutes, and the browser
+        // then sends the request once more: a second install on top of the first. Not this one.
+        try { req.socket.setTimeout(0); } catch (e) {}
         INSTALLS++;
-        (b.upload ? installUpload : install)(b, function (err, r) { INSTALLS--; err = spaceError(err, b); if (err) { log('install: failed' + (err.code ? ' [' + err.code + ']' : '') + ': ' + err.message); return json(res, 200, { ok: false, error: err.message, code: err.code || null }); } json(res, 200, { ok: true, result: r }); });
+        (b.upload ? installUpload : install)(b, function (err, r) { INSTALLS--; delete RUNNING[running]; err = spaceError(err, b); if (err) { log('install: failed' + (err.code ? ' [' + err.code + ']' : '') + ': ' + err.message); return json(res, 200, { ok: false, error: err.message, code: err.code || null }); } json(res, 200, { ok: true, result: r }); });
     });
     cors(res, 404, 'text/plain'); res.end('not found');
 });

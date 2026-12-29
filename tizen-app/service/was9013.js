@@ -127,7 +127,8 @@ function installApp(appId, outFile, installPath, cb, opts) {
             var plan = plans[i];
             function next(why) {
                 if (i + 1 >= plans.length) return last.err ? give(last.err) : give(null, last.verdict, last.body, false, plan);
-                say('appType ' + plan.appType + (plan.direct ? ', read from the drive' : '') + ' did not take (' + why + '); trying appType ' + plans[i + 1].appType + (plans[i + 1].direct ? ', read from the drive' : ', from a copy in ' + TMP_DIR));
+                var words = String(last.body || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+                say('appType ' + plan.appType + (plan.direct ? ', read from the drive' : '') + ' did not take (' + why + (words ? ', the installer said: ' + words : '') + '); trying appType ' + plans[i + 1].appType + (plans[i + 1].direct ? ', read from the drive' : ', from a copy in ' + TMP_DIR));
                 attempt(i + 1);
             }
             packet(plan, function (err, pkt) {

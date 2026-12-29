@@ -43,5 +43,7 @@ sp = r.space(new Error('sync FAIL: No space left on device'), { name: 'Nuvio', d
 if (!sp || sp.message.indexOf('The TV\'s own storage is full') !== 0 || sp.message.indexOf('pick the USB drive under "Where to install"') < 0) fail('space: a full staging folder with a drive in: ' + JSON.stringify(sp));
 sp = r.space(enospc(), { name: 'Nuvio', onUsb: true });
 if (!sp || sp.message.indexOf('The USB drive or the TV\'s own storage is full') !== 0) fail('space: work files on the drive: ' + JSON.stringify(sp));
+sp = r.space(new Error('sync FAIL: No space left on device'), { name: 'Nuvio', driveOffered: true, driveFailed: true });
+if (!sp || sp.message.indexOf('The TV\'s installer did not put Nuvio on the USB drive, and the TV\'s own storage is full') !== 0 || sp.message.indexOf('Where to install') >= 0) fail('space: the drive was tried first: ' + JSON.stringify(sp));
 if (r.space(new Error('socket hang up'), {}) !== null || r.space(null) !== null) fail('space: another error is left alone');
 console.log('PASS: refusals read as another certificate (removable), a rejected certificate, a Tizen version too low, or as the TV said');

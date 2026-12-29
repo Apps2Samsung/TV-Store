@@ -65,6 +65,10 @@ function space(err, o) {
     var m = String(err.message || err);
     if (err.code !== 'ENOSPC' && !/ENOSPC|no space left on device/i.test(m)) return null;
     var onUsb = !!o.onUsb && err.code === 'ENOSPC', name = o.name || 'the app';
+    // The drive was picked, the TV's installer did not put the app on it, and the try on the TV's own
+    // storage found it full: telling the person to pick the drive would send them round again.
+    if (o.driveFailed && !onUsb) return { code: 'NO_SPACE', message: 'The TV\'s installer did not put ' + name + ' on the USB drive, and the TV\'s own storage is full, so it was not installed (' + m + '). '
+        + 'Remove an app or two you do not use (Apps, Settings on the TV), restart the TV and try again.' };
     return { code: 'NO_SPACE', message: (onUsb ? 'The USB drive or the TV\'s own storage is full' : 'The TV\'s own storage is full') + ', so there was no room for the package and ' + name + ' was not installed (' + m + '). '
         + (onUsb ? 'Free some room on the drive, or remove an app or two you do not use (Apps, Settings on the TV), and try again.'
                  : 'Remove an app or two you do not use (Apps, Settings on the TV), restart the TV and try again.'
