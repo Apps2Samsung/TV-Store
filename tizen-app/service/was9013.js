@@ -173,11 +173,37 @@ function appTypes(body) {
 }
 
 // The installed apps the daemon reports: for the check in Settings and to see an install arrive.
-function getAppList(cb) {
-    call(query({ module: 'Was', func: 'getAppList', feature: 65535, premium: 1, type: 65535, viewmode: 1, index: 0, count: 200 }), 'rcr-device', 30 * 1000, function (err, res) {
+function getAppList(cb, type, timeoutMs) {
+    call(query({ module: 'Was', func: 'getAppList', feature: 65535, premium: 1, type: type === undefined ? 65535 : type, viewmode: 1, index: 0, count: 200 }), 'rcr-device', timeoutMs || 30 * 1000, function (err, res) {
         if (err) return cb(err);
         cb(null, res.status, res.body);
     });
+}
+
+// The app ids an app list names, in its order and each once.
+function appIds(body) {
+    var re = /"app_?id"\s*:\s*"([^"]+)"/gi, m, seen = {}, out = [];
+    while ((m = re.exec(String(body || '')))) if (!seen[m[1]]) { seen[m[1]] = true; out.push(m[1]); }
+    return out;
+}
+
+// The app list asked for one type bit at a time. The list is asked with type=65535, all sixteen bits,
+// so the type reads as a mask: which bit brings back which apps says what the daemon calls a web app
+// and what a native one, and so which appType a .tpk would take, if any. Only reads, nothing is
+// installed. cb(lines): one line per bit, for the log a tester sends.
+function sweep(cb) {
+    var lines = [], bit = 0;
+    (function next() {
+        if (bit > 15) return cb(lines);
+        var type = 1 << bit; bit++;
+        getAppList(function (err, status, body) {
+            var ids = appIds(body), t = String(body || '').replace(/\s+/g, ' ').trim();
+            lines.push('type ' + type + ': ' + (err ? 'no answer: ' + err.message
+                : 'status ' + status + ', ' + t.length + ' characters, ' + ids.length + ' apps' + (ids.length ? ' (' + ids.slice(0, 6).join(', ') + (ids.length > 6 ? ', ...' : '') + ')' : '')
+                  + ', app types in it: ' + (appTypes(body) || 'none named') + (ids.length ? '' : ', says: ' + (t.slice(0, 160) || 'nothing'))));
+            next();
+        }, type, 8000);
+    })();
 }
 
 // What the daemon said. 'refused': it answered and turned the package down (wascmd's "install
@@ -195,4 +221,4 @@ function interpret(status, body) {
     return 'unknown';
 }
 
-module.exports = { installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, under: under, host: HOST, port: PORT, caller: CALLER };
+module.exports = { installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, appIds: appIds, sweep: sweep, under: under, host: HOST, port: PORT, caller: CALLER };
