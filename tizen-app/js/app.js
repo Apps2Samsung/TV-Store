@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.69';
+    var VERSION = '0.3.70';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -3165,7 +3165,9 @@
         var onTv = !!(v.packageId && installed.hasOwnProperty(tvPkg(v)));
         // tvApps: what the TV has, so the service can tell another app's package id from this app's
         // (#84) and install a fork beside it; replaceOther: the yes to installing over that app anyway.
-        var req = v.upload ? { upload: v.upload, token: uploadToken, tizen: tvTizen, installed: onTv, replace: replace } : { url: useBeta ? bt.url : v.url, file: v.file, appId: tvAppId(v), packageId: tvPkg(v), name: x.name, tizen: tvTizen, installed: onTv, replace: replace, source: x.source || 'official', tvApps: tvNames };
+        var req = v.upload ? { upload: v.upload, token: uploadToken, tizen: tvTizen, installed: onTv, replace: replace } : { url: useBeta ? bt.url : v.url, file: v.file, appId: tvAppId(v), packageId: tvPkg(v), name: x.name, tizen: tvTizen, installed: onTv, replace: replace, source: x.source || 'official', tvApps: tvNames,
+            // For what a phone or PC said is under this package id: the service moves its word on to this version.
+            derivedId: pkgIds[v.url] || '', version: (useBeta ? bt.version : v.version) || '' };
         // Another source's copy of an installed package (#82): only from the sheet that said so.
         if (!v.upload && opts && opts.switchSource) req.switchSource = true;
         if (!v.upload && opts && opts.replaceOther) { req.replaceOther = true; job.replaceOther = true; }
@@ -3211,6 +3213,9 @@
                 // not take and it fell back. Only worth a word when a drive was asked for.
                 if (me.toUsb) toast(rr.installTarget !== 'usb' ? me.app.name + ' is on the TV\u2019s storage: the USB drive did not take it.' : rr.usbConfirmed ? me.app.name + ' is on the USB drive.' : 'The TV took the request for ' + me.app.name + ', but TV-Store could not confirm it is on the USB drive. Settings, Check USB installing writes where each app is to the log.');
                 if (rr.renamed && rr.renamed.to && v.url && !pkgIds[v.url]) pkgIds[v.url] = rr.renamed.to;
+                // What a head said is under this id (told) counts for the version it saw: the same
+                // file updated here keeps the word, another file there ends it. The service does the same.
+                if (pkg && told.hasOwnProperty(pkg)) { if (!v.upload && told[pkg].id && told[pkg].id === pkgIds[v.url]) told[pkg] = { id: told[pkg].id, version: (useBeta ? bt.version : v.version) || '' }; else delete told[pkg]; }
                 if (pkg) { installed[pkg] = v.version; claims = null; rememberVariant(v, pkg); rememberWeb(x, v, pkg); rememberApp(x, v, pkg); }
                 if (pkg && ready) { ready.sourceOf = ready.sourceOf || {}; if (v.upload) delete ready.sourceOf[pkg]; else ready.sourceOf[pkg] = rr.source || x.source || 'official'; }
                 if (aid) { appIds[aid] = true; dropThumb(tvIcons[aid]); }
