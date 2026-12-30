@@ -111,6 +111,9 @@ function installApp(appId, outFile, installPath, cb, opts) {
     opts = opts || {};
     var types = opts.appTypes && opts.appTypes.length ? opts.appTypes.slice() : [0];
     var say = typeof opts.log === 'function' ? opts.log : function () {};
+    // How long the app gets to show up in the TV's list (opts.confirmMs: the caller knows the
+    // package's size, and a big one takes the TV minutes). opts.onWait(ms) hears when a wait starts.
+    var wait = opts.confirmMs > 0 ? opts.confirmMs : CONFIRM_MS;
     listed(appId, function (before) {
         var checkable = before.known && !before.has;
         var plans = [], copy = null, last = { err: null, verdict: 'unusable', body: '' };
@@ -146,11 +149,12 @@ function installApp(appId, outFile, installPath, cb, opts) {
                     // The copy stays a while: a daemon that answers first and installs after still needs it.
                     if (!checkable) {
                         var kept = copy; copy = null;
-                        var later = setTimeout(function () { try { fs.unlinkSync(kept); } catch (e) {} }, CONFIRM_MS);
+                        var later = setTimeout(function () { try { fs.unlinkSync(kept); } catch (e) {} }, wait);
                         if (later && later.unref) later.unref();
                         return cb(null, 'ok', res.body, false, plan);
                     }
-                    var until = Date.now() + CONFIRM_MS;
+                    var until = Date.now() + wait;
+                    if (typeof opts.onWait === 'function') opts.onWait(wait, plan);
                     (function look() {
                         listed(appId, function (now) {
                             if (now.known && now.has) return give(null, 'ok', res.body, true, plan);
@@ -237,4 +241,14 @@ function interpret(status, body) {
     return 'unknown';
 }
 
-module.exports = { installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, appIds: appIds, places: places, sweep: sweep, under: under, host: HOST, port: PORT, caller: CALLER };
+// How long an install of size bytes gets to show up in the TV's list: 90 s, plus 6 s for every
+// megabyte, at most 10 minutes. A 2018 set took 49 s to sign a 93 MB package and 42 s to download
+// it; unpacking that onto a USB stick inside 90 s is not something to count on. A2S_WAS9013_CONFIRM_MS
+// (a test's) fixes the wait whatever the size.
+function waitFor(size) {
+    if (process.env.A2S_WAS9013_CONFIRM_MS) return CONFIRM_MS;
+    var mbs = Math.ceil((Number(size) || 0) / 1048576);
+    return Math.min(10 * 60 * 1000, 90 * 1000 + mbs * 6000);
+}
+
+module.exports = { waitFor: waitFor, installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, appIds: appIds, places: places, sweep: sweep, under: under, host: HOST, port: PORT, caller: CALLER };

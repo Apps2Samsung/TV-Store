@@ -139,10 +139,11 @@ function step4() {
         // ...and the TV's own storage when it never does.
         wasArrive = false;
         installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-            // Read from the drive first, then from a copy in the daemon's tmp folder, then the TV's storage.
-            if (!j.ok || wasCalls.length !== 2 || sdbCalls.length !== 1) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            // Read from the drive first, then from a copy in the daemon's tmp folder. Then it stops:
+            // the TV's own storage was not asked for.
+            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
             if (wasCalls[0].packetPath.indexOf(DRIVE) !== 0 || wasCalls[1].packetPath.indexOf(WAS_TMP) !== 0) fail('never arrives: the drive first, then the copy: ' + JSON.stringify(wasCalls));
-            if (j.result.installTarget !== 'internal') fail('never arrives: should be internal: ' + JSON.stringify(j.result));
+            if (j.error.indexOf('was not installed: the TV did not put it on the USB drive') < 0 || j.error.indexOf('choose TV storage on its page') < 0) fail('never arrives: the message says what to do: ' + j.error);
             step5();
         });
     });
@@ -152,13 +153,11 @@ function step4() {
 function step5() {
     wasReply = { status: 200, body: '{"errorcode":"102","msg":"not allowed"}' };
     installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-        if (!j.ok || wasCalls.length !== 2 || sdbCalls.length !== 1) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
-        if (j.result.installTarget !== 'internal') fail('refused in other words: should be internal: ' + JSON.stringify(j.result));
+        if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
         // The daemon gives no useful answer: the same.
         wasReply = { status: 500, body: '' };
         installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-            if (!j.ok || wasCalls.length !== 2 || sdbCalls.length !== 1) fail('fallback: ' + JSON.stringify([j, wasCalls, sdbCalls]));
-            if (j.result.installTarget !== 'internal' || j.result.usbConfirmed !== null) fail('fallback: should be internal: ' + JSON.stringify(j.result));
+            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('no useful answer: ' + JSON.stringify([j, wasCalls, sdbCalls]));
             stepTpk();
         });
     });
@@ -251,7 +250,7 @@ function step8b() {
             call('PUT', '/upload?name=Probe.wgt&usb=1&install=1', wgt, function (e, code, j) {
                 if (e || !j.ok || j.install.auto !== false || j.install.why !== 'usb-off' || j.upload.auto !== false) fail('with the experiment off it waits: ' + JSON.stringify(j));
                 stop();
-                console.log('PASS: off by default, the switch, /storages, a 9013 install, an unknown answer checked against the app list, three fallbacks, a bad path, the check, a sender\'s wish, install now, work files on the drive, a .tpk');
+                console.log('PASS: off by default, the switch, /storages, a 9013 install, an unknown answer checked against the app list, three failures that stop without touching the TV\'s own storage, a bad path, the check, a sender\'s wish, install now, work files on the drive, a .tpk');
             });
         });
     });

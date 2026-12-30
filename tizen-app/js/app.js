@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.71';
+    var VERSION = '0.3.72';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -2734,7 +2734,7 @@
         else if (job.error && job.code === 'CERT_MISMATCH' && !job.replace && !isSelf(job.app)) h += '<button class="btn primary grow f" data-k="replacejob" data-act="replacejob" data-default>Remove the old copy and install again</button><button class="btn f" data-k="close" data-act="close">Keep the old copy</button>';
         else if (job.error) h += '<button class="btn primary grow f" data-k="retryjob" data-act="retryjob" data-default>Try again</button><button class="btn f" data-k="close" data-act="close">Back to the store</button>';
         else h += '<button class="btn grow f" data-k="close" data-act="close" data-default>Keep browsing</button>';
-        h += '</div><div class="hint mono">' + esc(job.line || '') + '</div></div>';
+        h += '</div>' + waitLine(job) + '<div class="hint mono">' + esc(job.line || '') + '</div></div>';
         return h;
     }
 
@@ -3257,6 +3257,16 @@
     }
 
     // The service's log tells how far an install is (index.js writes one line per stage).
+    // "09:59": what is left of the wait for a USB install, while it runs. '' when there is none.
+    function waitLeft(j, now) {
+        if (!j || !j.running || !j.waitUntil) return '';
+        var s = Math.max(0, Math.ceil((j.waitUntil - (now || Date.now())) / 1000)), m = Math.floor(s / 60), r = s % 60;
+        return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+    }
+    function waitLine(j) {
+        var left = waitLeft(j);
+        return left ? '<div class="waitrow"><span>The TV is installing on the USB drive. Waiting for the app to show up, at most</span><b class="mono">' + left + '</b></div>' : '';
+    }
     function pollLog(me, since, then) {
         xhr('GET', '/logs', null, function (err, res) {
             if (!err && res && res.logs) {
@@ -3264,6 +3274,10 @@
                     var t = Date.parse(l.slice(0, 24)); if (t && t < since) return;
                     if (l.indexOf(' install:') < 0) return;
                     me.line = l.replace(/^\S+\s+install:\s*/, '');
+                    // The wait for a USB install (was9013): the service says how long it gives the
+                    // TV, and the sheet counts that down. Any later line ends it.
+                    var w = /waiting for the app to show up in the TV's list, up to (\d+) s/.exec(l);
+                    me.waitUntil = w && t ? t + parseInt(w[1], 10) * 1000 : 0;
                     var m = /(?:downloaded|uploaded) (\d+) bytes/.exec(l);
                     if (m) { me.bytes = parseInt(m[1], 10); me.step = Math.max(me.step, 1); }
                     // Signed means the next step has started: a failure to reach the TV after it (#90)
