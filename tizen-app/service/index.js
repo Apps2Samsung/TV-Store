@@ -35,6 +35,7 @@ var usersettings = require('./usersettings.js');
 var tvapps = require('./tvapps.js');
 var backup = require('./backup.js');
 var updater = require('./updater.js');
+var tvauthd = require('./tvauthd.js');
 
 var PORT = 8077;
 // sdbd's port; a test points the service at a fake sdbd (test/install.test.js).
@@ -480,10 +481,44 @@ function saveInstallerCfg() {
     try { fs.writeFileSync(INSTALLER_FILE, JSON.stringify(INSTALLER_CFG)); }
     catch (e) { log('installer: cannot save settings: ' + e.message); }
 }
+// samsung-tv-debloat's tv-authd root broker (/run/tv-auth/broker.sock): when present and usable,
+// installs, removals and app listing go through tv-authd (on-device CA signing + approval prompts),
+// with no Developer Mode, sdbd, Host PC IP or Apps2Samsung certificate arming needed.
+var BROKER = { available: false, checked: false, kind: 'tv-authd', socket: tvauthd.socket, error: null, probing: false, last: 0 };
+var BROKER_WAITERS = [];
+function brokerActive() { return !!(BROKER.available && tvauthd.present()); }
+function brokerStatus() { return { available: brokerActive(), kind: BROKER.kind, socket: BROKER.socket || null, error: BROKER.error }; }
+function probeBroker(cb) {
+    if (cb) BROKER_WAITERS.push(cb);
+    if (BROKER.probing) return;
+    function finish(ok) {
+        var list = BROKER_WAITERS; BROKER_WAITERS = [];
+        list.forEach(function (f) { try { f(ok); } catch (e) {} });
+    }
+    if (!tvauthd.present()) {
+        BROKER.available = false; BROKER.checked = true; BROKER.error = null; BROKER.last = Date.now();
+        return finish(false);
+    }
+    BROKER.probing = true; BROKER.last = Date.now();
+    tvauthd.probe(function (ok, why) {
+        BROKER.probing = false; BROKER.checked = true;
+        var changed = BROKER.available !== ok;
+        BROKER.available = ok;
+        BROKER.error = ok ? null : why;
+        if (changed || (!ok && why)) log('broker: tv-authd (' + tvauthd.socket + ') ' + (ok ? 'available: installs, removals and app lists go through tv-authd (no Developer Mode or Apps2Samsung certificates needed)' : 'not usable (' + why + '); falling back to sdbd'));
+        finish(ok);
+    });
+}
+function withBrokerChecked(cb) {
+    if (!BROKER.checked && tvauthd.present()) return probeBroker(function () { cb(); });
+    if (!BROKER.available && tvauthd.present() && Date.now() - BROKER.last > 15000) probeBroker();
+    cb();
+}
+
 function installerMode() { return INSTALLER_ENV || INSTALLER_CFG.mode; }
 // Whether an install goes to wascmd first: the switch on (auto), the binary runnable, nothing learned against it.
 function wascmdWanted() { return installerMode() === 'auto' && WASCMD.available && !INSTALLER_CFG.off; }
-function installerStatus() { return { mode: installerMode(), env: INSTALLER_ENV, wascmd: WASCMD, off: INSTALLER_CFG.off, last: INSTALLER_LAST }; }
+function installerStatus() { return { mode: installerMode(), env: INSTALLER_ENV, wascmd: WASCMD, off: INSTALLER_CFG.off, last: INSTALLER_LAST, broker: brokerStatus() }; }
 // The marker around a run of wascmd: on before anything is started, off once it answered. A process
 // that dies in between leaves the file, and the next start reads it as that.
 function markWascmd(on) {
@@ -500,6 +535,7 @@ function wascmdOff(why) {
 }
 // The log's line about the installer, at start and when Settings changes it.
 function installerLine() {
+    if (brokerActive()) return 'tv-authd (' + tvauthd.socket + '; on-device CA signing and TV suite approval prompts)';
     var w = WASCMD;
     if (INSTALLER_ENV === 'sdb') return 'sdbd only (A2S_INSTALLER=sdb)';
     if (!INSTALLER_ENV && INSTALLER_CFG.mode === 'sdb') return 'sdbd (the TV\'s own installer, wascmd, is off, as it is by default; the switch in Settings turns it on)';
@@ -635,6 +671,7 @@ function probeLoopback(asked) {
 // The screen (/ping) or a phone or PC (GET /relay) asks while the relay is off by default: sdbd is
 // asked again, since the answer at start may have come too early. Not before the probe at start.
 function probeOnAsk() {
+    if (brokerActive()) return;
     if (RELAY_CFG.chosen || RELAY_CFG.enabled || !PROBE.last || Date.now() - PROBE.last < PROBE_GAP) return;
     probeLoopback(true);
 }
@@ -792,7 +829,7 @@ function installUpload(b, cb) {
     UPLOAD_BUSY = true;
     if (UPLOAD_RESULT && UPLOAD_RESULT.id === up.id) UPLOAD_RESULT.state = 'installing';
     log('install: uploaded ' + up.size + ' bytes, ' + up.name + ' from ' + up.from + ', SHA-256 ' + up.sha256 + ', confirmed on the TV; signing');
-    var entry = { appId: up.ids.appId, packageId: up.ids.packageId, file: up.name, name: up.ids.name, requiredVersion: up.ids.requiredVersion, tizen: b.tizen, installed: !!b.installed, replace: !!b.replace,
+    var entry = { appId: up.ids.appId, packageId: up.ids.packageId, kind: up.ids.kind, file: up.name, name: up.ids.name, requiredVersion: up.ids.requiredVersion, tizen: b.tizen, installed: !!b.installed, replace: !!b.replace,
                   certLevel: b.certLevel, manifestPartner: !!up.ids.partner,
                   selfUpdate: b.selfUpdate === true, fromVersion: b.fromVersion, toVersion: up.ids.version };
     // A USB drive asked for (#195): same rule as a catalog install.
@@ -1218,7 +1255,7 @@ function install(entry, cb) {
             // (#47): a package the TV would refuse with [118, -19] is turned away before the push.
             manifest.read(inFile, function (err, ids) {
                 if (err) logv('install: could not read the manifest (' + err.message + '); the TV decides');
-                else { entry.requiredVersion = ids.requiredVersion; entry.manifestPartner = !!ids.partner; }
+                else { entry.kind = ids.kind; entry.requiredVersion = ids.requiredVersion; entry.manifestPartner = !!ids.partner; }
                 var gate = tizenGate(entry);
                 if (gate) return clean(gate);
                 var mids = err ? null : ids;
@@ -1348,6 +1385,17 @@ function tizenGate(entry) {
 // will be read from.)
 function removeOld(entry, cb) {
     if (!entry.replace || !entry.packageId) return cb();
+    if (brokerActive()) {
+        log('install: removing the old copy of ' + entry.packageId + ' first through tv-authd (installed with another certificate)');
+        return tvauthd.uninstall(entry.packageId, { name: entry.name || entry.packageId }, function (err, r) {
+            if (err) {
+                log('install: tv-authd could not remove the old copy: ' + err.message);
+                return cb(err);
+            }
+            log('install: tv-authd removed the old copy of ' + entry.packageId + (r && r.already ? ' (already gone)' : ''));
+            cb();
+        });
+    }
     log('install: removing the old copy of ' + entry.packageId + ' first (installed with another certificate)');
     connectSdb(sdbHosts(), function (err, c) {
         if (err) {
@@ -1475,7 +1523,36 @@ function missingLevel(want, store) {
 // this TV is tried, from the same input file, until one is taken or none is left. The answer is
 // then the mismatch when any attempt was one, else the last refusal. inFile is gone once an
 // attempt was signed; a failure before that (no certificate yet) keeps it, so an upload stays waiting.
+function installViaBroker(entry, remoteName, inFile, outFile, cb) {
+    var pkgType = entry.kind || (/\.tpk$/i.test(remoteName) ? 'tpk' : 'wgt');
+    function finish(err, r) { try { fs.unlinkSync(inFile); } catch (e) {} try { fs.unlinkSync(outFile); } catch (e) {} cb(err, r); }
+    removeOld(entry, function (err) {
+        if (err) { log('install: ' + err.message); return finish(err); }
+        if (entry.self) {
+            entry.selfCert = 'TV suite CA';
+            writeSelfMark(entry);
+            log('self-update: sending pkg.install to tv-authd; the installer stops TV-Store now. Open TV-Store again in a minute');
+        }
+        log('install: sending to tv-authd (waiting for TV suite approval prompt)');
+        var started = Date.now();
+        tvauthd.install(pkgType, inFile, { entry: entry }, function (err, r) {
+            logv('timing: tv-authd install took ' + (Date.now() - started) + ' ms');
+            if (entry.self) {
+                if (err) clearSelfMark();
+                log('self-update: still running after tv-authd ' + (err ? 'failed: ' + err.message : 'answered; TV-Store may still be restarted'));
+                if (!err) selfSurvived();
+            }
+            if (err) return finish(err);
+            INSTALLER_LAST = 'tv-authd';
+            log('install: tv-authd reply: installed ' + (r.pkgid || entry.packageId || remoteName) + (r.version ? ' v' + r.version : '') + (r.reSigned ? ' (re-signed on this TV)' : ''));
+            finish(null, { reply: r.log || 'installed', certificate: 'TV suite CA', level: 'partner', via: 'tv-authd', reSigned: !!r.reSigned, installTarget: 'internal', usbConfirmed: null });
+        });
+    });
+}
+
 function signAndInstall(entry, remoteName, inFile, outFile, cb) {
+    var wantUsb = !!(entry.installPath && usbWanted() && !entry.self);
+    if (brokerActive() && !(wantUsb && haveCerts())) return installViaBroker(entry, remoteName, inFile, outFile, cb);
     var store = loadCerts(), remembered = entry.packageId ? certByPackage()[entry.packageId] : null;
     if (!certs.order(store).length) { var none = coded('NO_CERT', 'No signing certificate available on this TV yet (#844 cert hand-over).'); log('install: ' + none.message); return cb(none); }
     // TV-Store's own package: only the certificate this copy was installed with can update it, and
@@ -2074,6 +2151,7 @@ function readTvApps(c, cb) {
 // wrong Host PC IP is, and the advice for that would be wrong.
 function sdbBusy() { return SDB_ACTIVE > 0 ? coded('BUSY', 'TV-Store is using the TV\u2019s developer connection right now (it is installing, removing or listing apps). Try again when it is done.') : null; }
 function listTvApps(cb) {
+    if (brokerActive()) return tvauthd.list(true, cb);
     var busy = sdbBusy();
     if (busy) return cb(busy);
     connectSdb(sdbHosts(), function (err, c) {
@@ -2086,6 +2164,23 @@ function uninstall(b, cb) {
     if (!tvapps.SAFE_ID.test(want)) return cb(coded('BAD_ID', 'need { id } with the app\u2019s id on this TV'));
     var own = coded('SELF', 'TV-Store cannot remove itself. Remove it from the TV\u2019s own Apps menu (Apps, Settings, Delete).');
     if (tvapps.belongs(want, OWN_PKG)) return cb(own);
+    if (brokerActive()) {
+        return tvauthd.list(true, function (err, apps) {
+            if (err) return cb(err);
+            var app = tvapps.find(apps, want);
+            if (!app) { log('uninstall: ' + want + ' is not on this TV (any more)'); return cb(null, { id: want, gone: true, already: true }); }
+            if (tvapps.belongs(app.id, OWN_PKG)) return cb(own);
+            var pkgid = app.pkgid || tvapps.packageOf(app.id);
+            var name = app.title || app.id;
+            log('uninstall: removing ' + name + ' (' + pkgid + ') through tv-authd');
+            tvauthd.uninstall(pkgid, { name: name }, function (err, r) {
+                if (err) return cb(err);
+                forgetSource(pkgid);
+                log('uninstall: ' + name + ' is off this TV (via tv-authd)');
+                cb(null, { id: app.id, title: app.title, gone: true, freed: app.size || 0, already: !!(r && r.already) });
+            });
+        });
+    }
     var busy = sdbBusy();
     if (busy) return cb(busy);
     connectSdb(sdbHosts(), function (err, c) {
@@ -2352,6 +2447,7 @@ function autoRound(tryNo) {
     var p = AUTO.plan;
     if (AUTO_BUSY || SEEN_REQUEST || HANDED_OVER) return;
     if (!p || !p.settings.closed || !(p.settings.apps || p.settings.self)) return logv('auto: updating while TV-Store is closed is off');
+    if (brokerActive()) return log('auto: TV-Store is closed; skipping unattended updates because tv-authd requires on-screen approval per install');
     if (AUTO.last && Date.now() - Date.parse(AUTO.last) < AUTO_EVERY) return logv('auto: looked for updates at ' + AUTO.last + '; not again yet');
     if (!haveCerts()) return log('auto: TV-Store is closed and there is no signing certificate on this TV; nothing is updated');
     AUTO_BUSY = true;
@@ -2506,11 +2602,13 @@ var SERVER = http.createServer(function (req, res) {
         json(res, 503, { ok: false, code: 'RESTARTING', error: 'the service makes way for its new version' });
         return setTimeout(function () { handOver('service: TV-Store was updated'); exitSelf(); }, 100);
     }
-    if (route === '/ping') probeOnAsk();
-    if (route === '/ping') return json(res, 200, { ok: true, service: 'tv-store', ownIp: ownIp(), otherIps: ownAddress().others, logUrl: ownIp() ? 'http://' + ownIp() + ':' + PORT + '/log.txt' : null, signerReady: signer.ready, certReady: haveCerts(),
-        certCount: haveCerts() ? loadCerts().certificates.length : 0, certNames: certs.names(loadCerts()), certificates: certs.summary(loadCerts()),
-        certFile: CERT_FILE, certError: CERT_ERROR, duid: DUID || null, node: process.version, verbose: VERBOSE, relay: relayStatus(), installer: installerStatus(), usb: usbStatus(), remembered: rememberedLevels(), selfUpdate: SELF_UPDATE, bootStart: AUTO.boot,
-        sources: SOURCES.map(publicSource), sourceOf: sourceOfPackage(), browser: browserStatus(), userSettings: usetKeys() });
+    if (route === '/ping') return withBrokerChecked(function () {
+        probeOnAsk();
+        json(res, 200, { ok: true, service: 'tv-store', ownIp: ownIp(), otherIps: ownAddress().others, logUrl: ownIp() ? 'http://' + ownIp() + ':' + PORT + '/log.txt' : null, signerReady: signer.ready, certReady: haveCerts(),
+            certCount: haveCerts() ? loadCerts().certificates.length : 0, certNames: certs.names(loadCerts()), certificates: certs.summary(loadCerts()),
+            certFile: CERT_FILE, certError: CERT_ERROR, duid: DUID || null, node: process.version, verbose: VERBOSE, relay: relayStatus(), installer: installerStatus(), broker: brokerStatus(), usb: usbStatus(), remembered: rememberedLevels(), selfUpdate: SELF_UPDATE, bootStart: AUTO.boot,
+            sources: SOURCES.map(publicSource), sourceOf: sourceOfPackage(), browser: browserStatus(), userSettings: usetKeys() });
+    });
     // The page has shown how the last self-update went (#41); { version } is what runs now.
     if (route === '/handover' && req.method === 'POST') return body(req, function (err, b) { json(res, 200, takeHandOver(err ? null : b)); });
     if (route === '/selfupdate/ack' && req.method === 'POST') return body(req, function (err, b) {
@@ -2733,7 +2831,9 @@ SERVER.on('listening', function () {
     if (SELF_UPDATE) log('self-update: the last run sent an update of TV-Store' + (SELF_UPDATE.to ? ' to v' + SELF_UPDATE.to : '') + ' at ' + SELF_UPDATE.at + ' and was stopped; the page says whether it landed');
     logPlatform();
     if (RELAY_CFG.enabled) { log('relay: enabled, starting on port ' + RELAY_CFG.port); startRelay(); }
-    if ((!RELAY_CFG.chosen && !RELAY_CFG.enabled) || !DUID) setTimeout(probeLoopback, 1000);
+    probeBroker(function (ok) {
+        if (!ok && ((!RELAY_CFG.chosen && !RELAY_CFG.enabled) || !DUID)) setTimeout(probeLoopback, 1000);
+    });
     // Nothing asked for anything by then: TV-Store is closed (#157).
     setTimeout(function () { noteBootStart(); autoRound(1); }, AUTO_WAIT);
 });

@@ -183,7 +183,11 @@
     }
     function certChoiceOf(v) { var c = certChoice[v.packageId || v.file]; return c === 'public' || c === 'partner' ? c : ''; }
     // The levels this TV holds, from the service: { public, partner }. A chain from elsewhere counts as public.
+    // When tv-authd (samsung-tv-debloat) is active, the TV's enrolled distributor CA sits in both
+    // tizen-public and tizen-partner, so both levels are available without Apps2Samsung arming.
+    function brokerOn() { return !!(ready && ready.broker && ready.broker.available); }
     function levelsHeld() {
+        if (brokerOn()) return { public: true, partner: true };
         var out = { public: false, partner: false };
         ((ready && ready.certificates) || []).forEach(function (c) { if (c.level === 'partner') out.partner = true; else out.public = true; });
         if (!ready || !ready.certificates) out.public = armed();   // an older service: one level, taken as public
@@ -229,6 +233,15 @@
         return '<div class="card f vetro" tabindex="0" data-k="card:vetro" data-act="vetro">'
             + '<div class="tile s68" style="background:#7C3AED"><span class="lt">V</span></div>'
             + '<div class="nm">Vetro</div><div class="mt">Opens Vetro</div><div class="badges">' + badge('b-root', 'Needs root') + '</div></div>';
+    }
+
+    // TV suite (samsung-tv-debloat): while org.tvauth.ui is on the TV it has a card in the Hubs row.
+    var TVSUITE_PKG = 'org.tvauth.ui', TVSUITE_APP = 'org.tvauth.ui';
+    function tvSuiteOnTv() { return installed.hasOwnProperty(TVSUITE_PKG); }
+    function tvSuiteCard() {
+        return '<div class="card f" tabindex="0" data-k="card:tvsuite" data-act="tvsuite">'
+            + '<div class="tile s68" style="background:#0F766E"><span class="lt">TV</span></div>'
+            + '<div class="nm">TV suite</div><div class="mt">Opens TV suite</div><div class="badges">' + badge('b-ok', 'Rooted') + '</div></div>';
     }
 
     // TizenForge (Apps2Samsung#1262): Android apps on a Samsung TV, by its own contributors. It is
@@ -400,7 +413,7 @@
     }
     // Whether x's build v may go to a drive at all: the switch on, a drive plugged in, and never
     // TV-Store's own update. A .tpk is offered too, with a word that nobody has seen one land there.
-    function usbOffered(x, v) { return !!(settings.usbInstall && usbDrives.length && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.(wgt|tpk)$/i.test(String(v.file || ''))); }
+    function usbOffered(x, v) { return !!(settings.usbInstall && (!brokerOn() || (ready && ready.certReady)) && usbDrives.length && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.(wgt|tpk)$/i.test(String(v.file || ''))); }
     // The picker for the sheet of x (an app's page, or a file sent in), '' when there is nothing to
     // pick. The target starts at the TV's storage for every app, goes back there when the picked drive
     // is gone, and starts at the drive for a file whose sender asked for one (wish).
@@ -552,6 +565,11 @@
     // own to keep to sdbd), POST /settings { installer: { mode } } flips it.
     var installerBusy = false, installerError = null;
     function installerRow() {
+        if (brokerOn()) {
+            return '<div class="opt"><div class="ot"><div class="ont">Installer: TV suite (tv-authd)</div><div class="oh">'
+                + esc('Active: installs, removals and app lists go through tv-authd with this TV\u2019s own CA and on-screen approval prompts. Developer Mode, sdbd and Apps2Samsung certificates are not needed.') + '</div></div>'
+                + badge('b-ok', 'Active') + '</div>';
+        }
         var i = ready && ready.installer;
         if (!i) return '';
         var on = i.mode === 'auto', w = i.wascmd || {};
@@ -1761,7 +1779,7 @@
     function updates() { return catalogApps.filter(function (x) { return state(x).update; }); }
     function onTv() { return catalogApps.filter(function (x) { return state(x).installed; }); }
     function byKey(k) { for (var i = 0; i < catalogApps.length; i++) if (catalogApps[i].key === k) return catalogApps[i]; return null; }
-    function armed() { return !!(ready && ready.certReady); }
+    function armed() { return !!(ready && (ready.certReady || (ready.broker && ready.broker.available))); }
 
     // ---- small builders ---------------------------------------------------------------------------
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -2201,13 +2219,13 @@
             h += srcChips();
             if (chip === 'all') {
                 h += open;
-                var pinnedNow = pinned(), vetro = vetroOnTv();
-                // Hubs: other stores and spaces, each with its own card. Vetro (#102) stands here
-                // while it is on the TV, TizenForge while the catalog lists its apps.
-                var hubs = (vetro ? 1 : 0) + (forge.length ? 1 : 0);
+                var pinnedNow = pinned(), vetro = vetroOnTv(), tvSuite = tvSuiteOnTv();
+                // Hubs: other stores and spaces, each with its own card. Vetro (#102) and TV suite
+                // stand here while on the TV, TizenForge while the catalog lists its apps.
+                var hubs = (tvSuite ? 1 : 0) + (vetro ? 1 : 0) + (forge.length ? 1 : 0);
                 if (hubs) h += '<div class="sect"><div class="shead"><span class="t">Hubs</span><span class="n">' + hubs + '</span>'
                     + '<span class="hintline">Other homes for apps, each in its own place</span></div>'
-                    + '<div class="strip" data-row="hubs"><div class="cards">' + (vetro ? vetroCard() : '') + (forge.length ? forgeCard(forge.length) : '') + '</div></div></div>';
+                    + '<div class="strip" data-row="hubs"><div class="cards">' + (tvSuite ? tvSuiteCard() : '') + (vetro ? vetroCard() : '') + (forge.length ? forgeCard(forge.length) : '') + '</div></div></div>';
                 if (pinnedNow.length) h += '<div class="sect"><div class="shead"><span class="t">Pinned</span><span class="n">' + pinnedNow.length + '</span>'
                     + '<span class="hintline">Pin an app from its page, or from On the TV</span></div>'
                     + '<div class="strip" data-row="pinned"><div class="cards">' + pinnedNow.map(function (p) { return pinCard(p.app, p.v); }).join('') + '</div></div></div>';
@@ -2647,6 +2665,7 @@
     // Sign with (#50): only when the TV holds both levels; otherwise there is nothing to choose and
     // the plan is said in one line where it matters (a Partner app on a Public-only TV).
     function signWithHtml(v, plan) {
+        if (brokerOn()) return '';
         var held = levelsHeld();
         if (!(held.public && held.partner)) return '';
         var choice = certChoiceOf(v) || 'auto';
@@ -2828,13 +2847,13 @@
             + opt('usbInstall', 'Install apps to a USB drive (experiment)', 'Off: apps install on the TV\u2019s own storage. On: when a USB drive is plugged in, an app\u2019s page lets you pick it instead, for sets with little room left. New and only tried on some models; if a USB install does not take, the app installs on the TV\u2019s storage instead. Apps on a drive stop working while it is unplugged.') + usbCheckRow()
             + opt('verboseLog', 'Verbose logging', 'Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.')
             + browserRow() + relayRow() + devicesRows() + installerRow()
-            + opt('autoUpdateApps', 'Update apps automatically', 'Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.') + autoRows()
-            + opt('autoUpdateSelf', 'Update TV-Store automatically', 'Off: TV-Store asks when a newer version is out, and updates when you say so. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.')
-            + opt('autoUpdateClosed', 'Update while TV-Store is closed (experiment)', 'Off: updates are only installed while TV-Store is open. On: TV-Store also looks for updates when the TV starts, without being opened, and installs them without a message. It only does something when “Update apps automatically” or “Update TV-Store automatically” is on. Whether a TV starts TV-Store by itself differs per model. ' + bootLine()) + '</div>' + browserNotice() + relayNotice() + installerNotice();
+            + opt('autoUpdateApps', 'Update apps automatically', brokerOn() ? 'Paused while TV suite (tv-authd) handles installs: tv-authd asks for on-screen approval per install, so unattended updates do not run.' : 'Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.') + autoRows()
+            + opt('autoUpdateSelf', 'Update TV-Store automatically', brokerOn() ? 'Paused while TV suite (tv-authd) handles installs: tv-authd asks for on-screen approval per install. Update TV-Store from its page or On the TV instead.' : 'Off: TV-Store asks when a newer version is out, and updates when you say so. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.')
+            + opt('autoUpdateClosed', 'Update while TV-Store is closed (experiment)', brokerOn() ? 'Paused while TV suite (tv-authd) handles installs: tv-authd requires on-screen approval per install.' : 'Off: updates are only installed while TV-Store is open. On: TV-Store also looks for updates when the TV starts, without being opened, and installs them without a message. It only does something when “Update apps automatically” or “Update TV-Store automatically” is on. Whether a TV starts TV-Store by itself differs per model. ' + bootLine()) + '</div>' + browserNotice() + relayNotice() + installerNotice();
         if (confirmingAdult) h += '<div class="notice">These apps are meant for adults only. Turn them on only if you are 18 or older.</div>'
             + '<div class="btns" style="margin-top:16px"><button class="btn primary grow f" data-k="adultyes" data-act="adultyes" data-default>I am 18 or older</button><button class="btn f" data-k="adultno" data-act="adultno">Cancel</button></div>';
         var certList = (ready && ready.certificates ? ready.certificates.map(function (c) { return c.name + (c.level === 'partner' || c.level === 'public' ? ' (' + levelName(c.level) + ')' : ''); }) : (ready && ready.certNames) || []);
-        var certText = !armed() ? 'not yet' : ready.certCount > 1 ? ready.certCount + ' handed over: ' + certList.join(', ') : 'handed over' + (certList[0] ? ': ' + certList[0] : '');
+        var certText = !armed() ? 'not yet' : brokerOn() && !(ready && ready.certReady) ? 'TV suite (tv-authd) · on-device CA (Public & Partner)' : ready.certCount > 1 ? ready.certCount + ' handed over: ' + certList.join(', ') : 'handed over' + (certList[0] ? ': ' + certList[0] : '');
         var certs = certsBlock();
         h += certs + sourcesBlock() + backupBlock() + '<div class="table kv f stop" tabindex="0" data-k="stop:info">' + (certs ? '' : '<div class="trow"><span class="k">Signing certificate' + (ready && ready.certCount > 1 ? 's' : '') + '</span><span class="v">' + esc(certText) + '</span></div>')
             + '<div class="trow"><span class="k">Catalog</span><span class="v">' + esc(catalogApps.length + ' apps, signature checked' + (catalogNewer ? ' · format version ' + catalogNewer + ', newer than this TV-Store knows: update TV-Store' : '')) + '</span></div>'
@@ -3050,6 +3069,7 @@
     // (the service installs nothing that is not in the plan). TV-Store itself has its own switch.
     function autoChosen(x) { return !settings.autoUpdateChosen || settings.autoUpdateOnly.indexOf(x.key) >= 0; }
     function autoUpdate() {
+        if (brokerOn()) return;
         if (!settings.autoUpdateApps && !settings.autoUpdateSelf) return;
         if (!storeComplete || loading || problem || reviving || !armed() || sheet || (job && job.running) || queue.length || catalogChanged || document.hidden || typing() || tvAppsAsking) return;
         // First what the service did while TV-Store was closed (#157): an app it updated is not installed again.
@@ -3282,8 +3302,8 @@
                     if (m) { me.bytes = parseInt(m[1], 10); me.step = Math.max(me.step, 1); }
                     // Signed means the next step has started: a failure to reach the TV after it (#90)
                     // belongs on "Installing on the TV", not on "Checking and signing".
-                    if (/signed with|removing the old copy|pushing to|handing to wascmd|handing to the TV's 9013/.test(l)) me.step = Math.max(me.step, 2);
-                    if (/(vd_appinstall|wascmd|9013) reply/.test(l)) me.step = Math.max(me.step, 3);
+                    if (/signed with|removing the old copy|pushing to|handing to wascmd|handing to the TV's 9013|sending to tv-authd/.test(l)) me.step = Math.max(me.step, 2);
+                    if (/(vd_appinstall|wascmd|9013|tv-authd) reply/.test(l)) me.step = Math.max(me.step, 3);
                 });
                 if (sheet && sheet.mode === 'job' && job === me && me.running) renderSheet();
             }
@@ -3426,6 +3446,7 @@
             case 'removeyes': doRemove(); return;
             case 'tvappopen': if (tvSel && tvSel.other && tvSel.appId) launch(tvSel.appId); return;
             case 'vetro': launch(VETRO_APP); return;
+            case 'tvsuite': launch(TVSUITE_APP); return;
             case 'updall': updateAll(); return;
             case 'backupopen': openBackup(); return;
             case 'usbcheck': runUsbCheck(); return;
