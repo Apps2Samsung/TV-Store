@@ -2,7 +2,9 @@
  * An app and its forks are built with one package id. An older Apps2Samsung put the original under
  * the id it had remembered for a fork's file, and that id reads as "the fork". Only the head has
  * the install written down, so it tells TV-Store.
- *   - the service: POST /told takes { apps: [{ packageId, catalogKey, version }] }, keeps it over a
+ *   - the service: a head is a phone or PC, so POST /told is answered for another device than the
+ *     TV (0.3.68 answered 403 "only this TV may use TV-Store"), but not for a page of another web
+ *     site; it takes { apps: [{ packageId, catalogKey, version }] }, keeps it over a
  *     restart of the list, takes it back when no file is named, refuses junk, and logs it;
  *   - the page (the real script, see page-harness.js): without the word the TV's copy is the fork
  *     and its update is offered; with it the copy is the original and nothing is offered; the word
@@ -10,14 +12,19 @@
 'use strict';
 var fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), cp = require('child_process');
 var harness = require('./page-harness.js'), page = harness.page;
-var child = null;
+var child = null, PC = '127.0.0.2';   // the service is told to see this address as another device
 function fail(m) { if (child) child.kill(); console.error('FAIL: ' + m); process.exit(1); }
 var WD = setTimeout(function () { fail('watchdog (40 s)'); }, 40000);
 
 var dir = path.join(os.tmpdir(), 'a2s-told-' + process.pid + '-' + Date.now()); fs.mkdirSync(dir);
-child = cp.spawn(process.execPath, [path.join(__dirname, '..', 'tizen-app', 'service', 'index.js')], { env: { HOME: dir, TMPDIR: dir, TMP: dir, TEMP: dir, PATH: process.env.PATH }, stdio: 'ignore' });
-function call(method, p, data, cb) {
-    var req = http.request({ host: '127.0.0.1', port: 8077, path: p, method: method, headers: data ? { 'Content-Length': Buffer.byteLength(data), 'Content-Type': 'application/json' } : {} }, function (res) {
+child = cp.spawn(process.execPath, [path.join(__dirname, '..', 'tizen-app', 'service', 'index.js')], { env: { HOME: dir, TMPDIR: dir, TMP: dir, TEMP: dir, PATH: process.env.PATH, A2S_NOT_OWN: PC }, stdio: 'ignore' });
+function call(method, p, data, cb, origin) {
+    var headers = data ? { 'Content-Length': Buffer.byteLength(data), 'Content-Type': 'application/json' } : {};
+    if (origin) headers.Origin = origin;
+    // /told is said by the PC; the rest is asked on the TV itself.
+    var o = { host: '127.0.0.1', port: 8077, path: p, method: method, headers: headers };
+    if (p === '/told' || p === '/pkgids?pc') o.localAddress = PC;
+    var req = http.request(o, function (res) {
         var b = ''; res.on('data', function (d) { b += d; }); res.on('end', function () { var j = null; try { j = JSON.parse(b); } catch (e) {} cb(null, res.statusCode, j, b); });
     });
     req.on('error', function (e) { cb(e); });
@@ -29,7 +36,13 @@ var tries = 0;
 (function up() {
     call('GET', '/ping', null, function (e, code) {
         if (e || code !== 200) { if (++tries > 100) fail('the service never answered'); return setTimeout(up, 100); }
+        call('GET', '/pkgids?pc', null, function (e, code) {
+          if (e) fail('this test needs to reach the service from ' + PC + ': ' + e.message);
+          if (code !== 403) fail('the PC stands in for another device, so the rest of the service refuses it: ' + code);
+          call('POST', '/told', JSON.stringify({ apps: [{ packageId: 'QPFjkXv25Y', catalogKey: KEY, version: '2.1.1' }] }), function (e, code, j) {
+           if (code !== 403 || !j || j.ok !== false) fail('a page of another web site must not say it: ' + code + ' ' + JSON.stringify(j));
         call('POST', '/told', '{}', function (e, code, j) {
+            if (e) fail('the PC could not reach /told: ' + e.message);
             if (code !== 400 || j.ok !== false) fail('a body without apps: ' + code + ' ' + JSON.stringify(j));
             var said = { apps: [{ packageId: 'QPFjkXv25Y', catalogKey: KEY, version: '2.1.1' }, { packageId: 'not an id', catalogKey: KEY, version: '1' }, { packageId: 'NoVersion1', catalogKey: KEY }] };
             call('POST', '/told', JSON.stringify(said), function (e, code, j) {
@@ -41,12 +54,17 @@ var tries = 0;
                         if (text.split('says QPFjkXv25Y').length !== 2) fail('told once, logged once:\n' + text);
                         call('POST', '/told', JSON.stringify({ apps: [{ packageId: 'QPFjkXv25Y', catalogKey: null }] }), function (e, code, j) {
                             if (!j.ok || j.changed !== 1 || j.count !== 0) fail('taken back: ' + JSON.stringify(j));
-                            child.kill(); child = null;
-                            pages();
+                            call('GET', '/pkgids', null, function (e, code, j) {
+                                if (code !== 200 || !j.told || Object.keys(j.told).length) fail('the screen reads what is told: ' + code + ' ' + JSON.stringify(j && j.told));
+                                child.kill(); child = null;
+                                pages();
+                            });
                         });
                     });
                 });
             });
+        });
+          }, 'https://evil.example');
         });
     });
 })();
@@ -86,7 +104,7 @@ function pages() {
             tvPage(word, '2.4.1', function (r) {
                 if (r.length !== 1 || r[0].key !== 'c:TizenTube') fail('another version on the TV than the head saw: the word no longer counts: ' + JSON.stringify(r));
                 clearTimeout(WD);
-                console.log('PASS: a head\'s word on what is under a package id is kept, logged and taken back; the page reads the original under a fork\'s id from it, while the TV has that version');
+                console.log('PASS: a phone or PC may say it and another web site may not; a head\'s word on what is under a package id is kept, logged and taken back; the page reads the original under a fork\'s id from it, while the TV has that version');
                 process.exit(0);
             });
         });

@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.68';
+var VERSION = '0.3.69';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -1010,8 +1010,11 @@ function ownAddresses() {
     } catch (e) {}
     return out;
 }
+// A2S_NOT_OWN names addresses to treat as another device (the tests: 127.0.0.2 stands in for a PC).
+var NOT_OWN = String(process.env.A2S_NOT_OWN || '').split(',').map(function (a) { return a.trim(); }).filter(Boolean);
 function fromThisTv(req) {
     var a = relayMod.peerIp(req.socket);
+    if (NOT_OWN.indexOf(a) >= 0) return false;
     return /^127\./.test(a) || ownAddresses().indexOf(a) >= 0;
 }
 
@@ -1776,7 +1779,7 @@ function sourceOfPackage() {
 // every one of them under the id it had remembered for the first, so the original can sit under
 // the id derived for a fork's file. Only the head that installed it has that written down. The
 // page believes it while the TV still has that version under that id.
-var TOLD = null, TOLD_NAME = '.a2s-told-apps.json';
+var TOLD = null, TOLD_NAME = '.a2s-told-apps.json', TOLD_MAX = 200;
 function toldApps() {
     if (TOLD) return TOLD;
     try { TOLD = JSON.parse(fs.readFileSync(path.join(DATA_DIR, TOLD_NAME), 'utf8')) || {}; } catch (e) { TOLD = {}; }
@@ -1797,6 +1800,7 @@ function takeTold(b, from) {
             return;
         }
         if (m.hasOwnProperty(p) && m[p].key === key && m[p].version === version) return;
+        if (!m.hasOwnProperty(p) && Object.keys(m).length >= TOLD_MAX) return;
         m[p] = { key: key, version: version };
         changed++;
         log('told: ' + from + ' says ' + p + ' on this TV is ' + key + ' v' + version + ' (its own install record); held while the TV has that version there');
@@ -2345,6 +2349,22 @@ var SERVER = http.createServer(function (req, res) {
         if (!UPLOAD_RESULT || UPLOAD_RESULT.id !== wantId) return json(res, 404, { ok: false, error: 'TV-Store knows no such file any more' });
         return json(res, 200, { ok: true, result: UPLOAD_RESULT });
     }
+    // What a head says is under a package id on this TV (Apps2Samsung#1301). The head is a phone or
+    // PC, so this is above the gate: 0.3.68 had it below, and every head got "only this TV may use
+    // TV-Store". Like the store in a browser: by the TV's address, from a device that may connect,
+    // and not from a page of another web site (a head sends no Origin).
+    if (route === '/told' && req.method === 'POST') {
+        var teller = relayMod.peerIp(req.socket) || 'a head';
+        if (!lanHost(req) || !sameOrigin(req)) { req.resume(); log('told: refused a request from another web site (' + (req.headers.origin || req.headers.host) + ') via ' + teller); return storeJson(res, 403, { ok: false, error: 'only Apps2Samsung may say that' }); }
+        if (!browserAllowed(req)) { req.resume(); log('told: refused ' + teller + ', it is not one of the devices picked under "Devices that may connect"'); return storeJson(res, 403, { ok: false, code: 'NOT_ALLOWED', error: teller + ' is not one of the devices picked under "Devices that may connect" in TV-Store\'s Settings on the TV' }); }
+        return bodyText(req, 65536, function (err, text) {
+            var b = null;
+            if (!err) { try { b = JSON.parse(text || '{}'); } catch (e) {} }
+            var took = b ? takeTold(b, teller) : null;
+            if (!took) return storeJson(res, err && err.code === 'TOO_BIG' ? 413 : 400, { ok: false, error: 'need { apps: [{ packageId, catalogKey, version }] }' });
+            storeJson(res, 200, { ok: true, changed: took.changed, count: took.count });
+        });
+    }
     // The relay's state is for the phone or PC that could not get through it (#58).
     // backupPublic says that GET /backup/public exists (#149): /ping is not for the LAN.
     if (route === '/relay' && req.method === 'GET') { probeOnAsk(); return json(res, 200, { ok: true, relay: relayPublic(), backupPublic: true }); }
@@ -2538,11 +2558,6 @@ var SERVER = http.createServer(function (req, res) {
         json(res, 200, { ok: true, sources: SOURCES.map(publicSource) });
     });
     if (route === '/pkgids' && req.method === 'GET') return pkgIds(function (ids, removed) { json(res, 200, { ok: true, ids: ids, renames: renames(), removed: removed, told: toldIds() }); });
-    if (route === '/told' && req.method === 'POST') return body(req, function (err, b) {
-        var took = err ? null : takeTold(b, (req.socket && req.socket.remoteAddress) || 'a head');
-        if (!took) return json(res, 400, { ok: false, error: 'need { apps: [{ packageId, catalogKey, version }] }' });
-        json(res, 200, { ok: true, changed: took.changed, count: took.count });
-    });
     if (route === '/catalog') return withCatalog(function (err, cat) { if (err) { log('catalog: failed: ' + err.message); return json(res, 502, { ok: false, error: err.message }); } cors(res, 200, 'application/json'); res.end(cat.payload); });
     if (route === '/cert' && req.method === 'POST') return body(req, function (err, b) {
         var incoming = err ? [] : certs.normalize(b);
