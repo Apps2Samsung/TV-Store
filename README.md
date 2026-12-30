@@ -21,9 +21,8 @@ captured at 1920x1080 in a browser. The other three are the design they were bui
 
 ## Requirements
 
-- **Apps2Samsung 3.0 or newer** on a phone or PC, for the one-time arming. Until 3.0 is the stable
-  release that means the [3.0 beta](https://github.com/Apps2Samsung/Apps2Samsung/releases); 2.x has
-  no Arm TV-Store button.
+- **Apps2Samsung 3.0 or newer** on a phone or PC, for the one-time arming; 2.x has no Arm TV-Store
+  button.
 - A Samsung TV in Developer Mode. Tested on Tizen 5.0 (2019) and Tizen 10 (2025); TV-Store asks for Tizen 3.0
   (2017) or newer. Every app in the catalog asks for its own Tizen version; one this TV is too old for
   shows a "Needs Tizen X" badge and does not install from here (the TV would refuse it with
