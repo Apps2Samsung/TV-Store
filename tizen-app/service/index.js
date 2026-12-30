@@ -110,7 +110,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.73';
+var VERSION = '0.3.74';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -216,6 +216,32 @@ function usbStorages() {
         if (st && st.isDirectory()) out.push({ path: p, label: n, mount: parentDev !== null && st.dev !== parentDev });
     });
     return out;
+}
+// What a drive looks like to this service, for the log (#195): how it is mounted (file system, read
+// only or not), what is in its top folder, and what the TV's installer keeps in `app2usb`, the folder
+// it put a drive install in on the one TV where the path was read back. Nothing is decided on it: a
+// small .wgt that installed on a drive one day and not the next, with room free on the TV, leaves the
+// drive itself as the thing to look at. Names only, never file contents.
+var MOUNTS_FILE = process.env.A2S_MOUNTS || '/proc/mounts';
+function driveState(drive) {
+    var lines = [];
+    function names(dir) {
+        var all = fs.readdirSync(dir);
+        return all.length + ' entr' + (all.length === 1 ? 'y' : 'ies') + (all.length ? ': ' + all.slice(0, 30).join(', ') + (all.length > 30 ? ', ...' : '') : '');
+    }
+    try {
+        var mounted = fs.readFileSync(MOUNTS_FILE, 'utf8').split('\n').filter(function (l) { return l.split(' ')[1] === drive.path; });
+        lines.push(mounted.length ? 'mounted as ' + mounted.map(function (l) { var f = l.split(' '); return f[0] + ' ' + f[2] + ' (' + f[3] + ')'; }).join('; ') : 'not in the TV\'s list of mounts');
+    } catch (e) { lines.push('the TV\'s list of mounts could not be read (' + (e.code || e.message) + ')'); }
+    try { lines.push('top folder ' + names(drive.path)); } catch (e) { lines.push('top folder could not be read (' + (e.code || e.message) + ')'); }
+    try { lines.push('app2usb ' + names(path.join(drive.path, 'app2usb'))); }
+    catch (e) { lines.push(e.code === 'ENOENT' ? 'no app2usb folder' : 'app2usb could not be read (' + (e.code || e.message) + ')'); }
+    return drive.label + ': ' + lines.join('; ');
+}
+function logDrives(prefix) {
+    var drives = usbStorages();
+    if (!drives.length) return log(prefix + 'no drive under ' + MEDIA_DIR);
+    drives.forEach(function (d) { try { log(prefix + 'the drive ' + driveState(d)); } catch (e) { log(prefix + 'the drive ' + d.label + ' could not be looked at (' + e.message + ')'); } });
 }
 // A path the page sent is a USB drive only when it is one of the mounts under MEDIA_DIR; anything else
 // is turned away so the open loopback port cannot aim an install at an arbitrary path.
@@ -1559,7 +1585,18 @@ function installSigned(entry, remoteName, outFile, size, cb) {
         var isWgt = /\.wgt$/i.test(remoteName), types = isWgt ? [0] : TPK_TYPES;
         log('install: handing to the TV\'s 9013 installer for the USB drive ' + entry.installPath + (isWgt ? '' : ' (a .tpk, appType ' + types.join(' then ') + ')'));
         var usbStarted = Date.now();
-        return was9013.installApp(id, outFile, entry.installPath, function (err, verdict, body, confirmed, how) {
+        // The file is handed over under its own kind of name. Every work file here is called
+        // *.signed.wgt, a .tpk too, and so a .tpk reached the TV's installer as a .wgt; the one .tpk
+        // known to have landed on a drive (a tester's call by hand) was named .tpk. The name goes
+        // back when the installer has answered, for whoever clears the work file after.
+        var packet = outFile;
+        if (!isWgt && /\.wgt$/i.test(outFile)) {
+            packet = outFile.replace(/\.wgt$/i, '.tpk');
+            try { fs.renameSync(outFile, packet); } catch (e) { log('install: the .tpk could not be given a .tpk name (' + (e.code || e.message) + '); handed over as ' + path.basename(outFile)); packet = outFile; }
+        }
+        log('install: the file handed to the TV\'s installer is ' + path.basename(packet) + ', for the app id ' + id);
+        return was9013.installApp(id, packet, entry.installPath, function (err, verdict, body, confirmed, how) {
+            if (packet !== outFile) { try { fs.renameSync(packet, outFile); } catch (e) {} }
             logv('timing: 9013 installApp took ' + (Date.now() - usbStarted) + ' ms');
             if (how) log('install: 9013 took its answer from appType ' + how.appType + ', the package read ' + (how.direct ? 'from the drive itself' : 'from a copy in /tmp'));
             // The daemon's answer is what the first testers send back, so the log keeps a good part of it.
@@ -1585,6 +1622,9 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             entry.usbFailed = true;
             var why = err ? err.message : verdict === 'unusable' && /"rsp"\s*:\s*0/.test(said) ? 'the TV took the request, but the app never showed up in its list' : 'the TV\'s installer answered: ' + said.slice(0, 200);
             log('install: the 9013 USB install did not take (' + (err ? err.message : verdict + ', said: ' + said) + '); not installed, the TV\'s own storage is not tried unasked');
+            logDrives('install: after the try, ');
+            // The ids the TV's list holds now: shows an app that did arrive under another id than the one looked for.
+            was9013.getAppList(function (e2, st2, b2) { log('install: after the try, the TV\'s list holds: ' + (e2 ? 'no answer (' + e2.message + ')' : (was9013.appIds(b2).join(', ') || 'no app ids')) + '; looked for ' + id); });
             return cb(coded('USB_FAILED', (entry.name || entry.file || id) + ' was not installed: the TV did not put it on the USB drive (' + why + '). Nothing changed on the TV. '
                 + 'To install it on the TV itself, choose TV storage on its page and install again.'));
         }, { appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
@@ -2693,6 +2733,7 @@ var SERVER = http.createServer(function (req, res) {
         var drives = usbStorages();
         log('usb: check of the TV\'s 9013 installer (getAppList): ' + (err ? 'no answer: ' + err.message : 'status ' + status + ', ' + said.length + ' characters, app types in it: ' + (was9013.appTypes(b) || 'none named') + ', starts: ' + (said.slice(0, 600) || 'nothing'))
             + '; drives under ' + MEDIA_DIR + ': ' + (drives.length ? drives.map(function (d) { return d.label + (d.mount ? '' : ' (not a mount of its own)'); }).join(', ') : 'none'));
+        logDrives('usb: check, ');
         // Where each app is, one line per app: the path tells an app on a drive from one on the TV.
         var where = err ? [] : was9013.places(b);
         where.forEach(function (a) { log('usb: check, where the TV\'s installer says the app is: ' + a.id + (a.title ? ' (' + a.title + ')' : '') + ' -> ' + (a.path || 'no path given') + (usbPlace(a.path, drives) ? ', on the USB drive' : '')); });

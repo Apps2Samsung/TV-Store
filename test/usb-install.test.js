@@ -21,6 +21,8 @@ var dir = path.join(os.tmpdir(), 'a2s-usb-' + process.pid + '-' + Date.now()); f
 var MEDIA = path.join(dir, 'media'); fs.mkdirSync(MEDIA);
 var DRIVE = path.join(MEDIA, 'USBDriveA1'); fs.mkdirSync(DRIVE);
 var WAS_TMP = path.join(dir, 'wastmp'); fs.mkdirSync(WAS_TMP);
+// The TV's list of mounts, as the service reads it to say how the drive is mounted.
+var MOUNTS = path.join(dir, 'mounts'); fs.writeFileSync(MOUNTS, 'rootfs / rootfs rw 0 0\n/dev/sda1 ' + DRIVE + ' vfat rw,noexec 0 0\n');
 
 var wgt = zip.write([{ name: 'index.html', data: Buf.from('<html></html>') },
     { name: 'config.xml', data: Buf.from('<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" version="1.0.0"><name>Probe</name><tizen:application id="A2SProbe01.Probe" package="A2SProbe01" required_version="2.3"/></widget>') }]);
@@ -52,7 +54,7 @@ wasSrv.listen(WAS, '127.0.0.1', function () {
         handle = h;
         child = cp.spawn(process.execPath, [path.join(__dirname, '..', 'tizen-app', 'service', 'index.js')], {
             env: { HOME: dir, TMPDIR: dir, TMP: dir, TEMP: dir, PATH: process.env.PATH, A2S_SDB_PORT: String(SDB),
-                   A2S_WAS9013_PORT: String(WAS), A2S_WAS9013_TMP: WAS_TMP, A2S_WAS9013_CONFIRM_MS: '500', A2S_WAS9013_CONFIRM_EVERY_MS: '50', A2S_MEDIA_DIR: MEDIA },
+                   A2S_WAS9013_PORT: String(WAS), A2S_WAS9013_TMP: WAS_TMP, A2S_WAS9013_CONFIRM_MS: '500', A2S_WAS9013_CONFIRM_EVERY_MS: '50', A2S_MEDIA_DIR: MEDIA, A2S_MOUNTS: MOUNTS },
             stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', function (d) { err += d; });
         var tries = 0;
@@ -180,6 +182,8 @@ function stepTpk() {
             wasArriveType = null; wasArriveAfter = 0;
             if (e || !j.ok) fail('tpk: ' + JSON.stringify(j));
             if (was.map(function (w) { return w.appType; }).join(',') !== '0') fail('tpk: appType 0, once: ' + JSON.stringify(was));
+            if (!/\.tpk$/.test(was[0].packetPath)) fail('tpk: the installer should be handed a file named .tpk: ' + was[0].packetPath);
+            if (fs.readdirSync(path.join(DRIVE, '.a2s-tvstore')).some(function (n) { return /\.tpk$/.test(n); })) fail('tpk: the renamed work file should not stay on the drive');
             if (sdb.length !== 0 || j.result.installTarget !== 'usb' || j.result.usbConfirmed !== true) fail('tpk: should be on the drive, confirmed: ' + JSON.stringify([j.result, sdb]));
             step6();
         });
@@ -193,6 +197,11 @@ function step6() {
         if (wasCalls.length || sdbCalls.length) fail('bad path must install nothing: ' + JSON.stringify([wasCalls, sdbCalls]));
         call('POST', '/usb/probe', '{}', function (e, code, j) {
             if (e || code !== 200 || !j.ok || j.status !== 200 || !j.drives.some(function (d) { return d.label === 'USBDriveA1'; })) fail('/usb/probe: ' + code + ' ' + JSON.stringify(j));
+            // The check says what the drive looks like: how it is mounted, its top folder, app2usb.
+            call('GET', '/logs', null, function (e2, c2, l) {
+                var line = (l && l.logs || []).filter(function (x) { return x.indexOf('usb: check, the drive USBDriveA1: ') >= 0; }).pop() || '';
+                if (line.indexOf('mounted as /dev/sda1 vfat (rw,noexec)') < 0 || line.indexOf('top folder ') < 0 || line.indexOf('no app2usb folder') < 0) fail('the check should describe the drive: ' + line);
+            });
             call('PUT', '/upload?name=Probe.wgt&usb=1', wgt, function (e, code, j) {
                 if (e || code !== 200 || !j.ok || j.upload.usb !== true) fail('upload with the wish: ' + code + ' ' + JSON.stringify(j));
                 if (!j.usb || j.usb.enabled !== true || j.usb.drives !== 1 || j.usb.tpk !== true) fail('the upload answer should say what the TV offers: ' + JSON.stringify(j.usb));
