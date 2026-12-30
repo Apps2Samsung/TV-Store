@@ -30,6 +30,7 @@ var iconsMod = require('./icons.js');
 var selfupdate = require('./selfupdate.js');
 var repos = require('./repos.js');
 var pkgid = require('./pkgid.js');
+var plugins = require('./plugins.js');
 var storePage = require('./storepage.js');
 var usersettings = require('./usersettings.js');
 var tvapps = require('./tvapps.js');
@@ -109,7 +110,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.72';
+var VERSION = '0.3.73';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -842,6 +843,21 @@ function uploadPage() {
         + 'x.upload.onprogress=function(e){if(e.lengthComputable)i.style.width=Math.round(e.loaded/e.total*100)+"%"};'
         + 'x.onload=function(){var r={};try{r=JSON.parse(x.responseText)}catch(e){}if(x.status===200&&r.ok){i.style.width="100%";m.className="msg ok";m.innerHTML="<b>Sent.</b> Now look at the TV: TV-Store shows "+esc(r.upload.name)+" and asks whether to install it."}else{m.className="msg bad";m.textContent="The TV did not take it: "+(r.error||("HTTP "+x.status));b.disabled=false}};'
         + 'x.onerror=function(){m.className="msg bad";m.textContent="Could not reach the TV.";b.disabled=false};x.send(file)}})();</script></body></html>';
+}
+// The phone page behind Settings, Plugins, "Add a plugin by address": one field for the address.
+function pluginPage() {
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TV-Store: add a plugin</title>'
+        + '<style>body{margin:0;background:#0D1B2A;color:#F4F7FB;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;padding:24px 16px}.card{max-width:520px;margin:0 auto;background:#142638;border-radius:20px;padding:22px}h1{font-size:22px;margin:0 0 6px}p{color:#9FB0C6;line-height:1.5;margin:8px 0}'
+        + 'label{display:block;margin-top:14px;font-weight:600}input{box-sizing:border-box;width:100%;margin-top:8px;padding:14px;border-radius:12px;border:1px solid rgba(244,247,251,.3);background:#0D1B2A;color:#F4F7FB;font:inherit;font-size:16px}'
+        + '.btn{display:block;width:100%;padding:16px;border:0;border-radius:14px;background:#2DD4BF;color:#042F2E;font:inherit;font-weight:700;font-size:18px;margin-top:16px}.btn[disabled]{background:rgba(244,247,251,.14);color:#9FB0C6}.msg{margin-top:14px;font-size:16px;line-height:1.5}.ok{color:#30C46E}.bad{color:#FF6B5E}</style></head>'
+        + '<body><div class="card"><h1>Add a plugin to this TV</h1><p>Paste the address of the plugin file its maker gave you. TV-Store then shows on the TV what the plugin is, and nothing is added until you say so there.</p>'
+        + '<label for="u">Address of the plugin file</label><input id="u" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://example.org/plugin.json">'
+        + '<button class="btn" id="b" disabled>Send to the TV</button><div class="msg" id="m"></div></div>'
+        + '<script>(function(){var u=document.getElementById("u"),b=document.getElementById("b"),m=document.getElementById("m");'
+        + 'u.oninput=function(){b.disabled=!/^https:\\/\\/\\S+$/.test(u.value.trim());m.textContent=""};'
+        + 'b.onclick=function(){b.disabled=true;m.className="msg";m.textContent="Sending\\u2026";var x=new XMLHttpRequest();x.open("POST","/plugins/new",true);'
+        + 'x.onload=function(){var r={};try{r=JSON.parse(x.responseText)}catch(e){}if(x.status===200&&r.ok){m.className="msg ok";m.textContent="Sent. Now look at the TV: TV-Store shows the plugin and asks whether to add it."}else{m.className="msg bad";m.textContent="The TV did not take it: "+(r.error||("HTTP "+x.status));b.disabled=false}};'
+        + 'x.onerror=function(){m.className="msg bad";m.textContent="Could not reach the TV.";b.disabled=false};x.send(JSON.stringify({url:u.value.trim()}))}})();</script></body></html>';
 }
 function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
@@ -1723,6 +1739,103 @@ function saveSources() {
     try { fs.writeFileSync(SOURCES_FILE, JSON.stringify({ sources: SOURCES })); }
     catch (e) { log('sources: cannot save: ' + e.message); }
 }
+// ---- plugins (#206) ----------------------------------------------------------------------------------
+// A plugin is a space of its own in the store, described by its maker in one JSON file (plugins.js
+// has the format and the checks). Two kinds reach this TV: the ones the signed catalog lists (on
+// until turned off), and the ones added by address from a phone or PC (off until the person at the
+// TV has seen what they are and turned them on). The service fetches the file, and the script when
+// it names one, because the screen's closed frame has no network; the screen draws the card and the
+// space and is the only one that may change anything here (the page's token).
+// The TV cannot check a server's certificate, so a plugin file is only as sure as the network it
+// came over. That is why every field is checked and escaped, and why a script runs in a closed frame.
+var PLUGINS_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-plugins.json') : null;
+var PLUGIN_STATE = { added: [], off: {}, on: {} };   // added: [{ id, url }]; off: catalog ids turned off; on: added ids turned on
+try {
+    if (PLUGINS_FILE && fs.existsSync(PLUGINS_FILE)) {
+        var pf = JSON.parse(fs.readFileSync(PLUGINS_FILE, 'utf8'));
+        if (pf && Array.isArray(pf.added)) PLUGIN_STATE.added = pf.added.filter(function (e) { return e && typeof e.id === 'string' && plugins.httpsUrl(e.url); }).map(function (e) { return { id: e.id, url: plugins.httpsUrl(e.url) }; });
+        ['off', 'on'].forEach(function (k) { if (pf && pf[k] && typeof pf[k] === 'object') Object.keys(pf[k]).forEach(function (id) { if (pf[k][id] === true) PLUGIN_STATE[k][id] = true; }); });
+    }
+} catch (e) { log('plugins: cannot read ' + PLUGINS_FILE + ': ' + e.message); }
+function savePlugins() {
+    if (!PLUGINS_FILE) return;
+    try { fs.writeFileSync(PLUGINS_FILE, JSON.stringify(PLUGIN_STATE)); }
+    catch (e) { log('plugins: cannot save: ' + e.message); }
+}
+var PLUGIN_CACHE = {};     // url -> { at, plugin, script, error }
+var PLUGIN_TTL = 10 * 60 * 1000, PLUGIN_FAIL_TTL = 2 * 60 * 1000, PLUGIN_MAX_ADDED = 12;
+var PLUGIN_OFFERS = [];    // addresses typed on the phone page, for the screen to ask about
+// One plugin file, and its script when it names one: cb(err, { plugin, script }). Kept for ten
+// minutes, a failure for two, so a maker's change shows without a restart and a dead address is
+// not asked again on every look.
+function loadPlugin(u, fresh, cb) {
+    var c = PLUGIN_CACHE[u];
+    if (c && !fresh && Date.now() - c.at < (c.error ? PLUGIN_FAIL_TTL : PLUGIN_TTL)) return cb(c.error, c);
+    function keep(err, plugin, script) { PLUGIN_CACHE[u] = { at: Date.now(), plugin: plugin || null, script: script || null, error: err || null }; cb(err || null, PLUGIN_CACHE[u]); }
+    get(u, function (err, buf) {
+        if (err) return keep(err);
+        var plugin;
+        try { plugin = plugins.check(buf, u); } catch (e) { return keep(e); }
+        if (!plugin.script) return keep(null, plugin, null);
+        get(plugin.script, function (err, js) {
+            if (err) return keep(new Error('its script did not come: ' + err.message));
+            keep(null, plugin, js.toString('utf8'));
+        }, 0, { maxBytes: plugins.MAX_SCRIPT, deadlineMs: 30000 });
+    }, 0, { maxBytes: plugins.MAX_FILE, deadlineMs: 30000 });
+}
+// What the screen gets of one plugin.
+function publicPlugin(e, from, c) {
+    var on = from === 'catalog' ? PLUGIN_STATE.off[e.id] !== true : PLUGIN_STATE.on[e.id] === true;
+    return { id: e.id, url: e.url, domain: plugins.domainOf(e.url), from: from, on: on, plugin: c && c.plugin ? c.plugin : null,
+             script: on && c && c.script ? c.script : null, hasScript: !!(c && c.plugin && c.plugin.script), error: c && c.error ? c.error.message : null };
+}
+// Every plugin this TV knows, the catalog's first: cb([{ id, url, from, on, plugin | null, script, error }]).
+// A catalog that does not load takes its plugins with it; the added ones still come.
+function withPlugins(fresh, cb) {
+    withCatalog(function (err, cat) {
+        var all = (err || !cat ? [] : plugins.listed(cat.catalog)).map(function (e) { return { e: e, from: 'catalog' }; }), ids = {};
+        all.forEach(function (x) { ids[x.e.id] = true; });
+        PLUGIN_STATE.added.forEach(function (e) { if (!ids[e.id]) { ids[e.id] = true; all.push({ e: e, from: 'user' }); } });
+        var out = [], left = all.length;
+        if (!left) return cb(out);
+        all.forEach(function (x, i) {
+            loadPlugin(x.e.url, fresh, function (err, c) {
+                // The file must be the plugin the list names: another id under that address is not it.
+                if (!err && c.plugin && c.plugin.id !== x.e.id) c = { plugin: null, script: null, error: new Error('the file at that address is the plugin "' + c.plugin.id + '", not "' + x.e.id + '"') };
+                out[i] = publicPlugin(x.e, x.from, c);
+                if (--left === 0) cb(out);
+            });
+        });
+    });
+}
+// A plugin by address, for the question on the TV: cb(err, { plugin, hasScript, known, listed }).
+function checkPlugin(b, cb) {
+    var u = plugins.httpsUrl(b && b.url);
+    if (!u) return cb(coded('BAD_PLUGIN', 'a plugin\'s address must start with https://'));
+    loadPlugin(u, true, function (err, c) {
+        if (err) return cb(coded(err.code || 'PLUGIN_UNREACHABLE', err.message));
+        withCatalog(function (cerr, cat) {
+            var inCatalog = (cerr || !cat ? [] : plugins.listed(cat.catalog)).some(function (e) { return e.id === c.plugin.id; });
+            var known = PLUGIN_STATE.added.some(function (e) { return e.id === c.plugin.id; });
+            cb(null, { plugin: c.plugin, hasScript: !!c.plugin.script, scriptBytes: c.script ? Buffer.byteLength(c.script) : 0, known: known, listed: inCatalog, url: u });
+        });
+    });
+}
+function addPlugin(b, cb) {
+    checkPlugin(b, function (err, d) {
+        if (err) return cb(err);
+        if (d.listed) return cb(coded('PLUGIN_LISTED', d.plugin.name + ' is in the catalog already: turn it on under Settings, Plugins'));
+        var had = PLUGIN_STATE.added.filter(function (e) { return e.id === d.plugin.id; })[0];
+        if (!had && PLUGIN_STATE.added.length >= PLUGIN_MAX_ADDED) return cb(coded('PLUGIN_FULL', 'this TV keeps at most ' + PLUGIN_MAX_ADDED + ' added plugins: remove one first'));
+        if (had) had.url = d.url; else PLUGIN_STATE.added.push({ id: d.plugin.id, url: d.url });
+        // Added is not on: the person turns it on, after reading what it is.
+        if (b.enable === true) PLUGIN_STATE.on[d.plugin.id] = true;
+        savePlugins();
+        log('plugins: ' + d.plugin.name + ' (' + d.plugin.id + ') added from ' + d.url + (d.hasScript ? ', with a script' : '') + (b.enable === true ? ', turned on' : ', off until turned on'));
+        cb(null, d);
+    });
+}
+
 function sourceById(id) { for (var i = 0; i < SOURCES.length; i++) if (SOURCES[i].repositoryId === id) return SOURCES[i]; return null; }
 function sourceLabel(id) { if (!id || id === 'official') return 'the official catalog'; var s = sourceById(id); return s ? '‘' + (s.name || id) + '’' : id + ' (a source no longer on this TV)'; }
 // What the page and Apps2Samsung get to see of a source: everything but the key itself.
@@ -2138,7 +2251,8 @@ function backupParts(page, app) {
              certificates: loadCerts(), certByPackage: certByPackage(), sources: SOURCES, sourceOf: sourceOfPackage(), renames: renames(), userSettings: usetAll(),
              // A relay that turned itself on is no choice to carry over: the next TV decides again.
              relay: RELAY_CFG.chosen ? { enabled: RELAY_CFG.enabled, port: RELAY_CFG.port, allow: RELAY_CFG.allow, chosen: true } : null,
-             browser: { enabled: BROWSER_CFG.enabled } };
+             browser: { enabled: BROWSER_CFG.enabled },
+             plugins: PLUGIN_STATE.added.length || Object.keys(PLUGIN_STATE.off).length ? { added: PLUGIN_STATE.added, off: PLUGIN_STATE.off } : null };
 }
 var PAGE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-page.json') : null;
 var PUBLIC_MARK_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-backup-public.json') : null;
@@ -2264,6 +2378,18 @@ function restoreApply(b, cb) {
     for (k in s.userSettings) if (s.userSettings.hasOwnProperty(k)) { uset[k] = s.userSettings[k]; applied.userSettings++; }
     if (applied.userSettings && USET_FILE) { try { fs.writeFileSync(USET_FILE, JSON.stringify(uset), { mode: 384 }); } catch (e) { log('restore: cannot save the apps\u2019 settings: ' + e.message); } }
     if (s.browser && s.browser.enabled !== BROWSER_CFG.enabled) applyBrowserSettings(s.browser);
+    // The plugins (#206): the added ones come back off (each is asked about again when it is turned
+    // on), and the catalog's that were off are off again.
+    applied.plugins = 0;
+    if (s.plugins) {
+        s.plugins.added.forEach(function (e) {
+            if (PLUGIN_STATE.added.length >= PLUGIN_MAX_ADDED || PLUGIN_STATE.added.some(function (x) { return x.id === e.id; })) return;
+            PLUGIN_STATE.added.push({ id: e.id, url: e.url }); applied.plugins++;
+        });
+        Object.keys(s.plugins.off).forEach(function (id) { PLUGIN_STATE.off[id] = true; });
+        savePlugins();
+        if (applied.plugins) log('restore: ' + applied.plugins + ' plugin(s) added by address are back, turned off: Settings, Plugins turns each on');
+    }
     log('restore: put back on the TV: ' + applied.certificates + ' signing certificate(s) added, ' + applied.sources + ' source(s) added, settings of ' + applied.userSettings + ' app(s), and the screen\u2019s part (pinned apps and Settings)');
     function done() {
         cb(null, { applied: applied, page: { settings: bk.page.settings || null, pins: bk.page.pins || null, certChoice: bk.page.certChoice || null, movedSeen: bk.page.movedSeen || null, variants: here.variants, webVersions: here.webVersions, apps: here.apps } });
@@ -2500,6 +2626,17 @@ var SERVER = http.createServer(function (req, res) {
     // The rest only for this TV: the port is open to the LAN because Tizen 10 may not route a page's
     // request to the service over loopback, but nothing else on the network gets to hand over a
     // certificate or start an install.
+    // The phone page for a plugin's address: typing an address with a remote is no fun. A phone
+    // reaches it, so it stands above the gate. What is
+    // sent only waits here: the screen asks the person at the TV, and only it can add.
+    if (route === '/plugins/new' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(pluginPage()); }
+    if (route === '/plugins/new' && req.method === 'POST') return body(req, function (err, b) {
+        var u = !err && b ? plugins.httpsUrl(b.url) : '';
+        if (!u) return json(res, 200, { ok: false, error: 'that is not an address that starts with https://' });
+        if (PLUGIN_OFFERS.indexOf(u) < 0) { if (PLUGIN_OFFERS.length >= 5) PLUGIN_OFFERS.shift(); PLUGIN_OFFERS.push(u); }
+        log('plugins: ' + u + ' sent from the phone page; waiting for the TV screen to ask');
+        json(res, 200, { ok: true });
+    });
     if (!fromThisTv(req)) { cors(res, 403, 'text/plain'); return res.end('only this TV may use TV-Store'); }
     if (route === '/ping' && !ENDED && replacedOnDisk() && !busy() && ownApp()) {
         // The screen sees RESTARTING and starts the service again once this one is gone.
@@ -2569,7 +2706,7 @@ var SERVER = http.createServer(function (req, res) {
         }
     }); });
     if (route === '/logs') return json(res, 200, { logs: LOGS });
-    if (route === '/uploads') return json(res, 200, { pending: publicUpload(), busy: UPLOAD_BUSY, backup: publicOffer(), restore: publicRestore(), auto: autoPublic() });
+    if (route === '/uploads') return json(res, 200, { pending: publicUpload(), busy: UPLOAD_BUSY, backup: publicOffer(), restore: publicRestore(), auto: autoPublic(), pluginOffers: PLUGIN_OFFERS.length });
     // The plan for updates while TV-Store is closed (#157), and "the screen has shown what landed":
     // both from the screen only, with its token.
     if ((route === '/auto/plan' || route === '/auto/seen') && req.method === 'POST') return body(req, function (err, b) {
@@ -2607,6 +2744,42 @@ var SERVER = http.createServer(function (req, res) {
         if (route === '/store/state') return json(res, 200, storeState(b));
         var acked = storeAck(b);
         json(res, acked ? 200 : 400, acked ? { ok: true } : { ok: false, error: 'no such request, or a status that is not taken, done or failed' });
+    });
+    // Plugins (#206). Reading is open to this TV; a change needs the page's token, like the sources.
+    if (route === '/plugins' && req.method === 'GET') return withPlugins(/fresh=1/.test(url.parse(req.url).query || ''), function (list) { json(res, 200, { ok: true, plugins: list }); });
+    if (route === '/plugins/check' && req.method === 'POST') return body(req, function (err, b) {
+        if (err) return json(res, 400, { ok: false, error: 'need { url }' });
+        checkPlugin(b, function (err, d) { if (err) return json(res, 200, { ok: false, error: err.message, code: err.code }); json(res, 200, { ok: true, check: d }); });
+    });
+    if (route === '/plugins/add' && req.method === 'POST') return body(req, function (err, b) {
+        if (err) return json(res, 400, { ok: false, error: 'need { url, token }' });
+        if (!pageToken(b)) { log('plugins: refused an add without the token'); return json(res, 403, { ok: false, error: 'only the TV-Store screen may add a plugin', code: 'NO_TOKEN' }); }
+        addPlugin(b, function (err, d) { if (err) return json(res, 200, { ok: false, error: err.message, code: err.code }); withPlugins(false, function (list) { json(res, 200, { ok: true, check: d, plugins: list }); }); });
+    });
+    if ((route === '/plugins/enable' || route === '/plugins/remove') && req.method === 'POST') return body(req, function (err, b) {
+        var id = !err && b ? String(b.id || '') : '';
+        if (!id) return json(res, 400, { ok: false, error: 'need { id, token }' });
+        if (!pageToken(b)) return json(res, 403, { ok: false, error: 'only the TV-Store screen may change the plugins', code: 'NO_TOKEN' });
+        var added = PLUGIN_STATE.added.filter(function (e) { return e.id === id; })[0];
+        if (route === '/plugins/remove') {
+            if (!added) return json(res, 200, { ok: false, error: 'only a plugin that was added by address can be removed; one from the catalog is turned off', code: 'PLUGIN_LISTED' });
+            PLUGIN_STATE.added.splice(PLUGIN_STATE.added.indexOf(added), 1); delete PLUGIN_STATE.on[id]; delete PLUGIN_CACHE[added.url];
+            log('plugins: ' + id + ' removed on the TV');
+        } else {
+            var on = b.enabled !== false;
+            // Which list the switch is kept in depends on where the plugin comes from: one of the
+            // catalog's is on unless turned off, an added one is off unless turned on.
+            if (added) { if (on) PLUGIN_STATE.on[id] = true; else delete PLUGIN_STATE.on[id]; }
+            else { if (on) delete PLUGIN_STATE.off[id]; else PLUGIN_STATE.off[id] = true; }
+            log('plugins: ' + id + ' turned ' + (on ? 'on' : 'off') + ' on the TV');
+        }
+        savePlugins();
+        withPlugins(false, function (list) { json(res, 200, { ok: true, plugins: list }); });
+    });
+    if (route === '/plugins/offers' && req.method === 'POST') return body(req, function (err, b) {
+        if (err || !pageToken(b)) return json(res, 403, { ok: false, error: 'only the TV-Store screen may do that', code: 'NO_TOKEN' });
+        var list = PLUGIN_OFFERS; PLUGIN_OFFERS = [];
+        json(res, 200, { ok: true, offers: list });
     });
     // Independent repositories (#82). Reading is open to this TV; a change needs the page's token,
     // like an upload, since other apps on the TV reach this port too.

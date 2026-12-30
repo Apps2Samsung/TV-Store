@@ -15,7 +15,8 @@ function page(opts) {
     // An element that takes whatever the page does to it.
     function el() {
         var e = { style: {}, className: '', innerHTML: '', textContent: '', value: '', children: [], scrollTop: 0, scrollLeft: 0, offsetWidth: 0, offsetHeight: 0 };
-        ['removeEventListener', 'appendChild', 'removeChild', 'focus', 'blur', 'setAttribute', 'scrollIntoView'].forEach(function (n) { e[n] = function () {}; });
+        ['removeEventListener', 'appendChild', 'removeChild', 'focus', 'blur', 'scrollIntoView'].forEach(function (n) { e[n] = function () {}; });
+        e.attrs = {}; e.setAttribute = function (k, v) { e.attrs[k] = String(v); };
         e.on = {}; e.addEventListener = function (type, f) { e.on[type] = f; };
         e.getAttribute = function () { return null; };
         e.querySelector = function () { return null; };
@@ -26,7 +27,10 @@ function page(opts) {
     var els = {}, doc = el(), listeners = {};
     doc.addEventListener = function (type, f) { listeners[type] = f; };
     doc.getElementById = function (id) { return els[id] || (els[id] = el()); };
-    doc.createElement = el; doc.body = el(); doc.documentElement = el(); doc.activeElement = null;
+    // A frame (a plugin's, #206) keeps what the page posts to it.
+    var frames = [], winOn = {};
+    doc.createElement = function (tag) { var e = el(); if (tag === 'iframe') { e.contentWindow = { posted: [], postMessage: function (m) { this.posted.push(m); } }; frames.push(e); } return e; };
+    doc.body = el(); doc.documentElement = el(); doc.activeElement = null;
 
     function answer(method, p, body) {
         asked.push(p);
@@ -35,6 +39,7 @@ function page(opts) {
         if (p === '/catalog') return opts.catalogFails ? { ok: false, error: 'the catalog did not come' } : opts.catalog;
         if (p.indexOf('/sources/catalog') === 0) return { ok: true, sources: [] };
         if (p === '/pkgids') return { ok: true, ids: {}, removed: {} };
+        if (p.indexOf('/plugins') === 0 && p.indexOf('/plugins/') !== 0) return opts.plugins ? { ok: true, plugins: opts.plugins } : { ok: true };
         if (p === '/uploads') return { ok: true, pending: null };
         if (p === '/store/state') { if (body.state) posts.push(body.state); var r = requests; requests = []; return { ok: true, requests: r }; }
         if (p === '/store/ack') { acks.push(body); return { ok: true }; }
@@ -66,7 +71,7 @@ function page(opts) {
         document: doc, XMLHttpRequest: XHR, console: { log: function () {}, error: function () {}, warn: function () {} },
         localStorage: { getItem: function (k) { return store.hasOwnProperty(k) ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); }, removeItem: function (k) { delete store[k]; } },
         location: { search: '', href: 'file:///index.html', reload: function () { reloads.n++; } }, navigator: { userAgent: 'test' },
-        addEventListener: function () {}, removeEventListener: function () {},
+        addEventListener: function (type, f) { winOn[type] = f; }, removeEventListener: function () {},
         // The page's own clocks are run by hand: the 3 s tick through tick(), a timeout right away.
         setInterval: function (f) { intervals.push(f); return intervals.length; }, clearInterval: function () {},
         setTimeout: function (f) { return setTimeout(f, 0); }, clearTimeout: clearTimeout,
@@ -113,6 +118,8 @@ function page(opts) {
         wake: function () { if (listeners.visibilitychange) listeners.visibilitychange(); },
         html: function (id) { return els[id] ? els[id].innerHTML : ''; },
         stored: function (k) { return store.hasOwnProperty(k) ? JSON.parse(store[k]) : null; },
+        // The frames the page made, and a message as one of them (or anything else) would send it.
+        frames: frames, message: function (data, source) { if (winOn.message) winOn.message({ data: data, source: source }); },
         installs: installs, uninstalls: uninstalls, acks: acks, reloads: reloads, window: win,
         // Every path the page asked the service for, and the document, to say what has the focus.
         asked: asked, posts: function () { return posts; }, doc: doc, el: function (id) { return doc.getElementById(id); }

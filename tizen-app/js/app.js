@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.72';
+    var VERSION = '0.3.73';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -231,29 +231,308 @@
             + '<div class="nm">Vetro</div><div class="mt">Opens Vetro</div><div class="badges">' + badge('b-root', 'Needs root') + '</div></div>';
     }
 
-    // TizenForge (Apps2Samsung#1262): Android apps on a Samsung TV, by its own contributors. It is
-    // not a category among the others: it has a card in the Hubs row, and behind that card a space
-    // of its own, in TizenForge's colours, with what the catalog lists under the category
-    // "tizenforge". The space is that category opened (chip), so RETURN and the lines of cards work
-    // as for any category. No such apps in the catalog: no card.
-    var FORGE = 'tizenforge', FORGE_RUNTIME = 'io.github.tizenforge.atl';
-    function forgeApps() { return apps.filter(function (x) { return x.category === FORGE; }); }
-    function forgeOpen() { return view === 'install' && chip === FORGE && !query; }
-    function forgeMark() {
-        return '<div class="tile forgemark" style="width:68px;height:68px;border-radius:16px;font-size:34px">TF</div>';
+    // ---- plugins (#206) ------------------------------------------------------------------------
+    // A plugin is a space of its own in the store, described by its maker in one JSON file (the
+    // service's plugins.js has the format; the service fetches and checks it). It is not a category
+    // among the others: it has a card in the Hubs row, and behind that card a space in the plugin's
+    // own colours with what the catalog lists under the plugin's category. The space is that
+    // category opened (chip), so RETURN and the lines of cards work as for any category. Nothing
+    // about any one plugin is written here: the space that 0.3.56 had built in is now its maker's file.
+    //   - one the catalog lists is on until turned off in Settings, Plugins; off takes its card, its
+    //     space and its apps out of the store;
+    //   - one added by address (a phone's page, or Apps2Samsung) is asked about here first, and off
+    //     until the person says yes; off, it changes nothing;
+    //   - no apps in its category: no card. A file that does not load or does not check: no plugin,
+    //     and the store is as if there were none.
+    // A plugin's script never runs in this page. It gets a frame of its own in the space (sandboxed,
+    // without network, see plugFrameDoc) and messages are all that pass.
+    var PLUGS_KEY = 'a2s.store.plugins';
+    var PLUG_ID = /^[a-z0-9][a-z0-9-]{1,31}$/, PLUG_COLOR = /^#[0-9A-Fa-f]{6}$/;
+    var PLUG_COLORS = ['ground', 'panel', 'panelFocus', 'accent', 'accentStrong', 'text', 'body', 'muted', 'markGround'];
+    // What the service sent, once more held against the form it must have: its id and its colours
+    // end up in class names and a style sheet. One that does not fit is a plugin that did not load.
+    function plugChecked(list) {
+        return (Array.isArray(list) ? list : []).filter(function (e) { return e && typeof e === 'object' && PLUG_ID.test(String(e.id)); }).map(function (e) {
+            var d = e.plugin, ok = d && typeof d === 'object' && d.id === e.id && PLUG_ID.test(String(d.category)) && typeof d.name === 'string' && d.name && d.colors
+                && PLUG_COLORS.every(function (k) { return PLUG_COLOR.test(String(d.colors[k])); });
+            return { id: e.id, url: String(e.url || ''), domain: String(e.domain || ''), from: e.from === 'catalog' ? 'catalog' : 'user', on: e.on === true, plugin: ok ? d : null,
+                     script: ok && typeof e.script === 'string' ? e.script : null, hasScript: e.hasScript === true, error: e.error ? String(e.error) : ok || !d ? null : 'its file does not have the form of a plugin' };
+        });
     }
-    function forgeCard(n) {
-        return '<div class="card f forge" tabindex="0" data-k="hub:forge" data-chip="' + FORGE + '">'
-            + forgeMark()
-            + '<div class="nm">TizenForge</div><div class="mt">' + esc('Android apps on your TV \u00b7 ' + n + (n === 1 ? ' app' : ' apps')) + '</div><div class="badges">' + badge('b-forge', 'Experimental') + '</div></div>';
+    // The last list is kept (without the scripts), so the store opens with its plugins in place
+    // before the service has fetched them again.
+    var plugs = (function () { try { return plugChecked(JSON.parse(window.localStorage.getItem(PLUGS_KEY))); } catch (e) { return []; } })();
+    function usePlugs(list) {
+        plugs = plugChecked(list);
+        try { window.localStorage.setItem(PLUGS_KEY, JSON.stringify(plugs.map(function (e) { var c = {}; for (var k in e) if (k !== 'script') c[k] = e[k]; return c; }))); } catch (x) {}
+        plugStyle();
+        // The store without or with a plugin's apps, and the space left when its plugin is gone.
+        if (chip !== 'all' && !plugOfCat(chip) && plugHides(chip)) { chip = 'all'; chipFrom = null; }
+        apps = visible(catalogApps);
     }
-    // What the space says in place of the greeting: whose it is, and whether the Android runtime,
-    // which every Android app there needs, is on this TV.
-    function forgeGreet() {
-        var has = installed.hasOwnProperty(FORGE_RUNTIME);
-        return '<div class="forgetag">in Apps2Samsung TV-Store</div><h1>TizenForge</h1>'
-            + '<p>' + esc('Android apps on your Samsung TV, and the tools around them. TizenForge is an independent project by the TizenForge contributors; TV-Store lists what they publish. It is experimental and tested on few TVs.') + '</p>'
-            + '<p class="forgert">' + esc('Android runtime: ' + (has ? 'on this TV' + (installed[FORGE_RUNTIME] ? ', version ' + installed[FORGE_RUNTIME] : '') : 'not on this TV yet. Android apps need it.')) + '</p>';
+    var plugSel = null, plugBusy = false, plugError = null, plugAsk = null;   // Settings, Plugins: the open row, a change under way, what went wrong, the id whose turning on waits for a yes
+    var plugOffers = [], plugOffer = null;   // plugins sent by address still to confirm: [{ url, done }], and the one the sheet shows
+    var plugInside = false;                  // the remote is inside a plugin's frame: its keys go there
+    var plugFrame = null, plugFrameOf = null, plugFrameTall = 0;
+    // The plugins that are on and loaded; of two that name one category the first has it.
+    function plugsOn() { var seen = {}; return plugs.filter(function (e) { if (!e.on || !e.plugin || seen[e.plugin.category]) return false; seen[e.plugin.category] = true; return true; }); }
+    function plugOfCat(c) { var l = plugsOn(); for (var i = 0; i < l.length; i++) if (l[i].plugin.category === c) return l[i]; return null; }
+    // A plugin of the catalog that is turned off takes its apps out of the store. One added by
+    // address does not: turned off it changes nothing, or it could hide a category it only names.
+    function plugHides(c) { return plugs.some(function (e) { return e.from === 'catalog' && !e.on && e.plugin && e.plugin.category === c; }); }
+    function plugApps(e) { return apps.filter(function (x) { return x.category === e.plugin.category; }); }
+    function spacePlug() { return view === 'install' && !query && chip !== 'all' ? plugOfCat(chip) : null; }
+    function spaceClass() { var e = spacePlug(); return e ? ' plug plug-' + e.id : ''; }
+    function unplug(cls) { return cls.replace(/ plug(-[a-z0-9-]+)?(?![\w-])/g, ''); }
+    function rgba(hex, a) { return 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')'; }
+    // The colours of every plugin that is on, as rules for its card (.card.plug-<id>) and its space
+    // (.app.plug-<id>). Written out as rules: the TVs TV-Store runs on know no CSS variables.
+    function plugCss() {
+        return plugsOn().map(function (e) {
+            var c = e.plugin.colors, k = '.card.plug-' + e.id, a = '.app.plug-' + e.id;
+            return k + '{background:' + c.ground + ';box-shadow:inset 0 0 0 2px ' + rgba(c.accent, 0.45) + '}'
+                + k + ':focus{background:' + c.panel + '}'
+                + k + ' .plugmark,' + a + ' .plugmark{background:' + c.markGround + ';color:' + c.accent + '}'
+                + k + ' .b-plug,' + a + ' .b-plug{background:' + rgba(c.accent, 0.18) + ';color:' + c.accent + '}'
+                + a + '{background:' + c.ground + '}'
+                + a + ' .greet h1{color:' + c.text + '}'
+                + a + ' .greet p{color:' + c.body + '}'
+                + a + ' .greet .plugrt{color:' + c.accent + '}'
+                + a + ' .plugtag,' + a + ' .shead .t,' + a + ' .card .mt{color:' + c.muted + '}'
+                + a + ' .card{background:' + c.panel + ';color:' + c.text + '}'
+                + a + ' .card:focus{background:' + c.panelFocus + ';box-shadow:inset 0 0 0 4px ' + c.accent + '}'
+                + a + ' .chip{background:' + c.panel + ';color:' + c.text + '}'
+                + a + ' .chip:focus,' + a + ' .link:focus,' + a + ' .pillbtn:focus,' + a + ' .search:focus,' + a + ' .plugview:focus{box-shadow:inset 0 0 0 3px ' + c.accent + '}'
+                + a + ' .plugview.inside{box-shadow:inset 0 0 0 5px ' + c.accent + '}'
+                + a + ' .btn.primary{background:' + c.accentStrong + ';color:' + c.text + '}'
+                + a + ' .btn.primary:focus{background:' + c.accent + '}'
+                + a + ' .btn:focus{box-shadow:0 0 0 4px ' + rgba(c.accent, 0.55) + '}';
+        }).join('\n');
+    }
+    function plugStyle() { var el = $('plugstyle'); if (el) el.textContent = plugCss(); }
+    function plugMark(e, px) {
+        px = px || 68;
+        return '<div class="tile plugmark" style="width:' + px + 'px;height:' + px + 'px;border-radius:' + Math.round(px * 0.235) + 'px;font-size:' + Math.round(px * (e.plugin.mark.length > 2 ? 0.38 : 0.5)) + 'px">' + esc(e.plugin.mark) + '</div>';
+    }
+    function plugCard(e, n) {
+        var d = e.plugin;
+        return '<div class="card f plug plug-' + e.id + '" tabindex="0" data-k="hub:' + e.id + '" data-chip="' + esc(d.category) + '">'
+            + plugMark(e)
+            + '<div class="nm">' + esc(d.name) + '</div><div class="mt">' + esc((d.tagline ? d.tagline + ' \u00b7 ' : '') + n + (n === 1 ? ' app' : ' apps')) + '</div><div class="badges">'
+            + (d.badge ? badge('b-plug', d.badge) : '') + (e.from === 'user' ? badge('b-warn', 'Added by you') : '') + '</div></div>';
+    }
+    // What the space says in place of the greeting: whose it is, in the maker's words, and whether
+    // the package its apps need (the plugin's "runtime") is on this TV.
+    function plugGreet(e) {
+        var d = e.plugin, rt = d.runtime, has = rt && installed.hasOwnProperty(rt.packageId);
+        return '<div class="plugtag">in Apps2Samsung TV-Store</div><h1>' + esc(d.name) + '</h1>'
+            + (d.description ? '<p>' + esc(d.description) + '</p>' : '')
+            + (rt ? '<p class="plugrt">' + esc(rt.name + ': ' + (has ? 'on this TV' + (installed[rt.packageId] ? ', version ' + installed[rt.packageId] : '') : rt.missing || 'not on this TV yet.')) + '</p>' : '');
+    }
+    // ---- a plugin's own code -------------------------------------------------------------------
+    // The frame's whole document. The script is the plugin's; the rest is TV-Store's:
+    //   - sandbox="allow-scripts" (set on the element): no access to this page, its storage or cookies;
+    //   - the policy below: no network at all from inside (the service on this TV included), only
+    //     inline script and style, and pictures over https;
+    //   - TVStore, the only way out: messages to this page, which decides what each one may do.
+    // The script hears 'init' ({ plugin, apps, runtime, tv }), 'key' ({ key }) while the remote is
+    // inside the frame, and 'focus' ({ on }); it may say open(appKey), height(px) and leave().
+    function plugFrameDoc(e) {
+        var c = e.plugin.colors;
+        return '<!DOCTYPE html><html><head><meta charset="utf-8">'
+            + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src https: data:">'
+            + '<style>html,body{margin:0;padding:0;overflow:hidden;background:' + c.ground + ';color:' + c.text + ';font-family:"SamsungOne","Tizen Sans",Inter,"Segoe UI",Roboto,Arial,sans-serif;font-size:20px}</style></head><body>'
+            + '<script>(function(){var on={};function say(m){m.a2s=1;parent.postMessage(m,"*")}'
+            + 'window.TVStore={on:function(t,f){(on[t]=on[t]||[]).push(f)},open:function(k){say({type:"open",app:String(k)})},height:function(px){say({type:"height",px:Number(px)})},leave:function(){say({type:"leave"})}};'
+            + 'window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.a2s!==1)return;(on[d.type]||[]).forEach(function(f){try{f(d)}catch(x){}})});'
+            + 'window.addEventListener("load",function(){say({type:"ready"})})})();<\/script>'
+            + '<script>' + String(e.script).replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--') + '<\/script></body></html>';
+    }
+    function plugSay(m) { m.a2s = 1; try { if (plugFrame && plugFrame.contentWindow) plugFrame.contentWindow.postMessage(m, '*'); } catch (x) {} }
+    // What a script gets to know: its own plugin, the apps of its category with what the store
+    // shows of them, the runtime line, and the TV's Tizen version. Nothing about other apps on the
+    // TV, the certificates or the settings.
+    function plugInit(e) {
+        var rt = e.plugin.runtime;
+        return { type: 'init', plugin: { id: e.id, name: e.plugin.name, colors: e.plugin.colors }, tv: { tizen: tvTizen || null },
+                 runtime: rt ? { packageId: rt.packageId, installed: installed.hasOwnProperty(rt.packageId), version: installed[rt.packageId] || null } : null,
+                 apps: plugApps(e).map(function (x) { var st = state(x); return { key: x.key, name: x.name, description: x.description || '', installed: !!st.installed, update: !!st.update }; }) };
+    }
+    // Puts the frame of the open space into its place (after the page was written), or takes the
+    // last one away. A page written anew starts the script anew.
+    function plugMount() {
+        var e = spacePlug();
+        if (!e || !e.script) { plugFrame = null; plugFrameOf = null; plugInside = false; return; }
+        var box = $('plugview');
+        if (!box || !document.createElement) return;
+        var f = document.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('scrolling', 'no'); f.setAttribute('tabindex', '-1');
+        f.className = 'plugframe'; f.srcdoc = plugFrameDoc(e);
+        box.innerHTML = ''; box.appendChild(f);
+        plugFrame = f; plugFrameOf = e.id; plugInside = false;
+    }
+    // A message from a frame: only the open space's own frame is heard, and each word does one thing.
+    function plugHear(ev) {
+        var d = ev && ev.data, e = spacePlug();
+        if (!d || d.a2s !== 1 || !e || !plugFrame || plugFrameOf !== e.id || ev.source !== plugFrame.contentWindow) return;
+        if (d.type === 'ready') { plugSay(plugInit(e)); return; }
+        if (d.type === 'height') {
+            var px = Math.max(60, Math.min(420, Math.round(Number(d.px)) || 0)), box = $('plugview');
+            if (px !== plugFrameTall && box) { plugFrameTall = px; box.style.height = px + 'px'; fitRows(); }
+            return;
+        }
+        if (d.type === 'leave') { plugLeave(); return; }
+        // Open an app's page: only one of this space's own apps, and only while nothing else is
+        // open. Installing stays with the person, on that page.
+        if (d.type === 'open' && !sheet && !popup) {
+            var x = byKey(String(d.app));
+            if (x && x.category === e.plugin.category && apps.indexOf(x) >= 0) { plugLeave(); openApp(x); }
+        }
+    }
+    function plugEnter() { if (!plugFrame) return; plugInside = true; var b = $('plugview'); if (b) b.className = 'plugview f inside'; plugSay({ type: 'focus', on: true }); }
+    function plugLeave() { if (!plugInside) return; plugInside = false; var b = $('plugview'); if (b) b.className = 'plugview f'; plugSay({ type: 'focus', on: false }); }
+    window.addEventListener('message', plugHear);
+    plugStyle();
+
+    // Settings, Plugins: one row per plugin this TV knows, with where it comes from, and OK on a row
+    // for its switch. One that is not from the catalog is asked about before it is turned on.
+    function plugRow() {
+        var on = plugsOn().length, n = plugs.length;
+        return '<div class="opt f" tabindex="0" data-k="plugopen" data-act="plugopen"><div class="ot"><div class="ont">Plugins</div><div class="oh">'
+            + esc('A plugin adds a space of its own to the store, looked after by its maker. ' + (n ? on + ' of ' + n + ' on.' : 'None on this TV yet.') + ' OK opens the list.') + '</div></div></div>';
+    }
+    var PLUG_CODE_CAN = ['draw inside its own space', 'see the apps of its own space and whether they are on this TV', 'open the page of one of those apps, where you still press Install'];
+    var PLUG_CODE_CANNOT = ['install or remove anything', 'read your certificates, your settings or the other apps', 'reach the network or change the rest of TV-Store'];
+    function plugCodeHtml() {
+        function ul(l) { return '<div class="sdesc">' + l.map(function (t) { return '\u2022 ' + esc(t); }).join('<br>') + '</div>'; }
+        return '<div class="vhead"><span class="t">It brings its own code. That code can</span></div>' + ul(PLUG_CODE_CAN)
+            + '<div class="vhead"><span class="t">It cannot</span></div>' + ul(PLUG_CODE_CANNOT);
+    }
+    function pluginsHtml() {
+        var h = '<div class="shd"><div><div class="nm">Plugins</div><div class="mt">' + esc(plugs.length ? plugsOn().length + ' of ' + plugs.length + ' on' : 'None on this TV') + '</div></div></div>';
+        var ask = plugAsk && plugs.filter(function (e) { return e.id === plugAsk; })[0];
+        if (ask && ask.plugin) {
+            // Turning on a plugin that the catalog does not list: what it is, read first.
+            h += '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">Plugin</span><span class="v">' + esc(ask.plugin.name + (ask.plugin.by ? ', by ' + ask.plugin.by : '')) + '</span></div>'
+                + '<div class="trow"><span class="k">Address</span><span class="v mono">' + esc(ask.url) + '</span></div></div>'
+                + '<div class="notice">' + esc('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only turn it on when you trust who made it.') + '</div>'
+                + (ask.hasScript ? plugCodeHtml() : '<div class="notice info">' + esc('It brings no code of its own: only its name, its texts and its colours.') + '</div>') + '</div>'
+                + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugaskno" data-act="plugaskno" data-default>Leave it off</button>'
+                + '<button class="btn primary f" data-k="plugaskyes" data-act="plugaskyes"' + (plugBusy ? ' disabled' : '') + '>Turn it on</button></div><div class="hint">RETURN leaves it off.</div></div>';
+            return h;
+        }
+        h += '<div class="sbody vscroll"><div class="notice info" style="margin-top:0">' + esc('A plugin adds a space of its own to TV-Store. Its maker looks after it, not TV-Store. Turn one from the catalog off and its card, its space and its apps are gone from the store.') + '</div><div class="opts crts">';
+        if (!plugs.length) h += '<div class="opt crt"><div class="ot"><div class="ont">No plugins yet</div><div class="oh">The catalog lists none, and none was added on this TV.</div></div></div>';
+        plugs.forEach(function (e) {
+            var d = e.plugin, sel = plugSel === e.id;
+            h += '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="plugrow:' + e.id + '" data-plugrow="' + e.id + '"><div class="ot">'
+                + '<div class="ont">' + esc(d ? d.name : e.id) + badge(e.from === 'catalog' ? 'b-ok' : 'b-warn', e.from === 'catalog' ? 'From the catalog' : 'Added by you') + (e.hasScript ? badge('b-root', 'Runs its own code') : '') + (!d ? badge('b-warn', 'Not loading') : '') + '</div>'
+                + '<div class="oh">' + esc(d ? (d.by ? 'by ' + d.by + ' \u00b7 ' : '') + e.domain : e.url) + '</div>'
+                + '<div class="oh' + (d ? '' : ' bad') + '">' + esc(d ? d.tagline || d.description || '' : 'Not loading: ' + (e.error || 'no answer from its address') + '. The store is as if this plugin were not there.') + '</div></div>'
+                + '<span class="sw' + (e.on ? ' on' : '') + '"><i></i></span></div>';
+            if (!sel) return;
+            h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy || !d && !e.on ? ' disabled' : '') + '>' + (e.on ? 'Turn off' : 'Turn on') + '</button>'
+                + (e.from === 'user' ? '<button class="btn grow f" data-k="plugremove" data-act="plugremove"' + (plugBusy ? ' disabled' : '') + '>Remove</button>' : '') + '</div></div>';
+        });
+        h += '</div>';
+        if (plugError) h += '<div class="notice bad">' + esc(plugError) + '</div>';
+        // Add by address: a phone types it, the TV asks. Apps2Samsung on a phone or PC sends its own list.
+        if (ownIpNow()) {
+            var u = 'http://' + ownIpNow() + ':8077/plugins/new';
+            h += '<div class="qrrow f stop" tabindex="0" data-k="stop:plugqr">' + qr(u, 120) + '<div><b>Add a plugin by address</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network, and paste the address of the plugin file. TV-Store then asks here before it adds it. Apps2Samsung on a phone or PC can send its plugins too.' + otherAddresses('/plugins/new') + '</span></div></div>';
+        } else h += '<div class="notice info">' + esc('To add a plugin by address this TV needs to be on the network: the address is typed on a phone or PC, or sent from Apps2Samsung.') + '</div>';
+        return h + '</div>';
+    }
+    function selectPlug(id) { plugSel = plugSel === id ? null : id; plugError = null; renderSheet(); focusKey('plugrow:' + id); }
+    // After a change: the store without or with the plugin's apps, and the space left if it is gone.
+    function plugsChanged(list) { usePlugs(list); storeHtml = null; }
+    // A change to the plugins, with the page's token (only this screen may make one).
+    function plugAction(route, b, back) {
+        if (plugBusy) return;
+        plugBusy = true; plugError = null; renderSheet();
+        withUploadToken(function () {
+            b.token = uploadToken;
+            xhr('POST', route, b, function (err, res) {
+                plugBusy = false;
+                if (err || !res || !res.ok) plugError = 'Could not change the plugins: ' + (err ? err.message : (res && res.error) || 'no answer from the service');
+                else { plugsChanged(res.plugins); if (route === '/plugins/remove') plugSel = null; }
+                plugAsk = null;
+                if (sheet && sheet.mode === 'plugins') { renderSheet(); focusKey(back) || focusKey('plugrow:' + b.id) || focusFirst(); }
+            }, null, 60000);
+        });
+    }
+    function plugToggle() {
+        var e = plugs.filter(function (x) { return x.id === plugSel; })[0];
+        if (!e) return;
+        // Turning on one that the catalog does not list asks first.
+        if (!e.on && e.from === 'user') { plugAsk = e.id; renderSheet(true); return; }
+        plugAction('/plugins/enable', { id: e.id, enabled: !e.on }, 'plugtoggle');
+    }
+    // A plugin sent by address (the phone page, or A2SStore.addPlugins): what the service made of
+    // its file is shown here, and it is added only on a yes.
+    function offerPlugin(src, done) { plugOffers.push({ url: String((src && src.url) || ''), done: done || function () {} }); nextPlugOffer(); }
+    function nextPlugOffer() {
+        if (plugOffer || !plugOffers.length || loading || problem || offer) return;
+        if (sheet && (sheet.mode === 'job' && job && job.running || sheet.mode === 'upload' || sheet.mode === 'remove' || sheet.mode === 'backup' || sheet.mode === 'restore' || sheet.mode === 'source')) return;   // the 3 s tick asks again
+        plugOffer = plugOffers.shift();
+        plugOffer.check = null; plugOffer.error = null; plugOffer.busy = false;
+        openSheet({ mode: 'plugin' });
+        xhr('POST', '/plugins/check', { url: plugOffer.url }, function (err, res) {
+            if (!plugOffer || !sheet || sheet.mode !== 'plugin') return;
+            if (err || !res || !res.ok) plugOffer.error = err ? err.message : (res && res.error) || 'no answer from the service';
+            else if (res.check.listed) plugOffer.error = res.check.plugin.name + ' is in the catalog already: its switch is under Settings, Plugins';
+            else plugOffer.check = res.check;
+            renderSheet(true);
+        }, null, 90000);
+    }
+    function pluginOfferHtml() {
+        var o = plugOffer || {}, c = o.check, d = c && c.plugin;
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(d ? d.name : 'A plugin') + '</div><div class="mt">' + esc('Sent by its address' + (d && d.by ? ' \u00b7 by ' + d.by : '')) + '</div></div></div>';
+        if (!c && !o.error) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>Reading the plugin\u2026</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugno" data-act="plugno" data-default>Don\u2019t add</button></div></div>';
+        if (o.error) return h + '<div class="notice bad">' + esc('This plugin cannot be added: ' + o.error) + '</div><div class="table kv"><div class="trow"><span class="k">Address</span><span class="v mono">' + esc(o.url) + '</span></div></div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugno" data-act="plugno" data-default>Close</button></div></div>';
+        h += '<div class="sbody vscroll">' + (d.description ? '<div class="sdesc">' + esc(d.description) + '</div>' : '')
+            + '<div class="table kv"><div class="trow"><span class="k">Address</span><span class="v mono">' + esc(c.url) + '</span></div>'
+            + '<div class="trow"><span class="k">Shows</span><span class="v">' + esc('the catalog\u2019s apps in the category \u2018' + catName(d.category) + '\u2019, in a space of its own') + '</span></div></div>'
+            + '<div class="notice">' + esc('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only add it when you trust who made it.') + '</div>'
+            + (c.hasScript ? plugCodeHtml() : '<div class="notice info">' + esc('It brings no code of its own: only its name, its texts and its colours.') + '</div>')
+            + (c.known ? '<div class="notice info">' + esc('This plugin is on the TV already. Adding it again takes its file from this address.') + '</div>' : '') + '</div>';
+        return h + '<div class="sfoot"><div class="btns"><button class="btn f" data-k="plugno" data-act="plugno" data-default>Don\u2019t add</button>'
+            + '<button class="btn primary grow f" data-k="plugyes" data-act="plugyes"' + (o.busy ? ' disabled' : '') + '>' + (o.busy ? 'Adding\u2026' : 'Add and turn on') + '</button></div><div class="hint">RETURN does not add it.</div></div>';
+    }
+    function answerPlugOffer(yes) {
+        var o = plugOffer;
+        if (!o || o.busy) return;
+        function finish(r) {
+            plugOffer = null; o.done(r);
+            closeSheet(function () { renderPage(); focusFirst(); nextPlugOffer(); nextOffer(); });
+        }
+        if (!yes || !o.check) return finish({ url: o.url, added: false, error: o.error || 'declined on the TV' });
+        o.busy = true; renderSheet();
+        withUploadToken(function () {
+            xhr('POST', '/plugins/add', { url: o.url, enable: true, token: uploadToken }, function (err, res) {
+                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || 'no answer from the service'; renderSheet(true); return; }
+                plugsChanged(res.plugins);
+                finish({ url: o.url, added: true, id: res.check.plugin.id, name: res.check.plugin.name });
+            }, null, 90000);
+        });
+    }
+    // The plugins from the service, at the start and with every look at the catalog.
+    function loadPlugins(fresh, cb) {
+        xhr('GET', '/plugins' + (fresh ? '?fresh=1' : ''), null, function (err, res) {
+            if (!err && res && res.ok && Array.isArray(res.plugins)) usePlugs(res.plugins);
+            if (cb) cb();
+        }, null, 90000);
+    }
+    // Addresses typed on the phone page wait in the service; the tick's answer says how many.
+    function takePlugOffers(n) {
+        if (!n || plugOffer) return;
+        withUploadToken(function () {
+            xhr('POST', '/plugins/offers', { token: uploadToken }, function (err, res) {
+                if (!err && res && res.ok && Array.isArray(res.offers)) res.offers.forEach(function (u) { offerPlugin({ url: u }); });
+            }, null, 5000);
+        });
     }
 
     // The pinned builds that are in the store now: [{ app, v }]. A pin whose app or build left the
@@ -1320,7 +1599,7 @@
     // are left out: the workflow signs again every half hour, mostly with the same apps in it.
     var CATALOG_TIMES = { generatedAt: 1, lastGeneratedAt: 1, lastOkAt: 1, lastErrorAt: 1 };
     function catalogState() {
-        var t = JSON.stringify([officialCat, sources, pkgIds, removedIds, told], function (k, v) { return CATALOG_TIMES.hasOwnProperty(k) ? undefined : v; });
+        var t = JSON.stringify([officialCat, sources, pkgIds, removedIds, told, plugs.map(function (e) { return [e.id, e.on, e.plugin, e.script ? e.script.length : 0]; })], function (k, v) { return CATALOG_TIMES.hasOwnProperty(k) ? undefined : v; });
         return t.length + ':' + hashOf(t);
     }
     function useCatalog(cat) {
@@ -1363,7 +1642,7 @@
             xhr('GET', '/pkgids', null, function (err, res) {
                 if (!err && res && res.ok && res.ids) { pkgIds = res.ids; told = res.told && typeof res.told === 'object' ? res.told : {}; claims = null; }
                 if (!err && res && res.ok && res.removed && typeof res.removed === 'object') removedIds = res.removed;
-                if (cb) cb();
+                loadPlugins(fresh, cb);
             }, null, 30000);
         }, null, 120000);
     }
@@ -1505,6 +1784,7 @@
             if (srcFilter !== 'all' && x.source !== srcFilter) return false;
             if (x.adult && !settings.showAdult) return false;
             if (x.needsHead && !settings.showNeedsHead) return false;
+            if (plugHides(x.category)) return false;   // its plugin is turned off (#206)
             return true;
         });
     }
@@ -2185,14 +2465,17 @@
         if (!query) {
             h += '<div class="hero"><div class="greet">' + (lead || '<h1>' + greeting() + '</h1><p>Everything here installs straight onto this TV. Pick an app, press OK, and it shows up in your Apps row in about a minute.</p>') + '</div>' + SEL + '</div>';
             sel = selCard(hover);
-            var forge = forgeApps();
-            var cats = CATEGORY_ORDER.filter(function (c) { return c !== FORGE && apps.some(function (x) { return x.category === c; }); });
-            if (chip === FORGE) {
-                // The TizenForge space: its own greeting, and the way back where the chips stand.
-                h = '<div class="hero"><div class="greet">' + forgeGreet() + '</div>' + SEL + '</div>'
+            var space = spacePlug(), hubPlugs = plugsOn().filter(function (e) { return plugApps(e).length; });
+            var cats = CATEGORY_ORDER.filter(function (c) { return !plugOfCat(c) && apps.some(function (x) { return x.category === c; }); });
+            if (space) {
+                // A plugin's space: its own greeting, the way back where the chips stand, the room
+                // for its own code when it brings any, and its apps as lines of cards.
+                var mine = plugApps(space);
+                h = '<div class="hero"><div class="greet">' + plugGreet(space) + '</div>' + SEL + '</div>'
                     + '<div class="chips"><span class="chip f" tabindex="0" data-k="chip:all" data-chip="all">\u2039 Back to TV-Store</span></div>'
-                    + shead('Tizen apps by TizenForge', forge.length) + '<div class="rows vscroll" id="rows">' + section(FORGE, '', forge, true, false);
-                if (forge.indexOf(hover) < 0) hover = forge[0] || null;
+                    + (space.script ? '<div class="plugview f" tabindex="0" id="plugview" data-k="plugview" data-act="plugview" style="height:' + (plugFrameOf === space.id && plugFrameTall ? plugFrameTall : space.plugin.view ? space.plugin.view.height : 240) + 'px"></div>' : '')
+                    + shead(space.plugin.heading || 'Apps in ' + space.plugin.name, mine.length) + '<div class="rows vscroll" id="rows">' + section(space.plugin.category, '', mine, true, false);
+                if (mine.indexOf(hover) < 0) hover = mine[0] || null;
                 sel = selCard(hover);
             } else {
             h += '<div class="chips"><span class="chip f' + (chip === 'all' ? ' on' : '') + '" tabindex="0" data-k="chip:all" data-chip="all">All</span>'
@@ -2203,11 +2486,11 @@
                 h += open;
                 var pinnedNow = pinned(), vetro = vetroOnTv();
                 // Hubs: other stores and spaces, each with its own card. Vetro (#102) stands here
-                // while it is on the TV, TizenForge while the catalog lists its apps.
-                var hubs = (vetro ? 1 : 0) + (forge.length ? 1 : 0);
+                // while it is on the TV, a plugin (#206) while it is on and the catalog lists its apps.
+                var hubs = (vetro ? 1 : 0) + hubPlugs.length;
                 if (hubs) h += '<div class="sect"><div class="shead"><span class="t">Hubs</span><span class="n">' + hubs + '</span>'
                     + '<span class="hintline">Other homes for apps, each in its own place</span></div>'
-                    + '<div class="strip" data-row="hubs"><div class="cards">' + (vetro ? vetroCard() : '') + (forge.length ? forgeCard(forge.length) : '') + '</div></div></div>';
+                    + '<div class="strip" data-row="hubs"><div class="cards">' + (vetro ? vetroCard() : '') + hubPlugs.map(function (e) { return plugCard(e, plugApps(e).length); }).join('') + '</div></div></div>';
                 if (pinnedNow.length) h += '<div class="sect"><div class="shead"><span class="t">Pinned</span><span class="n">' + pinnedNow.length + '</span>'
                     + '<span class="hintline">Pin an app from its page, or from On the TV</span></div>'
                     + '<div class="strip" data-row="pinned"><div class="cards">' + pinnedNow.map(function (p) { return pinCard(p.app, p.v); }).join('') + '</div></div></div>';
@@ -2249,6 +2532,7 @@
         var at = was === null ? null : rowsPlace();
         storeHtml = h; selHtml = sel;
         pageEl.innerHTML = h.replace(SEL, function () { return sel; });
+        plugMount();
         fitRows();
         putRowsBack(at);
         rowsMode = chip + '|' + query;
@@ -2508,7 +2792,7 @@
 
     function renderPage() {
         renderHeader();
-        appEl.className = appEl.className.replace(/ forge\b/, '') + (forgeOpen() ? ' forge' : '');
+        appEl.className = unplug(appEl.className) + spaceClass();
         if (view === 'tv') { storeHtml = null; renderTv(); } else { tvHtml = null; renderStore(); }
         selfAsk();
     }
@@ -2523,8 +2807,8 @@
     }
     function closeSheet(then) {
         if (sheet && sheet.mode === 'backup') endBackupOffer();
-        sheet = null; confirmingAdult = false; certSel = null; certConfirm = false; certError = null; srcSel = null; srcConfirm = false; srcError = null;
-        sheetEl.className = 'sheet'; sheetEl.innerHTML = ''; appEl.className = 'app' + (forgeOpen() ? ' forge' : '');
+        sheet = null; confirmingAdult = false; certSel = null; certConfirm = false; certError = null; srcSel = null; srcConfirm = false; srcError = null; plugSel = null; plugAsk = null; plugError = null;
+        sheetEl.className = 'sheet'; sheetEl.innerHTML = ''; appEl.className = 'app' + spaceClass();
         if (then) return then();
         renderPage(); focusKey(returnFocus) || focusFirst();
     }
@@ -2538,11 +2822,13 @@
     function renderSheet(focusDefault) {
         if (!sheet) return;
         var keep = !focusDefault && document.activeElement && document.activeElement.getAttribute('data-k');
-        appEl.className = 'app behind' + (forgeOpen() ? ' forge' : ''); sheetEl.className = 'sheet on';
+        appEl.className = 'app behind' + spaceClass(); sheetEl.className = 'sheet on';
         if (sheet.mode === 'settings') sheetEl.innerHTML = settingsHtml();
         else if (sheet.mode === 'job') sheetEl.innerHTML = job && job.finished && job.ok ? doneHtml() : jobHtml();
         else if (sheet.mode === 'upload') sheetEl.innerHTML = uploadHtml();
         else if (sheet.mode === 'source') sheetEl.innerHTML = sourceHtml();
+        else if (sheet.mode === 'plugins') sheetEl.innerHTML = pluginsHtml();
+        else if (sheet.mode === 'plugin') sheetEl.innerHTML = pluginOfferHtml();
         else if (sheet.mode === 'gone') sheetEl.innerHTML = goneHtml();
         else if (sheet.mode === 'remove') sheetEl.innerHTML = removeHtml();
         else if (sheet.mode === 'backup') sheetEl.innerHTML = backupHtml();
@@ -2827,7 +3113,7 @@
             + opt('showNeedsHead', 'Show apps that need a phone or PC', 'Some apps need Apps2Samsung on a phone or PC to install. Turn this off to keep them out of the store.')
             + opt('usbInstall', 'Install apps to a USB drive (experiment)', 'Off: apps install on the TV\u2019s own storage. On: when a USB drive is plugged in, an app\u2019s page lets you pick it instead, for sets with little room left. New and only tried on some models; if a USB install does not take, the app installs on the TV\u2019s storage instead. Apps on a drive stop working while it is unplugged.') + usbCheckRow()
             + opt('verboseLog', 'Verbose logging', 'Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.')
-            + browserRow() + relayRow() + devicesRows() + installerRow()
+            + plugRow() + browserRow() + relayRow() + devicesRows() + installerRow()
             + opt('autoUpdateApps', 'Update apps automatically', 'Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.') + autoRows()
             + opt('autoUpdateSelf', 'Update TV-Store automatically', 'Off: TV-Store asks when a newer version is out, and updates when you say so. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.')
             + opt('autoUpdateClosed', 'Update while TV-Store is closed (experiment)', 'Off: updates are only installed while TV-Store is open. On: TV-Store also looks for updates when the TV starts, without being opened, and installs them without a message. It only does something when “Update apps automatically” or “Update TV-Store automatically” is on. Whether a TV starts TV-Store by itself differs per model. ' + bootLine()) + '</div>' + browserNotice() + relayNotice() + installerNotice();
@@ -3368,6 +3654,7 @@
         if ((k = el.getAttribute('data-opt'))) { toggle(k); return; }
         if ((k = el.getAttribute('data-certrow'))) { selectCert(k); return; }
         if ((k = el.getAttribute('data-srcrow'))) { selectSource(k); return; }
+        if ((k = el.getAttribute('data-plugrow'))) { selectPlug(k); return; }
         if ((k = el.getAttribute('data-src'))) { srcFilter = k; chip = 'all'; apps = visible(catalogApps); renderPage(); focusKey('src:' + k) || focusFirst(); return; }
         if ((k = el.getAttribute('data-store'))) { installTarget = k; usbWishFor = null; renderSheet(); focusKey('store:' + k); return; }
         if ((k = el.getAttribute('data-var'))) { sheet.v = parseInt(k, 10); delete sheet.beta; renderSheet(); return; }
@@ -3430,6 +3717,14 @@
             case 'backupopen': openBackup(); return;
             case 'usbcheck': runUsbCheck(); return;
             case 'autoappsopen': sheet = { mode: 'autoapps' }; renderSheet(true); return;
+            case 'plugopen': sheet = { mode: 'plugins' }; plugSel = null; plugAsk = null; plugError = null; renderSheet(true); loadPlugins(true, function () { if (sheet && sheet.mode === 'plugins' && !plugBusy && !plugAsk) { var at = document.activeElement && document.activeElement.getAttribute('data-k'); renderSheet(); focusKey(at); } }); return;
+            case 'plugtoggle': plugToggle(); return;
+            case 'plugremove': if (plugSel) plugAction('/plugins/remove', { id: plugSel }, null); return;
+            case 'plugaskyes': if (plugAsk) plugAction('/plugins/enable', { id: plugAsk, enabled: true }, 'plugtoggle'); return;
+            case 'plugaskno': var pa = plugAsk; plugAsk = null; renderSheet(); focusKey('plugtoggle') || focusKey('plugrow:' + pa); return;
+            case 'plugyes': answerPlugOffer(true); return;
+            case 'plugno': answerPlugOffer(false); return;
+            case 'plugview': plugEnter(); return;
             case 'autoall': autoSet(false, [], 'autoall'); return;
             case 'autonone': autoSet(true, [], 'autonone'); return;
             case 'backupnew': endBackupOffer(); openBackup(); return;
@@ -3687,6 +3982,12 @@
         if (sheet) {
             if (sheet.mode === 'settings' && confirmingAdult) { confirmingAdult = false; renderSheet(); focusKey('opt:showAdult'); return; }
             if (sheet.mode === 'source') { answerOffer(false); return; }
+            if (sheet.mode === 'plugin') { answerPlugOffer(false); return; }
+            if (sheet.mode === 'plugins') {
+                if (plugAsk) { var pa = plugAsk; plugAsk = null; renderSheet(); focusKey('plugtoggle') || focusKey('plugrow:' + pa); return; }
+                if (plugSel) { var ps = plugSel; plugSel = null; renderSheet(); focusKey('plugrow:' + ps); return; }
+                sheet = { mode: 'settings' }; renderSheet(); focusKey('plugopen'); return;
+            }
             if (sheet.mode === 'backup') { backupToSettings(); return; }
             if (sheet.mode === 'autoapps') { sheet = { mode: 'settings' }; renderSheet(); focusKey('autoappsopen'); return; }
             if (sheet.mode === 'restore') { if (restoreState && restoreState.done) location.reload(); else answerRestore(false); return; }
@@ -3727,6 +4028,14 @@
     document.addEventListener('keydown', function (e) {
         var k = e.keyCode, inInput = typing();
         lastKey = Date.now();
+        // Inside a plugin's frame the remote is the plugin's: RETURN comes back out.
+        if (plugInside) {
+            e.preventDefault();
+            if (k === KEY.RETURN || k === KEY.ESC || k === KEY.BACK) { plugLeave(); return; }
+            var name = k === KEY.LEFT ? 'left' : k === KEY.RIGHT ? 'right' : k === KEY.UP ? 'up' : k === KEY.DOWN ? 'down' : k === KEY.ENTER ? 'enter' : '';
+            if (name) plugSay({ type: 'key', key: name });
+            return;
+        }
         if (inInput && (k === KEY.ENTER || k === KEY.IME_DONE || k === KEY.IME_CANCEL || k === KEY.RETURN || k === KEY.ESC)) { e.preventDefault(); stopTyping(); return; }
         if (k === KEY.RETURN || k === KEY.ESC || (k === KEY.BACK && !inInput)) { e.preventDefault(); back(); return; }
         if (inInput && (k === KEY.LEFT || k === KEY.RIGHT) && searchEl.value) return;   // the caret
@@ -3782,6 +4091,21 @@
                 });
             });
         },
+        // Send plugins to TV (#206): [{ url }], the plugins added by address in Apps2Samsung. Each
+        // one is read by the service and shown on the TV for a yes or no; the promise resolves once
+        // all are answered: { ok, results: [{ url, added, id?, name?, error? }] }. plugins() says
+        // what the TV holds: [{ id, url, from, on, name }].
+        addPlugins: function (list) {
+            return new Promise(function (resolve) {
+                list = Array.isArray(list) ? list : list ? [list] : [];
+                var results = [], left = list.length;
+                if (!left) return resolve({ ok: true, results: [] });
+                list.forEach(function (src, i) {
+                    offerPlugin(src && typeof src === 'object' ? src : { url: src }, function (r) { results[i] = r; if (--left === 0) resolve({ ok: true, results: results }); });
+                });
+            });
+        },
+        plugins: function () { return plugs.map(function (e) { return { id: e.id, url: e.url, from: e.from, on: e.on, name: e.plugin ? e.plugin.name : null }; }); },
         // Backup and restore of TV-Store's own data (#146), for Apps2Samsung's Backup & restore.
         // backup({ secrets: false }) leaves the certificates and the apps' settings out. Resolves
         // { ok, backup }: the object to keep as it is (service/backup.js has the format).
@@ -3816,7 +4140,7 @@
     // for a file sent from a phone or PC (#30) and shows it once, when no sheet is open.
     setInterval(function () {
         if (loading || problem || reviving) return;
-        nextOffer();
+        nextOffer(); nextPlugOffer();
         if (!armed()) xhr('GET', '/ping', null, function (err, res) { if (!err) setReady(res); });
         refreshRelay();
         if (!document.hidden && Date.now() >= catalogDue) refreshCatalog();
@@ -3828,6 +4152,7 @@
             if (err || !res) { if (++missed >= 3) revive(); return; }
             missed = 0;
             takeAuto(res.auto);
+            takePlugOffers(res.pluginOffers);
             if (backupTick(res)) return;
             var was = upload; upload = res.pending || null;
             // Sent for a USB drive to be installed right away (Apps2Samsung#1275): no question here.
