@@ -5,7 +5,7 @@
  *   { format: 'a2s-tvstore-backup', version: 1, madeAt, tvStore, tv, duid, secrets,
  *     page:    { settings, pins, certChoice, movedSeen, variants, webVersions, apps },
  *     service: { certificates, certByPackage, sources, sourceOf, renames, userSettings,
- *                relay, browser } }
+ *                relay, browser, plugins } }
  * page is what the TV-Store screen keeps (its localStorage): the Settings switches, the pinned apps,
  * Sign with per package, the "moved" notices already answered, and which build of an app it
  * installed. service is what the service keeps in its data folder: the signing certificates with
@@ -38,6 +38,7 @@ var crypto = require('crypto');
 var certs = require('./certs.js');
 var repos = require('./repos.js');
 var relayMod = require('./relay.js');
+var pluginsMod = require('./plugins.js');
 
 var FORMAT = 'a2s-tvstore-backup';
 var VERSION = 2;                  // the newest format parse() reads
@@ -85,7 +86,8 @@ function make(parts, opts) {
         sourceOf: p.sourceOf || {},
         renames: p.renames || [],
         relay: p.relay || null,
-        browser: p.browser || null
+        browser: p.browser || null,
+        plugins: p.plugins || null
     };
     if (secrets) {
         if (p.certificates && p.certificates.certificates && p.certificates.certificates.length) service.certificates = p.certificates;
@@ -162,8 +164,20 @@ function relayPart(r) {
     var port = typeof r.port === 'number' && r.port === Math.floor(r.port) && r.port >= 1024 && r.port <= 65535 ? r.port : null;
     return { enabled: r.enabled, port: port, allow: relayMod.normList(r.allow).slice(0, 50), chosen: r.chosen !== false };
 }
+// The plugins (#206): the ones added by address and the catalog's that were turned off. Which added
+// ones were on is not carried: after a restore each is off until the person at the TV has read what
+// it is and turned it on, as when it was first added.
+function pluginsPart(p) {
+    if (!isObj(p)) return null;
+    var ID = /^[a-z0-9][a-z0-9-]{1,31}$/, seen = {};
+    var added = (Array.isArray(p.added) ? p.added : []).filter(function (e) { if (!isObj(e) || !ID.test(String(e.id)) || !pluginsMod.httpsUrl(e.url) || seen[e.id]) return false; seen[e.id] = true; return true; })
+        .slice(0, 12).map(function (e) { return { id: e.id, url: pluginsMod.httpsUrl(e.url) }; });
+    var off = mapOf(p.off, function (v) { return v === true ? true : undefined; }, 100);
+    Object.keys(off).forEach(function (id) { if (!ID.test(id)) delete off[id]; });
+    return added.length || Object.keys(off).length ? { added: added, off: off } : null;
+}
 function servicePart(s) {
-    var out = { certificates: null, certByPackage: {}, sources: [], sourcesReenter: [], sourceOf: {}, renames: [], userSettings: {}, relay: null, browser: null };
+    var out = { certificates: null, certByPackage: {}, sources: [], sourcesReenter: [], sourceOf: {}, renames: [], userSettings: {}, relay: null, browser: null, plugins: null };
     if (!isObj(s)) return out;
     out.certificates = certs.fromStored(s.certificates);
     if (out.certificates && !out.certificates.certificates.length) out.certificates = null;
@@ -182,6 +196,7 @@ function servicePart(s) {
     }, 1000);
     out.relay = relayPart(s.relay);
     out.browser = isObj(s.browser) && typeof s.browser.enabled === 'boolean' ? { enabled: s.browser.enabled } : null;
+    out.plugins = pluginsPart(s.plugins);
     return out;
 }
 
@@ -206,7 +221,7 @@ function parse(input) {
 // or a value.
 function summary(b) {
     var p = b.page || {}, s = b.service || {};
-    var settings = count(p.settings) + (s.relay ? 1 : 0) + (s.browser ? 1 : 0);
+    var settings = count(p.settings) + (s.relay ? 1 : 0) + (s.browser ? 1 : 0) + (s.plugins ? 1 : 0);
     return { madeAt: b.madeAt || '', tvStore: b.tvStore || '', tv: b.tv || '', duid: b.duid || '', secrets: b.secrets !== false,
              pins: (p.pins || []).length, settings: settings,
              certificates: certs.summary(s.certificates).map(function (c) { return { name: c.name, level: c.level, deviceIds: c.deviceIds }; }),
