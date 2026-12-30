@@ -196,7 +196,7 @@ function step6() {
             if (e || code !== 200 || !j.ok || j.status !== 200 || !j.drives.some(function (d) { return d.label === 'USBDriveA1'; })) fail('/usb/probe: ' + code + ' ' + JSON.stringify(j));
             call('PUT', '/upload?name=Probe.wgt&usb=1', wgt, function (e, code, j) {
                 if (e || code !== 200 || !j.ok || j.upload.usb !== true) fail('upload with the wish: ' + code + ' ' + JSON.stringify(j));
-                if (!j.usb || j.usb.enabled !== true || j.usb.drives !== 1) fail('the upload answer should say what the TV offers: ' + JSON.stringify(j.usb));
+                if (!j.usb || j.usb.enabled !== true || j.usb.drives !== 1 || j.usb.tpk !== true) fail('the upload answer should say what the TV offers: ' + JSON.stringify(j.usb));
                 // Sent for the drive, so it waits on the drive and not on the TV's own storage.
                 if (!fs.existsSync(path.join(DRIVE, '.a2s-tvstore', 'upload.pkg')) || fs.existsSync(path.join(dir, 'upload.pkg'))) fail('a file sent for the drive should wait on the drive');
                 call('GET', '/uploads', null, function (e, code, j) {

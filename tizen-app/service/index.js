@@ -733,7 +733,8 @@ function receiveUpload(req, res) {
             UPLOAD_RESULT = { id: UPLOAD.id, state: 'waiting', target: null, confirmed: null, error: null };
             if (nowWish) log('upload: ' + from + ' asked to install it on a USB drive right away: ' + (why ? 'no (' + why + '), it waits for OK on the TV' : 'the TV-Store screen takes it'));
             log('upload: ' + name + ' (' + size + ' bytes, ' + ids.kind + ' ' + (ids.appId || ids.packageId) + (ids.version ? ' v' + ids.version : '') + ') from ' + from + ' waits for OK on the TV' + (usbWish ? ', asked for on a USB drive' : ''));
-            fin(200, { ok: true, upload: publicUpload(), usb: { enabled: usbWanted(), drives: usbWanted() ? usbStorages().length : 0 }, install: nowWish ? { auto: !why, why: why } : null });
+            // usb.tpk: this TV-Store hands a .tpk to the TV's installer with appType 0 (0.3.67 and newer), so a head can tell an older one apart.
+            fin(200, { ok: true, upload: publicUpload(), usb: { enabled: usbWanted(), drives: usbWanted() ? usbStorages().length : 0, tpk: true }, install: nowWish ? { auto: !why, why: why } : null });
         });
     });
     req.pipe(out);
