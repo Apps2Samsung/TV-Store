@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.71';
+var VERSION = '0.3.72';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -1563,10 +1563,16 @@ function installSigned(entry, remoteName, outFile, size, cb) {
                 log('install: 9013 reply (refused): ' + said);
                 return cb(null, body, 'was9013');
             }
+            // The drive was asked for and the TV's installer did not put the app on it. It stops here:
+            // going on to the TV's own storage is not what was asked, and on a full TV it took the
+            // last room there. The person picks TV storage on the app's page when that is what they want.
             entry.usbFailed = true;
-            log('install: the 9013 USB install did not take (' + (err ? err.message : verdict + ', said: ' + said) + '); installing on the TV\'s own storage instead');
-            viaInternal();
-        }, { appTypes: types, log: function (m) { log('install: 9013 ' + m); } });
+            var why = err ? err.message : verdict === 'unusable' && /"rsp"\s*:\s*0/.test(said) ? 'the TV took the request, but the app never showed up in its list' : 'the TV\'s installer answered: ' + said.slice(0, 200);
+            log('install: the 9013 USB install did not take (' + (err ? err.message : verdict + ', said: ' + said) + '); not installed, the TV\'s own storage is not tried unasked');
+            return cb(coded('USB_FAILED', (entry.name || entry.file || id) + ' was not installed: the TV did not put it on the USB drive (' + why + '). Nothing changed on the TV. '
+                + 'To install it on the TV itself, choose TV storage on its page and install again.'));
+        }, { appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
+             onWait: function (ms, plan) { log('install: waiting for the app to show up in the TV\'s list, up to ' + Math.round(ms / 1000) + ' s (the package is ' + mb(size) + ', read ' + (plan && plan.direct ? 'from the drive' : 'from a copy in /tmp') + ')'); } });
     }
     viaInternal();
     function viaInternal() {

@@ -123,6 +123,11 @@ function run() {
                                 srv.close();
     var pl = was9013.places('{ "id" : null, "req" : "getAppList", "rsp" : { "applist" : [ { "app_id" : "A.one", "app_title" : "One", "app_installed_path" : "/opt/media/USBDriveA1/apps/A/" }, { "app_id" : "B.two", "app_installed_path" : "/opt/usr/home/owner/apps_rw/B/" }, { "app_title" : "no id" } ] } }');
     if (pl.length !== 2 || pl[0].id !== 'A.one' || pl[0].title !== 'One' || pl[0].path !== '/opt/media/USBDriveA1/apps/A/' || pl[1].path !== '/opt/usr/home/owner/apps_rw/B/') { console.error('FAIL: places: ' + JSON.stringify(pl)); process.exit(1); }
+    // How long an install gets to show up: 90 s for a small package, 6 s more per megabyte, 10 minutes at most.
+    var keepEnv = process.env.A2S_WAS9013_CONFIRM_MS; delete process.env.A2S_WAS9013_CONFIRM_MS;
+    var w = [was9013.waitFor(0), was9013.waitFor(1348385), was9013.waitFor(14582926), was9013.waitFor(93498749), was9013.waitFor(500 * 1048576), was9013.waitFor(undefined)];
+    if (JSON.stringify(w) !== JSON.stringify([90000, 102000, 174000, 600000, 600000, 90000])) { console.error('FAIL: waitFor: ' + JSON.stringify(w)); process.exit(1); }
+    if (keepEnv !== undefined) process.env.A2S_WAS9013_CONFIRM_MS = keepEnv;
     if (was9013.places('{ "rsp" : -1 }').length || was9013.places('not json').length || was9013.places('').length) { console.error('FAIL: places of an unreadable list should be empty'); process.exit(1); }
                                 console.log('PASS: the request, the caller id, staging, the readable answers, and an unknown answer held against the app list');
                             });
