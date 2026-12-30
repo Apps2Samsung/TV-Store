@@ -24,6 +24,12 @@ var FORGE = fs.readFileSync(path.join(F, 'plugins', 'tizenforge.json'), 'utf8');
 
 // ---- the file's checks ----------------------------------------------------------------------------
 (function unit() {
+    // The template makers start from (docs/plugin-template) is a plugin as it stands, and its
+    // sample script is code this TV's engine reads.
+    var T = path.join(__dirname, '..', 'docs', 'plugin-template');
+    var tpl = plugins.check(fs.readFileSync(path.join(T, 'plugin.json'), 'utf8'), 'https://maker.test/plugin.json');
+    if (tpl.id !== 'my-space' || tpl.category !== 'my-category' || tpl.script !== '') fail('the template: ' + JSON.stringify(tpl));
+    new Function('TVStore', 'document', fs.readFileSync(path.join(T, 'plugin.js'), 'utf8'));
     var p = plugins.check(FORGE, 'https://maker.test/tizenforge.json');
     if (p.id !== 'tizenforge' || p.name !== 'TizenForge' || p.category !== 'tizenforge' || p.mark !== 'TF' || p.colors.accent !== '#FF753A' || p.colors.body !== '#C3C8D1'
         || p.runtime.packageId !== 'io.github.tizenforge.atl' || p.script !== '' || p.view !== null || p.domain !== 'maker.test') fail('the TizenForge file: ' + JSON.stringify(p));

@@ -60,6 +60,9 @@ captured at 1920x1080 in a browser. The other three are the design they were bui
   [Backup and restore](docs/backup.md).
 - **A fork that kept another app's package id** installs beside that app:
   [Package ids](docs/package-ids.md).
+- **Plugins**: a space of its own in the store, made and kept by its maker as one JSON file, on or
+  off in Settings. TizenForge is the first. Make your own from the
+  [template](https://github.com/Apps2Samsung/plugin-template): [Plugins](docs/plugins.md).
 - **Other apps can open TV-Store** on an app's page:
   [Opening TV-Store from another app](docs/other-apps.md).
 

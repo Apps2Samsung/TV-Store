@@ -23,6 +23,33 @@ the plugins added there the same way.
 A plugin whose file does not load, or is not a plugin, is listed with why, and the store is as if
 it were not there: its category shows as a category like any other.
 
+## Make your own
+
+The quickest start is the [plugin template](https://github.com/Apps2Samsung/plugin-template): click
+**Use this template** and follow its five steps, all on GitHub. The same two files are here in
+[`docs/plugin-template`](plugin-template): `plugin.json`, and `plugin.js` if you want code of your
+own.
+
+1. **Copy `plugin.json`** and fill it in: an `id` of your own, your name, your words, your colours,
+   and the catalog `category` whose apps your space shows.
+2. **Put it at an https address you control.** A file in a public GitHub repository works: use its
+   raw address (`https://raw.githubusercontent.com/<you>/<repository>/main/plugin.json`).
+3. **Try it on your own TV.** Settings, Plugins shows a code for a phone; paste the address there
+   and say yes on the TV. Or add it in Apps2Samsung (Settings, Plugins on the desktop and the
+   phone, `plugins add <address>` in the CLI) and send it to the TV from the TV-Store page.
+4. **Get your apps into the category.** A space shows the catalog apps of its `category`. Apps come
+   into the catalog through
+   [tizen-community-packages](https://github.com/Apps2Samsung/tizen-community-packages), with your
+   category on each.
+5. **Ask to be listed**, if you want every TV-Store to show your space without anyone adding it:
+   fill in the
+   [List a plugin](https://github.com/Apps2Samsung/tizen-community-packages/issues/new?template=list-plugin.yml)
+   form with your plugin's `id` and address. Until then people add it by its address, and TV-Store tells them it
+   is not from the catalog.
+
+After that the file is yours: change your words or colours and every TV follows within minutes,
+with no TV-Store release.
+
 ## For a maker: the file
 
 ```json
