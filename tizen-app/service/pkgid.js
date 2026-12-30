@@ -57,7 +57,9 @@ function onTv(tv, id) { return !!id && Object.prototype.hasOwnProperty.call(tv, 
 
 // Where a package goes on this TV. o: { kind: 'wgt' | 'tpk', packageId, names (the package's own),
 // key (its catalog entry, '' when none), tvApps ({ packageId: [names] } of what the TV has; null
-// when the page did not say), renames (the ones made on this TV, newest last) }. Returns
+// when the page did not say), renames (the ones made on this TV, newest last), told ({ packageId,
+// key }: the id the screen asked for and the catalog file a head said is under it, when there is
+// such a word) }. Returns
 //   { keep: true }                           its own id: not on the TV, or the same app (an update);
 //   { rename: id, why: 'update' }            a copy renamed before is on the TV: update that one;
 //   { rename: id, why: 'collision', other }  another app has the id: install beside it;
@@ -70,6 +72,12 @@ function decide(o) {
     if (o.kind === 'wgt') {
         // This entry's own renamed copy: whatever it is called now, it is this app.
         if (newId && onTv(tv, newId)) return { rename: newId, why: 'update' };
+        // A phone or PC said this very file sits under another id on this TV (an Apps2Samsung from
+        // before 3.3.4 put the original of an app under the id made for a fork's file), and the
+        // screen asked for that copy: the update lands there, not beside it under the file's own id.
+        var t = o.told;
+        if (newId && t && isValidId(t.packageId) && t.packageId !== pkg && t.key && derive(t.key) === newId && onTv(tv, t.packageId))
+            return { rename: t.packageId, why: 'update' };
         // Another build of the same app (a variant in the same group, another file) went on under a
         // renamed id: this one lands on that tile when the names agree.
         var list = o.renames || [];

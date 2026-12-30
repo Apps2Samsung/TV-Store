@@ -158,10 +158,57 @@ step('a page that does not say what the TV has: as before #84', function (go) {
     });
 });
 
+// What a phone or PC said is under a package id (Apps2Samsung#1276): an older Apps2Samsung put the
+// original under an id made for a fork's file, and only the head knows. The update of the original
+// from this screen has to land on that copy, and the head's word has to move on with it.
+var WORD = 'OtherFork1';
+step('the original under another id, as a head said: without the screen asking for that copy it keeps its own id', function (go) {
+    call('POST', '/told', { apps: [{ packageId: WORD, catalogKey: 'jv/jellyfin/Jellyfin.wgt', version: '10.9.0' }] }, function (e, c, j) {
+        if (!j || !j.ok || j.changed !== 1) fail('the word: ' + c + ' ' + JSON.stringify(j));
+        var tv = {}; tv[WORD] = ['Jellyfin'];
+        install(req('/j/Jellyfin.wgt', tv), function (j, cmds) {
+            if (!j.ok || j.result.packageId !== 'AprZAARz4r' || j.result.renamed) fail('not asked for: ' + JSON.stringify([j, cmds]));
+            go();
+        });
+    });
+});
+step('its update from the screen lands on that copy, and the word moves on to the new version', function (go) {
+    var tv = {}; tv[WORD] = ['Jellyfin'];
+    install(req('/j/Jellyfin.wgt', tv, { packageId: WORD, appId: WORD + '.Jellyfin', derivedId: JF, version: '10.10.0' }), function (j, cmds, pushed) {
+        if (!j.ok || j.result.packageId !== WORD || !j.result.renamed || j.result.renamed.why !== 'update' || cmds.length !== 1 || cmds[0].indexOf('vd_appinstall ' + WORD + '.Jellyfin ') < 0) fail('on the copy that is there: ' + JSON.stringify([j, cmds]));
+        if ((pushed['config.xml'] || '').indexOf('package="' + WORD + '"') < 0) fail('the pushed config.xml: ' + pushed['config.xml']);
+        call('GET', '/pkgids', null, function (e, c, p) {
+            if (!p.told || !p.told[WORD] || p.told[WORD].id !== JF || p.told[WORD].version !== '10.10.0') fail('the word after the update: ' + JSON.stringify(p.told));
+            go();
+        });
+    });
+});
+step('a word about a copy that is not on the TV changes nothing', function (go) {
+    install(req('/j/Jellyfin.wgt', {}, { packageId: WORD, derivedId: JF, version: '10.10.0' }), function (j, cmds) {
+        if (!j.ok || j.result.packageId !== 'AprZAARz4r' || j.result.renamed) fail('the copy is gone: ' + JSON.stringify([j, cmds]));
+        go();
+    });
+});
+step('another file installed under an id a head spoke about: its word no longer holds', function (go) {
+    call('POST', '/told', { apps: [{ packageId: TAC, catalogKey: 'jv/jellyfin/Jellyfin.wgt', version: '10.9.0' }] }, function (e, c, j) {
+        if (!j || !j.ok) fail('the second word: ' + JSON.stringify(j));
+        var tv = {}; tv[TAC] = ['tacplayer'];
+        install(req('/c2/tacplayer.wgt', tv, { packageId: TAC, derivedId: TAC, version: '1.1.0' }), function (j) {
+            if (!j.ok || j.result.packageId !== TAC) fail('tacplayer on its own copy: ' + JSON.stringify(j));
+            call('GET', '/pkgids', null, function (e, c, p) {
+                if (!p.told || p.told[TAC] || !p.told[WORD]) fail('the word about ' + TAC + ' is dropped, the other kept: ' + JSON.stringify(p.told));
+                go();
+            });
+        });
+    });
+});
+
 function done() {
     call('GET', '/logs', null, function (e, c, j) {
         var text = (j && j.logs || []).join('\n');
         if (text.indexOf('which ‘Jellyfin’ on this TV already has; installing it as a separate app under ' + TAC) < 0) fail('the log says why:\n' + text);
+        if (text.indexOf('told: ' + WORD + ' is still jv/jellyfin/Jellyfin.wgt after the update here, now v10.10.0 (was v10.9.0)') < 0) fail('the log says the word moved on:\n' + text);
+        if (text.indexOf('told: another package was installed under ' + TAC + ' here') < 0) fail('the log says the word was dropped:\n' + text);
         stop();
         try { fs.readdirSync(dir).forEach(function (f) { try { fs.unlinkSync(path.join(dir, f)); } catch (x) {} }); fs.rmdirSync(dir); } catch (x) {}
         console.log('PASS');

@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.69';
+var VERSION = '0.3.70';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -1151,6 +1151,7 @@ function install(entry, cb) {
         var done = cb;
         cb = function (err, r) {
             if (!err) {
+                toldAfterInstall(entry);
                 rememberSource(entry.packageId, cat.id);
                 if (entry.renamed) rememberRename(entry, cat.id);
                 if (r) { r.source = cat.id; r.packageId = entry.packageId; r.appId = entry.appId || ''; if (entry.renamed) r.renamed = { from: entry.renamed.from, to: entry.renamed.to, why: entry.renamed.why, other: entry.renamed.other || null }; }
@@ -1231,10 +1232,12 @@ function rememberRename(entry, source) {
 // ones it installs under afterwards, entry.renamed says what changed.
 function placeOnTv(entry, ids, inFile, renFile, cb) {
     entry.tvApps = tvAppsOf(entry.tvApps);
+    // The id the screen asked for, when a head said which catalog file is under it (toldApps).
+    var asked = typeof entry.packageId === 'string' ? entry.packageId : '', word = asked && toldApps().hasOwnProperty(asked) ? { packageId: asked, key: toldApps()[asked].key } : null;
     // The package's own ids over what the page took from the catalog.
     if (ids) { entry.packageId = ids.packageId || entry.packageId; entry.appId = ids.appId || entry.appId; }
     if (!ids || !entry.tvApps) return cb(null, inFile);
-    var d = pkgid.decide({ kind: ids.kind, packageId: ids.packageId, names: ids.names, key: entry.key, tvApps: entry.tvApps, renames: renames() });
+    var d = pkgid.decide({ kind: ids.kind, packageId: ids.packageId, names: ids.names, key: entry.key, tvApps: entry.tvApps, renames: renames(), told: word });
     var name = ids.name || entry.name || ids.packageId;
     function onTv(id) { return entry.tvApps.hasOwnProperty(id); }
     if (d.taken) {
@@ -1805,8 +1808,37 @@ function takeTold(b, from) {
         changed++;
         log('told: ' + from + ' says ' + p + ' on this TV is ' + key + ' v' + version + ' (its own install record); held while the TV has that version there');
     });
-    if (changed && DATA_DIR) { try { fs.writeFileSync(path.join(DATA_DIR, TOLD_NAME), JSON.stringify(m)); } catch (e) { log('told: cannot save it: ' + e.message); } }
+    if (changed) saveTold();
     return { changed: changed, count: Object.keys(m).length };
+}
+function saveTold() { if (DATA_DIR) { try { fs.writeFileSync(path.join(DATA_DIR, TOLD_NAME), JSON.stringify(toldApps())); } catch (e) { log('told: cannot save it: ' + e.message); } } }
+// TV-Store's own install went into a package id a head spoke about. The word is held "while the TV
+// has that version there", so after an update of that same catalog file it would no longer count
+// and the copy would read as the fork again, with the fork's update on offer. The same file: the
+// word moves on to the new version. Another file (the fork itself, or a package sent in by hand):
+// what the head said is no longer what is there, and it is dropped.
+// entry: { packageId, url, derivedId, version }; derivedId is the id derived for the installed
+// catalog file as the screen knows it, else it is looked up by the download address.
+function toldAfterInstall(entry) {
+    var p = entry && entry.packageId, m = toldApps();
+    if (!p || !m.hasOwnProperty(p)) return;
+    var version = typeof entry.version === 'string' ? entry.version.trim().slice(0, 40) : '';
+    function settle(derived) {
+        var was = m[p];
+        if (!was) return;
+        if (derived && version && derived === pkgid.derive(was.key)) {
+            if (was.version === version) return;
+            m[p] = { key: was.key, version: version };
+            log('told: ' + p + ' is still ' + was.key + ' after the update here, now v' + version + ' (was v' + was.version + ')');
+        } else {
+            delete m[p];
+            log('told: another package was installed under ' + p + ' here, so what was said about it (' + was.key + ' v' + was.version + ') no longer holds');
+        }
+        saveTold();
+    }
+    if (typeof entry.derivedId === 'string' && entry.derivedId) return settle(entry.derivedId);
+    if (!entry.url) return settle('');
+    pkgIds(function (ids) { settle(ids[entry.url] || ''); });
 }
 // For the page: package id -> { id: the id derived for the file that is there, version }.
 function toldIds() {
@@ -2311,6 +2343,8 @@ function autoRound(tryNo) {
                         if (p.tvApps) entry.tvApps = p.tvApps;
                         if (item.certLevel) entry.certLevel = item.certLevel;
                         if (item.self) { entry.selfUpdate = true; entry.fromVersion = item.have; entry.toVersion = b.version; }
+                        // For what a head said is under this package id (toldAfterInstall).
+                        entry.version = c.version;
                         log('auto: updating ' + item.name + ' from v' + item.have + ' to v' + c.version);
                         install(entry, function (err, r) {
                             AUTO_RUN = null;
@@ -2607,7 +2641,7 @@ var SERVER = http.createServer(function (req, res) {
         // then sends the request once more: a second install on top of the first. Not this one.
         try { req.socket.setTimeout(0); } catch (e) {}
         INSTALLS++;
-        (b.upload ? installUpload : install)(b, function (err, r) { INSTALLS--; delete RUNNING[running]; err = spaceError(err, b); if (err) { log('install: failed' + (err.code ? ' [' + err.code + ']' : '') + ': ' + err.message); return json(res, 200, { ok: false, error: err.message, code: err.code || null }); } json(res, 200, { ok: true, result: r }); });
+        (b.upload ? installUpload : install)(b, function (err, r) { INSTALLS--; delete RUNNING[running]; err = spaceError(err, b); if (err) { log('install: failed' + (err.code ? ' [' + err.code + ']' : '') + ': ' + err.message); return json(res, 200, { ok: false, error: err.message, code: err.code || null }); } if (b.upload && r && r.packageId) toldAfterInstall({ packageId: r.packageId }); json(res, 200, { ok: true, result: r }); });
     });
     cors(res, 404, 'text/plain'); res.end('not found');
 });
