@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "my-space",
+  "name": "My space",
+  "by": "Your name",
+  "mark": "MS",
+  "tagline": "One line under the name on the card",
+  "description": "What this space is, in your own words. Up to 400 characters.",
+  "badge": "",
+  "category": "my-category",
+  "heading": "Apps in My space",
+  "colors": {
+    "ground": "#101418",
+    "panel": "#1B222B",
+    "panelFocus": "#27313D",
+    "accent": "#5AC8FA",
+    "accentStrong": "#0A84FF",
+    "text": "#FFFFFF",
+    "body": "#C8D0DA",
+    "muted": "#9AA6B4",
+    "markGround": "#161B21"
+  }
+}
