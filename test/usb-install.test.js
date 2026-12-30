@@ -33,6 +33,7 @@ var wasReply = { status: 200, body: 'install completed' };   // the fake 9013 da
 var wasApps = [], wasArrive = false;   // its app list, and whether an install shows up in it
 var wasSeen = [];          // the installApp requests the daemon saw
 var wasArriveType = null;  // when set: only an install asked with this appType shows up in the list
+var wasArriveAfter = 0;    // when set: the install shows up in the list this many ms after it was asked for
 var child = null, err = '', handle = null, wasSrv = null;
 var WD = setTimeout(function () { stop(); fail('watchdog (40 s)' + (err ? '\n' + err : '')); }, 40000);
 function stop() { clearTimeout(WD); if (child) child.kill(); if (handle) try { handle.server.close(); } catch (e) {} if (wasSrv) try { wasSrv.close(); } catch (e) {} }
@@ -40,7 +41,7 @@ function stop() { clearTimeout(WD); if (child) child.kill(); if (handle) try { h
 wasSrv = http.createServer(function (req, res) {
     var q = require('url').parse(req.url, true).query;
     if (q.func === 'getAppList') return res.end(JSON.stringify({ apps: wasApps }));
-    if (q.func === 'installApp') { wasSeen.push({ appId: q.appId, appType: q.appType, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id }); if (wasArrive || (wasArriveType && q.appType === wasArriveType)) wasApps.push(q.appId); }
+    if (q.func === 'installApp') { wasSeen.push({ appId: q.appId, appType: q.appType, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id }); if (wasArrive || (wasArriveType && q.appType === wasArriveType)) { if (wasArriveAfter) setTimeout(function () { wasApps.push(q.appId); }, wasArriveAfter); else wasApps.push(q.appId); } }
     res.statusCode = wasReply.status; res.end(wasReply.body);
 });
 
@@ -165,7 +166,7 @@ function step5() {
 
 // A .tpk goes to the daemon too, with appType 0 like a .wgt, read from the drive itself.
 function stepTpk() {
-    wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = false; wasArriveType = '0';
+    wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = false; wasArriveType = '0'; wasArriveAfter = 300;   // long enough for the second request below to meet a running install
     var beforeShell = shells.length, beforeWas = wasSeen.length;
     wasApps = wasApps.filter(function (a) { return a !== 'org.a2s.native'; });
     call('PUT', '/upload?name=Native.tpk', tpk, function (e, code, j) {
@@ -177,7 +178,7 @@ function stepTpk() {
         call('POST', '/install', ask, function (e, code, j) {
             if (!again || again.ok !== false || again.code !== 'BUSY' || !/still installing/.test(again.error)) fail('tpk: a second request for the running install should be refused as busy: ' + JSON.stringify(again));
             var was = wasSeen.slice(beforeWas), sdb = shells.slice(beforeShell).filter(function (c) { return c.indexOf('vd_appinstall') >= 0; });
-            wasArriveType = null;
+            wasArriveType = null; wasArriveAfter = 0;
             if (e || !j.ok) fail('tpk: ' + JSON.stringify(j));
             if (was.map(function (w) { return w.appType; }).join(',') !== '0') fail('tpk: appType 0, once: ' + JSON.stringify(was));
             if (sdb.length !== 0 || j.result.installTarget !== 'usb' || j.result.usbConfirmed !== true) fail('tpk: should be on the drive, confirmed: ' + JSON.stringify([j.result, sdb]));
