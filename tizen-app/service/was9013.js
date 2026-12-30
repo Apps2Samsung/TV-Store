@@ -3,14 +3,14 @@
  * Alongside wascmd and sdbd's vd_appinstall, the TV runs a Web Application Service daemon that answers
  * plain GET requests on 127.0.0.1:9013. Its installApp function is the only install path that takes a
  * destination: installPath = a mounted removable drive (for example /opt/media/USBDriveA1) puts the app
- * on the stick instead of the TV's internal storage. appType=0 is a .wgt; packetPath is the file to
+ * on the stick instead of the TV's internal storage. appType=0 is a package, .wgt or .tpk; packetPath is the file to
  * install, which the daemon reads itself, so it has to sit where the daemon's Smack label can reach it
  * (the service's own private folder is not such a place; /tmp is world readable, so the signed package
  * is copied there first and removed after). The daemon trusts the caller's `id` header to name who is
  * asking; TV-Store borrows com.samsung.tv.store, the same id the TV's own store uses for installApp.
  *
- * A .tpk is tried too, as an experiment inside the experiment: the appType it takes is a guess until
- * a tester's log says which one the daemon accepts (appTypes() puts the list's own values in the log).
+ * A .tpk goes with appType 0 as well: a tester installed one on a drive that way and the app list gave
+ * its path on the drive. The values 1 and 4, guessed before that, never took.
  *
  * EXPERIMENTAL and off by default (#195): it is reached only when the USB switch in Settings is on and
  * the app's page passed an installPath. Whether a retail set honours the borrowed id, and whether it
@@ -101,8 +101,8 @@ function under(file, dir) {
 // that could not be checked (the app was there already, or the list cannot be read). how says what
 // the answer came from: { appType, direct }.
 //
-// opts.appTypes: the appType values to try in order, [0] (a .wgt) when left out. Which value a .tpk
-// takes is not known, so the caller hands in its guesses and the first one the daemon takes wins.
+// opts.appTypes: the appType values to try in order, [0] when left out, which is what both a .wgt
+// and a .tpk take. More than one value is for trying others; the first one the daemon takes wins.
 // A package that already sits on the drive is handed over where it is, with no copy in the TV's /tmp,
 // but only when the app list can tell whether it arrived: the daemon may not be able to read the
 // drive, and an answer nobody can check would then pass for an install. When the daemon does not take

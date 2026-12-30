@@ -33,6 +33,7 @@ var wasReply = { status: 200, body: 'install completed' };   // the fake 9013 da
 var wasApps = [], wasArrive = false;   // its app list, and whether an install shows up in it
 var wasSeen = [];          // the installApp requests the daemon saw
 var wasArriveType = null;  // when set: only an install asked with this appType shows up in the list
+var wasArriveAfter = 0;    // when set: the install shows up in the list this many ms after it was asked for
 var child = null, err = '', handle = null, wasSrv = null;
 var WD = setTimeout(function () { stop(); fail('watchdog (40 s)' + (err ? '\n' + err : '')); }, 40000);
 function stop() { clearTimeout(WD); if (child) child.kill(); if (handle) try { handle.server.close(); } catch (e) {} if (wasSrv) try { wasSrv.close(); } catch (e) {} }
@@ -40,7 +41,7 @@ function stop() { clearTimeout(WD); if (child) child.kill(); if (handle) try { h
 wasSrv = http.createServer(function (req, res) {
     var q = require('url').parse(req.url, true).query;
     if (q.func === 'getAppList') return res.end(JSON.stringify({ apps: wasApps }));
-    if (q.func === 'installApp') { wasSeen.push({ appId: q.appId, appType: q.appType, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id }); if (wasArrive || (wasArriveType && q.appType === wasArriveType)) wasApps.push(q.appId); }
+    if (q.func === 'installApp') { wasSeen.push({ appId: q.appId, appType: q.appType, installPath: q.installPath, packetPath: q.packetPath, id: req.headers.id }); if (wasArrive || (wasArriveType && q.appType === wasArriveType)) { if (wasArriveAfter) setTimeout(function () { wasApps.push(q.appId); }, wasArriveAfter); else wasApps.push(q.appId); } }
     res.statusCode = wasReply.status; res.end(wasReply.body);
 });
 
@@ -163,9 +164,9 @@ function step5() {
     });
 }
 
-// A .tpk goes to the daemon too. Its appType is a guess: 1, then 4, and the first the daemon takes wins.
+// A .tpk goes to the daemon too, with appType 0 like a .wgt, read from the drive itself.
 function stepTpk() {
-    wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = false; wasArriveType = '4';
+    wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = false; wasArriveType = '0'; wasArriveAfter = 300;   // long enough for the second request below to meet a running install
     var beforeShell = shells.length, beforeWas = wasSeen.length;
     wasApps = wasApps.filter(function (a) { return a !== 'org.a2s.native'; });
     call('PUT', '/upload?name=Native.tpk', tpk, function (e, code, j) {
@@ -177,9 +178,9 @@ function stepTpk() {
         call('POST', '/install', ask, function (e, code, j) {
             if (!again || again.ok !== false || again.code !== 'BUSY' || !/still installing/.test(again.error)) fail('tpk: a second request for the running install should be refused as busy: ' + JSON.stringify(again));
             var was = wasSeen.slice(beforeWas), sdb = shells.slice(beforeShell).filter(function (c) { return c.indexOf('vd_appinstall') >= 0; });
-            wasArriveType = null;
+            wasArriveType = null; wasArriveAfter = 0;
             if (e || !j.ok) fail('tpk: ' + JSON.stringify(j));
-            if (was.map(function (w) { return w.appType; }).join(',') !== '1,1,4') fail('tpk: appType 1 from the drive, 1 from the copy, then 4: ' + JSON.stringify(was));
+            if (was.map(function (w) { return w.appType; }).join(',') !== '0') fail('tpk: appType 0, once: ' + JSON.stringify(was));
             if (sdb.length !== 0 || j.result.installTarget !== 'usb' || j.result.usbConfirmed !== true) fail('tpk: should be on the drive, confirmed: ' + JSON.stringify([j.result, sdb]));
             step6();
         });
@@ -195,7 +196,7 @@ function step6() {
             if (e || code !== 200 || !j.ok || j.status !== 200 || !j.drives.some(function (d) { return d.label === 'USBDriveA1'; })) fail('/usb/probe: ' + code + ' ' + JSON.stringify(j));
             call('PUT', '/upload?name=Probe.wgt&usb=1', wgt, function (e, code, j) {
                 if (e || code !== 200 || !j.ok || j.upload.usb !== true) fail('upload with the wish: ' + code + ' ' + JSON.stringify(j));
-                if (!j.usb || j.usb.enabled !== true || j.usb.drives !== 1) fail('the upload answer should say what the TV offers: ' + JSON.stringify(j.usb));
+                if (!j.usb || j.usb.enabled !== true || j.usb.drives !== 1 || j.usb.tpk !== true) fail('the upload answer should say what the TV offers: ' + JSON.stringify(j.usb));
                 // Sent for the drive, so it waits on the drive and not on the TV's own storage.
                 if (!fs.existsSync(path.join(DRIVE, '.a2s-tvstore', 'upload.pkg')) || fs.existsSync(path.join(dir, 'upload.pkg'))) fail('a file sent for the drive should wait on the drive');
                 call('GET', '/uploads', null, function (e, code, j) {
