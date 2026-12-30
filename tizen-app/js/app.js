@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.70';
+    var VERSION = '0.3.71';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -292,6 +292,19 @@
     var tvIp = '';             // this TV's IP now, from systeminfo
     var tvIps = {}, tvNetType = '', addrSent = '';   // per adapter, the connection in use, and what the service was told
     var tvFree = 0;            // free bytes on the TV's own storage, 0 when unknown
+    var tvStorage = [];        // every storage unit the TV names: [{ type, capacity, available }], for the service's log
+    // Read again before an install and for the USB check: the free space is what an install runs out of.
+    function readStorage(then) {
+        try {
+            tizen.systeminfo.getPropertyValue('STORAGE', function (st) {
+                var units = (st && st.units) || [], list = [];
+                for (var i = 0; i < units.length && i < 8; i++) list.push({ type: String(units[i].type || ''), capacity: typeof units[i].capacity === 'number' ? units[i].capacity : null, available: typeof units[i].availableCapacity === 'number' ? units[i].availableCapacity : null });
+                tvStorage = list;
+                if (units[0] && units[0].availableCapacity) tvFree = units[0].availableCapacity;
+                if (then) then();
+            }, function () { if (then) then(); });
+        } catch (e) { if (then) then(); }
+    }
     var usbDrives = [];        // mounted USB drives the service found (#195), [{ path, label }]
     var installTarget = 'internal';  // where the open app's install goes: 'internal' or a drive path
     var usbPickedFor = null;   // the app the install target was last reset for
@@ -417,7 +430,8 @@
     function runUsbCheck() {
         if (usbCheckBusy) return;
         usbCheckBusy = true; renderSheet(); focusKey('usbcheck');
-        xhr('POST', '/usb/probe', {}, function (err, res) {
+        readStorage();
+        xhr('POST', '/usb/probe', { storage: tvStorage }, function (err, res) {
             usbCheckBusy = false;
             var drives = !err && res && res.drives ? res.drives : [], names = drives.map(function (d) { return d.label; }).join(', ');
             if (!err && res && res.drives) usbDrives = drives;
@@ -1107,7 +1121,7 @@
         // Which of the two is in use: a TV on Wi-Fi can still report an address for its cable adapter.
         try { tizen.systeminfo.getPropertyValue('NETWORK', function (n) { tvNetType = String((n && n.networkType) || '').toUpperCase(); activeIp(); }, function () {}); } catch (e) {}
         // Free space, for the store in a browser (#101): the internal storage's available bytes.
-        try { tizen.systeminfo.getPropertyValue('STORAGE', function (st) { var u = st && st.units && st.units[0]; if (u && u.availableCapacity) tvFree = u.availableCapacity; }, function () {}); } catch (e) {}
+        readStorage();
         try { if (window.webapis && webapis.productinfo && webapis.productinfo.getDuid) tvDuid = String(webapis.productinfo.getDuid() || '').trim(); } catch (e) {}
         try {
             tizen.systeminfo.getPropertyValue('BUILD', function (b) {
@@ -3176,6 +3190,8 @@
         if (!(opts && (opts.auto || opts.quiet)) && usbTarget(x, v)) { req.installPath = usbTarget(x, v); job.toUsb = true; }
         // Sign with (#50): the choice made on the TV; the service takes the catalog's and the manifest's word otherwise.
         if (certChoiceOf(v)) req.certLevel = certChoiceOf(v);
+        // What the TV says about its storage, for the log.
+        req.storage = tvStorage; readStorage();
         // TV-Store's own package sent in by hand (#30) is a self-update as well, under the same switch.
         var ownPkg = (selfInfo() || {}).packageId;
         if (isSelf(x) || (v.upload && settings.selfUpdate && ownPkg && v.packageId === ownPkg)) { req.selfUpdate = true; req.fromVersion = VERSION; req.toVersion = (useBeta ? bt.version : v.version) || ''; }
@@ -3428,6 +3444,18 @@
         var el = pageEl.querySelector('.card.f') || pageEl.querySelector('.lrow.f') || pageEl.querySelector('.btn.f') || pageEl.querySelector('.chip.f') || $('tabTv');
         focus(el);
     }
+    // Settings shows three codes under each other (the store, the upload page, the log). A phone
+    // takes whichever it sees first, so the log's code often opened the upload page. With the remote
+    // on one of them, the others fade until it moves on: only one can be scanned.
+    function qrOnly(el) {
+        var rows;
+        try { rows = document.querySelectorAll('.qrrow.stop'); } catch (e) { return; }
+        var on = !!(el && el.className && / ?qrrow /.test(' ' + el.className + ' '));
+        for (var i = 0; i < rows.length; i++) {
+            var c = String(rows[i].className || '').replace(/ ?\bqrdim\b/g, '');
+            rows[i].className = on && rows[i] !== el ? c + ' qrdim' : c;
+        }
+    }
     function focus(el) {
         if (!el) return;
         // Behind the question about TV-Store's own version nothing takes the focus; what asked for
@@ -3435,6 +3463,7 @@
         if (popup && !closest(el, 'pop')) { if (el.getAttribute && el.getAttribute('data-k')) popReturn = el.getAttribute('data-k'); return; }
         focusOnly(el);
         reveal(el);
+        qrOnly(el);
         if (el.getAttribute && el.getAttribute('data-app') && view === 'install' && !sheet) {
             var x = byKey(el.getAttribute('data-app'));
             if (x && x !== hover) { hover = x; showSel(selCard(x)); }
