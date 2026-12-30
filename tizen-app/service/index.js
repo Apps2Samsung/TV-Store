@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.67';
+var VERSION = '0.3.68';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -1771,6 +1771,45 @@ function sourceOfPackage() {
     try { SOURCE_OF = JSON.parse(fs.readFileSync(path.join(DATA_DIR, SOURCE_OF_NAME), 'utf8')) || {}; } catch (e) { SOURCE_OF = {}; }
     return SOURCE_OF;
 }
+// What a head said is under a package id on this TV (Apps2Samsung#1301): { packageId: { key, version } }.
+// An app and its forks are built with one package id, and an Apps2Samsung from before 3.3.4 put
+// every one of them under the id it had remembered for the first, so the original can sit under
+// the id derived for a fork's file. Only the head that installed it has that written down. The
+// page believes it while the TV still has that version under that id.
+var TOLD = null, TOLD_NAME = '.a2s-told-apps.json';
+function toldApps() {
+    if (TOLD) return TOLD;
+    try { TOLD = JSON.parse(fs.readFileSync(path.join(DATA_DIR, TOLD_NAME), 'utf8')) || {}; } catch (e) { TOLD = {}; }
+    if (typeof TOLD !== 'object' || Array.isArray(TOLD)) TOLD = {};
+    return TOLD;
+}
+// { apps: [{ packageId, catalogKey, version }] }: a catalogKey names the catalog file that is there
+// ("owner/name/File.wgt", the key the rename ids are derived from); none takes the word back.
+function takeTold(b, from) {
+    var list = b && Array.isArray(b.apps) ? b.apps.slice(0, 50) : null, m = toldApps(), changed = 0;
+    if (!list) return null;
+    list.forEach(function (a) {
+        var p = a && typeof a.packageId === 'string' ? a.packageId : '';
+        if (!pkgid.isValidId(p) || p.length > 50) return;
+        var key = typeof a.catalogKey === 'string' ? a.catalogKey.trim() : '', version = typeof a.version === 'string' ? a.version.trim().slice(0, 40) : '';
+        if (!key || key.length > 300 || !version) {
+            if (m.hasOwnProperty(p)) { delete m[p]; changed++; log('told: ' + from + ' took back what it said about ' + p); }
+            return;
+        }
+        if (m.hasOwnProperty(p) && m[p].key === key && m[p].version === version) return;
+        m[p] = { key: key, version: version };
+        changed++;
+        log('told: ' + from + ' says ' + p + ' on this TV is ' + key + ' v' + version + ' (its own install record); held while the TV has that version there');
+    });
+    if (changed && DATA_DIR) { try { fs.writeFileSync(path.join(DATA_DIR, TOLD_NAME), JSON.stringify(m)); } catch (e) { log('told: cannot save it: ' + e.message); } }
+    return { changed: changed, count: Object.keys(m).length };
+}
+// For the page: package id -> { id: the id derived for the file that is there, version }.
+function toldIds() {
+    var m = toldApps(), out = {};
+    Object.keys(m).forEach(function (p) { out[p] = { id: pkgid.derive(m[p].key), version: m[p].version }; });
+    return out;
+}
 function saveSourceOf() { if (DATA_DIR) { try { fs.writeFileSync(path.join(DATA_DIR, SOURCE_OF_NAME), JSON.stringify(SOURCE_OF)); } catch (e) { log('sources: cannot save where apps came from: ' + e.message); } } }
 function rememberSource(packageId, id) { if (!packageId) return; var m = sourceOfPackage(); if (m[packageId] === id) return; m[packageId] = id; saveSourceOf(); }
 function forgetSource(packageId) { if (!packageId) return; var m = sourceOfPackage(); if (!m.hasOwnProperty(packageId)) return; delete m[packageId]; saveSourceOf(); }
@@ -2498,7 +2537,12 @@ var SERVER = http.createServer(function (req, res) {
         saveSources();
         json(res, 200, { ok: true, sources: SOURCES.map(publicSource) });
     });
-    if (route === '/pkgids' && req.method === 'GET') return pkgIds(function (ids, removed) { json(res, 200, { ok: true, ids: ids, renames: renames(), removed: removed }); });
+    if (route === '/pkgids' && req.method === 'GET') return pkgIds(function (ids, removed) { json(res, 200, { ok: true, ids: ids, renames: renames(), removed: removed, told: toldIds() }); });
+    if (route === '/told' && req.method === 'POST') return body(req, function (err, b) {
+        var took = err ? null : takeTold(b, (req.socket && req.socket.remoteAddress) || 'a head');
+        if (!took) return json(res, 400, { ok: false, error: 'need { apps: [{ packageId, catalogKey, version }] }' });
+        json(res, 200, { ok: true, changed: took.changed, count: took.count });
+    });
     if (route === '/catalog') return withCatalog(function (err, cat) { if (err) { log('catalog: failed: ' + err.message); return json(res, 502, { ok: false, error: err.message }); } cors(res, 200, 'application/json'); res.end(cat.payload); });
     if (route === '/cert' && req.method === 'POST') return body(req, function (err, b) {
         var incoming = err ? [] : certs.normalize(b);

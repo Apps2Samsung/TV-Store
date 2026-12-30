@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.67';
+    var VERSION = '0.3.68';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -111,6 +111,10 @@
     // Another app's package id (#84): download URL -> the id a rename gives that file, from the
     // service's /pkgids. Apps2Samsung derives the same one, so an app either of them renamed is found.
     var pkgIds = {};
+    // What a head said is under a package id on this TV (Apps2Samsung#1301): package id -> { id: the
+    // id derived for the catalog file that is really there, version }, from /pkgids too. The original
+    // of an app can sit under the id derived for a fork's file; only the head that put it there knows.
+    var told = {};
     // Which file TV-Store installed per package id. Variants of one app often share the package id
     // and the version (all six Litefin builds are LitefinApp 2.0.30, #17), so the TV alone cannot
     // say which one it has.
@@ -1302,7 +1306,7 @@
     // are left out: the workflow signs again every half hour, mostly with the same apps in it.
     var CATALOG_TIMES = { generatedAt: 1, lastGeneratedAt: 1, lastOkAt: 1, lastErrorAt: 1 };
     function catalogState() {
-        var t = JSON.stringify([officialCat, sources, pkgIds, removedIds], function (k, v) { return CATALOG_TIMES.hasOwnProperty(k) ? undefined : v; });
+        var t = JSON.stringify([officialCat, sources, pkgIds, removedIds, told], function (k, v) { return CATALOG_TIMES.hasOwnProperty(k) ? undefined : v; });
         return t.length + ':' + hashOf(t);
     }
     function useCatalog(cat) {
@@ -1343,7 +1347,7 @@
             if (srcFilter !== 'all' && srcFilter !== 'official' && !sourceName(srcFilter, true)) srcFilter = 'all';
             // The rename ids follow the sources: a repository's files have them too (#84).
             xhr('GET', '/pkgids', null, function (err, res) {
-                if (!err && res && res.ok && res.ids) { pkgIds = res.ids; claims = null; }
+                if (!err && res && res.ok && res.ids) { pkgIds = res.ids; told = res.told && typeof res.told === 'object' ? res.told : {}; claims = null; }
                 if (!err && res && res.ok && res.removed && typeof res.removed === 'object') removedIds = res.removed;
                 if (cb) cb();
             }, null, 30000);
@@ -1352,12 +1356,19 @@
     // The package id build v has on this TV (#84): the one a rename gave its app when the TV has
     // that, else its own. Every build of the app with the same package id counts, since one build
     // can take over another's tile (a variant of the same group).
+    // The derived id a head named for what is under package id p, held while the TV still has the
+    // version the head saw there (a later install of another build changes it); else ''.
+    function toldId(p) { var t = told.hasOwnProperty(p) ? told[p] : null; return t && t.id && installed.hasOwnProperty(p) && installed[p] === t.version ? t.id : ''; }
     function renamedOnTv(v) {
         if (!v || !v.packageId || !v.app) return '';
-        var list = v.app.variants;
+        var list = v.app.variants, p;
         for (var i = 0; i < list.length; i++) {
             var w = list[i], d = w.packageId === v.packageId ? pkgIds[w.url] : '';
-            if (d && d !== v.packageId && installed.hasOwnProperty(d)) return d;
+            if (!d) continue;
+            // A head said this file is what sits under another file's id.
+            for (p in told) if (told.hasOwnProperty(p) && p !== d && p !== v.packageId && toldId(p) === d) return p;
+            // The file's own derived id, unless a head said another file is there.
+            if (d !== v.packageId && installed.hasOwnProperty(d) && (!toldId(d) || toldId(d) === d)) return d;
         }
         return '';
     }
