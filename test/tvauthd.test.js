@@ -5,8 +5,7 @@
  * - maps author_mismatch_requires_reinstall -> CERT_MISMATCH and supports replace: true;
  * - maps user_denied, prompt_timeout, too_large, manifest_forbidden, protected_package;
  * - uninstalls by app id or package id, always sending pkgid to tv-authd;
- * - UI treats tv-authd as armed with Partner support, renders the TV suite Hub card, and pauses
- *   unattended auto-updates. */
+ * - UI treats tv-authd as armed with Partner support and pauses unattended auto-updates. */
 'use strict';
 var fs = require('fs'), os = require('os'), path = require('path'), net = require('net'), http = require('http'), cp = require('child_process');
 var zip = require('../tizen-app/service/zip.js');
@@ -217,7 +216,6 @@ function testUninstalls() {
 }
 
 function testUi() {
-    var launched = [];
     var cat = {
         generatedAt: new Date().toISOString(),
         providers: [{
@@ -247,32 +245,27 @@ function testUi() {
     };
     var p = harness.page({
         catalog: cat,
-        installed: { 'org.tvauth.ui': '0.1.0', PartApp001: '1.0.0' },
+        installed: { PartApp001: '1.0.0' },
         storage: { 'a2s.tvstore.settings': { autoUpdateApps: true } },
         answer: function (method, route) {
             if (route === '/ping') return { ok: true, certReady: false, certificates: [], broker: { available: true, kind: 'tv-authd', socket: sock }, browser: { enabled: true }, sourceOf: {}, remembered: {}, userSettings: {} };
         }
     });
-    var origLaunch = p.window.tizen.application.launch;
-    p.window.tizen.application.launch = function (id, ok, err) { launched.push(id); return origLaunch(id, ok, err); };
     p.settle(function () {
         var html = p.html('page');
-        if (html.indexOf('card:tvsuite') < 0 || html.indexOf('TV suite') < 0) fail('Hubs row must show the TV suite card when org.tvauth.ui is installed');
         if (html.indexOf('Waiting to be armed') >= 0) fail('TV-Store must be armed when tv-authd is available');
         // Auto-updates must stay paused while tv-authd is active, and Partner apps must be installable.
         p.tick(function () {
             var app = p.app('c:PartnerApp');
             if (!app.can) fail('Partner app must be installable via tv-authd without Apps2Samsung certs: ' + JSON.stringify(app));
             if (p.installs.length !== 0) fail('unattended autoUpdate must not fire while tv-authd is active');
-            p.press('', { 'data-act': 'tvsuite' });
-            if (launched.indexOf('org.tvauth.ui') < 0) fail('pressing TV suite card must launch org.tvauth.ui: ' + JSON.stringify(launched));
             stop();
             console.log('PASS');
             console.log('  tv-authd detected on /ping without Apps2Samsung certs');
             console.log('  GET /tvapps uses pkg.list { all: true } with fallback for older daemons');
             console.log('  .wgt and .tpk install via pkg.install, CERT_MISMATCH + replace, broker error mapping');
             console.log('  POST /uninstall maps app id -> pkgid, handles protected packages and refuses self');
-            console.log('  UI: armed without certs, Partner apps enabled, TV suite Hub card launches org.tvauth.ui, auto-update paused');
+            console.log('  UI: armed without certs, Partner apps enabled, auto-update paused');
             process.exit(0);
         });
     });

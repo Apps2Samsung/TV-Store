@@ -235,15 +235,6 @@
             + '<div class="nm">Vetro</div><div class="mt">Opens Vetro</div><div class="badges">' + badge('b-root', 'Needs root') + '</div></div>';
     }
 
-    // TV suite (samsung-tv-debloat): while org.tvauth.ui is on the TV it has a card in the Hubs row.
-    var TVSUITE_PKG = 'org.tvauth.ui', TVSUITE_APP = 'org.tvauth.ui';
-    function tvSuiteOnTv() { return installed.hasOwnProperty(TVSUITE_PKG); }
-    function tvSuiteCard() {
-        return '<div class="card f" tabindex="0" data-k="card:tvsuite" data-act="tvsuite">'
-            + '<div class="tile s68" style="background:#0F766E"><span class="lt">TV</span></div>'
-            + '<div class="nm">TV suite</div><div class="mt">Opens TV suite</div><div class="badges">' + badge('b-ok', 'Rooted') + '</div></div>';
-    }
-
     // TizenForge (Apps2Samsung#1262): Android apps on a Samsung TV, by its own contributors. It is
     // not a category among the others: it has a card in the Hubs row, and behind that card a space
     // of its own, in TizenForge's colours, with what the catalog lists under the category
@@ -2219,13 +2210,13 @@
             h += srcChips();
             if (chip === 'all') {
                 h += open;
-                var pinnedNow = pinned(), vetro = vetroOnTv(), tvSuite = tvSuiteOnTv();
-                // Hubs: other stores and spaces, each with its own card. Vetro (#102) and TV suite
-                // stand here while on the TV, TizenForge while the catalog lists its apps.
-                var hubs = (tvSuite ? 1 : 0) + (vetro ? 1 : 0) + (forge.length ? 1 : 0);
+                var pinnedNow = pinned(), vetro = vetroOnTv();
+                // Hubs: other stores and spaces, each with its own card. Vetro (#102) stands here
+                // while it is on the TV, TizenForge while the catalog lists its apps.
+                var hubs = (vetro ? 1 : 0) + (forge.length ? 1 : 0);
                 if (hubs) h += '<div class="sect"><div class="shead"><span class="t">Hubs</span><span class="n">' + hubs + '</span>'
                     + '<span class="hintline">Other homes for apps, each in its own place</span></div>'
-                    + '<div class="strip" data-row="hubs"><div class="cards">' + (tvSuite ? tvSuiteCard() : '') + (vetro ? vetroCard() : '') + (forge.length ? forgeCard(forge.length) : '') + '</div></div></div>';
+                    + '<div class="strip" data-row="hubs"><div class="cards">' + (vetro ? vetroCard() : '') + (forge.length ? forgeCard(forge.length) : '') + '</div></div></div>';
                 if (pinnedNow.length) h += '<div class="sect"><div class="shead"><span class="t">Pinned</span><span class="n">' + pinnedNow.length + '</span>'
                     + '<span class="hintline">Pin an app from its page, or from On the TV</span></div>'
                     + '<div class="strip" data-row="pinned"><div class="cards">' + pinnedNow.map(function (p) { return pinCard(p.app, p.v); }).join('') + '</div></div></div>';
@@ -3446,7 +3437,6 @@
             case 'removeyes': doRemove(); return;
             case 'tvappopen': if (tvSel && tvSel.other && tvSel.appId) launch(tvSel.appId); return;
             case 'vetro': launch(VETRO_APP); return;
-            case 'tvsuite': launch(TVSUITE_APP); return;
             case 'updall': updateAll(); return;
             case 'backupopen': openBackup(); return;
             case 'usbcheck': runUsbCheck(); return;
