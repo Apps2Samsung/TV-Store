@@ -25,8 +25,10 @@ it were not there: its category shows as a category like any other.
 
 ## Make your own
 
-Start from the template in [`docs/plugin-template`](plugin-template): `plugin.json`, and
-`plugin.js` if you want code of your own.
+The quickest start is the [plugin template](https://github.com/Apps2Samsung/plugin-template): click
+**Use this template** and follow its five steps, all on GitHub. The same two files are here in
+[`docs/plugin-template`](plugin-template): `plugin.json`, and `plugin.js` if you want code of your
+own.
 
 1. **Copy `plugin.json`** and fill it in: an `id` of your own, your name, your words, your colours,
    and the catalog `category` whose apps your space shows.
@@ -40,9 +42,9 @@ Start from the template in [`docs/plugin-template`](plugin-template): `plugin.js
    [tizen-community-packages](https://github.com/Apps2Samsung/tizen-community-packages), with your
    category on each.
 5. **Ask to be listed**, if you want every TV-Store to show your space without anyone adding it:
-   open an issue or a pull request at
-   [tizen-community-packages](https://github.com/Apps2Samsung/tizen-community-packages) with your
-   plugin's `id` and address. Until then people add it by its address, and TV-Store tells them it
+   fill in the
+   [List a plugin](https://github.com/Apps2Samsung/tizen-community-packages/issues/new?template=list-plugin.yml)
+   form with your plugin's `id` and address. Until then people add it by its address, and TV-Store tells them it
    is not from the catalog.
 
 After that the file is yours: change your words or colours and every TV follows within minutes,
