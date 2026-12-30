@@ -81,7 +81,17 @@ function start(port, opts, onReady) {
                 if (ch.syncBuf.length < 8+n) break;
                 var body = ch.syncBuf.slice(8,8+n); ch.syncBuf = ch.syncBuf.slice(8+n);
                 if (id === 'SEND') { var s = body.toString('utf8'); ch.path = s.slice(0, s.lastIndexOf(',')); ch.file = Buf.alloc(0); }
-                else if (id === 'DATA') { ch.file = Buffer.concat([ch.file, body]); }
+                else if (id === 'DATA') {
+                    ch.file = Buffer.concat([ch.file, body]);
+                    // opts.pushFail(path): the TV's storage runs out. What arrived so far stays behind as
+                    // a partial file, as on a real set, and the push is answered with FAIL.
+                    if (opts.pushFail && opts.pushFail(ch.path) && !ch.failed) {
+                        ch.failed = true;
+                        try { require('fs').writeFileSync(ch.path, ch.file); } catch (e) {}
+                        var why = Buf.from('No space left on device', 'ascii'), fl = Buf.alloc(8); fl.write('FAIL', 0, 'ascii'); fl.writeUInt32LE(why.length, 4);
+                        send(CMD.WRTE, remoteId, ch.clientId, Buffer.concat([fl, why]));
+                    }
+                }
                 else if (id === 'DONE') { received[ch.path] = ch.file; var ok = Buf.alloc(8); ok.write('OKAY',0,'ascii'); ok.writeUInt32LE(0,4); send(CMD.WRTE, remoteId, ch.clientId, ok); }
             }
         }

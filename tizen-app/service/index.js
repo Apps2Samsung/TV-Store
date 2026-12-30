@@ -66,7 +66,7 @@ if (process.env.A2S_CATALOG_KEY) { try { CATALOG_KEY_PEM = fs.readFileSync(proce
 // The independent repositories may not use an IP address or localhost (repos.js), so a test needs this.
 var RESOLVE = {};
 String(process.env.A2S_RESOLVE || '').split(',').forEach(function (p) { var m = /^([^=]+)=([^:]+):(\d+)$/.exec(p.trim()); if (m) RESOLVE[m[1].toLowerCase()] = { host: m[2], port: parseInt(m[3], 10) }; });
-var STAGING = '/home/owner/share/tmp/sdk_tools';   // where sdbd accepts a pushed .wgt
+var STAGING = process.env.A2S_STAGING || '/home/owner/share/tmp/sdk_tools';   // where sdbd accepts a pushed .wgt (A2S_STAGING: a test's own folder)
 // How a signed package reaches the TV's installer (#57): see the installer block below the log.
 var LOGS = [];
 var CERT_NAME = '.a2s-tvstore-certs.json';
@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.70';
+var VERSION = '0.3.71';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -269,6 +269,47 @@ function usbWhereNow(id, name) {
     }, 8000);
     if (t && t.unref) t.unref();
 }
+// ---- the staging folder --------------------------------------------------------------------------
+// A package is pushed into STAGING for the TV's installer to read. A push that fails halfway (the
+// TV's storage ran out) left its partial file there, and so did a service that was stopped
+// mid-install: on a TV that is nearly full that is what takes the last room, and every install
+// after it is turned away with [116], the ones for a USB drive included. So: a failed push removes
+// what it wrote, and leftovers are cleared before an install and by the USB check.
+// A file younger than STAGING_KEEP_MS is left alone: a phone or PC may be pushing it right now.
+var STAGING_KEEP_MS = 15 * 60 * 1000;
+function mb(n) { return (Math.round(n / 104857.6) / 10) + ' MB'; }
+function removeStaged(remote, why) {
+    var size = null;
+    try { size = fs.statSync(remote).size; } catch (e) { return; }
+    try { fs.unlinkSync(remote); log('install: ' + why + ', so the part that was written (' + mb(size) + ') is removed from the staging folder'); }
+    catch (e) { log('install: ' + why + '; the part that was written (' + mb(size) + ') stays in the staging folder, this TV does not let TV-Store remove it (' + (e.code || e.message) + ')'); }
+}
+// cb-less and never throws; returns { found, removed, bytes, kept } for the log and the tests.
+function clearStaging(dir, now, except) {
+    var out = { found: 0, removed: 0, bytes: 0, kept: [] }, names;
+    try { names = fs.readdirSync(dir); } catch (e) { return out; }
+    names.forEach(function (n) {
+        if (!/\.(wgt|tpk)$/i.test(n) || (except && except[n])) return;
+        var f = path.join(dir, n), st;
+        try { st = fs.statSync(f); } catch (e) { return; }
+        if (!st.isFile() || now - st.mtime.getTime() < STAGING_KEEP_MS) return;
+        out.found++;
+        try { fs.unlinkSync(f); out.removed++; out.bytes += st.size; } catch (e) { out.kept.push(n + ' (' + mb(st.size) + ', ' + (e.code || e.message) + ')'); }
+    });
+    if (out.found) log('install: the staging folder held ' + out.found + ' package(s) left from earlier installs; removed ' + out.removed + ' (' + mb(out.bytes) + ')' + (out.kept.length ? ', this TV does not let TV-Store remove: ' + out.kept.join(', ') : ''));
+    return out;
+}
+// What the screen read from the TV about its storage (tizen.systeminfo STORAGE), as one log line.
+// For the log only: which of these numbers the installer and the staging folder go by is not known,
+// so nothing is decided on them.
+function storageLine(list) {
+    if (!Array.isArray(list) || !list.length) return '';
+    return list.slice(0, 8).map(function (u) {
+        var t = String((u && u.type) || '?').slice(0, 20), a = u ? u.available : null, c = u ? u.capacity : null;
+        return t + ' ' + (typeof a === 'number' && isFinite(a) ? mb(a) + ' free' : 'free space unknown') + (typeof c === 'number' && isFinite(c) && c > 0 ? ' of ' + mb(c) : '');
+    }).join('; ');
+}
+
 function spaceError(err, entry) {
     var said = refusals.space(err, { name: entry && (entry.name || entry.file || entry.packageId), onUsb: !!(entry && entry.workOnUsb), driveOffered: usbWanted() && usbStorages().length > 0, driveFailed: !!(entry && entry.usbFailed) });
     return said ? coded(said.code, said.message) : err;
@@ -760,6 +801,7 @@ function installUpload(b, cb) {
         else if (!usbPathOk(b.installPath)) { UPLOAD_BUSY = false; return cb(coded('BAD_INSTALL_PATH', 'that USB drive is not one this TV has mounted under ' + MEDIA_DIR)); }
         else entry.installPath = path.resolve(String(b.installPath));
     }
+    entry.storage = b.storage;
     var gate = selfGate(entry) || tizenGate(entry);
     if (gate) { UPLOAD_BUSY = false; return cb(gate); }
     outFile = path.join(workDir(entry), 'job-' + Date.now() + '.signed.wgt');
@@ -1490,6 +1532,8 @@ function signAndInstall(entry, remoteName, inFile, outFile, cb) {
 // fails outright is remembered, so the next install and the next start skip wascmd without a fork.
 function installSigned(entry, remoteName, outFile, size, cb) {
     var id = entry.appId || entry.packageId || '';
+    clearStaging(STAGING, Date.now());
+    if (storageLine(entry.storage)) log('install: the TV says about its storage: ' + storageLine(entry.storage) + '; the package is ' + mb(size));
     // A USB drive asked for (#195): the TV's 9013 WAS daemon is the only installer that takes a
     // destination. It is tried first; when it does not take the package the app still installs on the
     // TV's own storage through wascmd or sdbd, so a model that refuses the channel is not left stuck.
@@ -1555,7 +1599,7 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             var pushStarted = Date.now();
             c.push(remote, { size: size, read: function (off, len) { return zip.readAt(fd, off, len); } }, function (err) {
                 try { fs.closeSync(fd); } catch (e) {}
-                if (err) { c.end(); return cb(err); }
+                if (err) { c.end(); removeStaged(remote, 'the push failed (' + String(err.message || err).slice(0, 80) + ')'); return cb(err); }
                 logv('timing: push took ' + (Date.now() - pushStarted) + ' ms');
                 var installStarted = Date.now();
                 // TV-Store's own package: the installer is expected to stop this service from here
@@ -2498,7 +2542,10 @@ var SERVER = http.createServer(function (req, res) {
     if (route === '/storages') return json(res, 200, { ok: true, usb: usbStorages(), enabled: usbWanted() });
     // The on-screen probe a tester runs once before the first USB install: does the 9013 daemon answer
     // at all, and what does it say for getAppList under the borrowed caller id. Never dlog on retail.
-    if (route === '/usb/probe' && req.method === 'POST') return was9013.getAppList(function (err, status, b) {
+    if (route === '/usb/probe' && req.method === 'POST') return body(req, function (bodyErr, asked) { was9013.getAppList(function (err, status, b) {
+        var swept = clearStaging(STAGING, Date.now());
+        if (!swept.found) log('usb: check, the staging folder holds no package left from an earlier install');
+        log('usb: check, the TV says about its storage: ' + (storageLine(asked && asked.storage) || 'nothing, the screen could not read it'));
         var said = String(b || '').replace(/\s+/g, ' ').trim();
         var drives = usbStorages();
         log('usb: check of the TV\'s 9013 installer (getAppList): ' + (err ? 'no answer: ' + err.message : 'status ' + status + ', ' + said.length + ' characters, app types in it: ' + (was9013.appTypes(b) || 'none named') + ', starts: ' + (said.slice(0, 600) || 'nothing'))
@@ -2514,7 +2561,7 @@ var SERVER = http.createServer(function (req, res) {
             SWEEPING = true;
             was9013.sweep(function (lines) { SWEEPING = false; lines.forEach(function (l) { log('usb: check, the app list by type: ' + l); }); });
         }
-    });
+    }); });
     if (route === '/logs') return json(res, 200, { logs: LOGS });
     if (route === '/uploads') return json(res, 200, { pending: publicUpload(), busy: UPLOAD_BUSY, backup: publicOffer(), restore: publicRestore(), auto: autoPublic() });
     // The plan for updates while TV-Store is closed (#157), and "the screen has shown what landed":
