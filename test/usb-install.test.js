@@ -163,9 +163,9 @@ function step5() {
     });
 }
 
-// A .tpk goes to the daemon too. Its appType is a guess: 1, then 4, and the first the daemon takes wins.
+// A .tpk goes to the daemon too, with appType 0 like a .wgt, read from the drive itself.
 function stepTpk() {
-    wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = false; wasArriveType = '4';
+    wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = false; wasArriveType = '0';
     var beforeShell = shells.length, beforeWas = wasSeen.length;
     wasApps = wasApps.filter(function (a) { return a !== 'org.a2s.native'; });
     call('PUT', '/upload?name=Native.tpk', tpk, function (e, code, j) {
@@ -179,7 +179,7 @@ function stepTpk() {
             var was = wasSeen.slice(beforeWas), sdb = shells.slice(beforeShell).filter(function (c) { return c.indexOf('vd_appinstall') >= 0; });
             wasArriveType = null;
             if (e || !j.ok) fail('tpk: ' + JSON.stringify(j));
-            if (was.map(function (w) { return w.appType; }).join(',') !== '1,1,4') fail('tpk: appType 1 from the drive, 1 from the copy, then 4: ' + JSON.stringify(was));
+            if (was.map(function (w) { return w.appType; }).join(',') !== '0') fail('tpk: appType 0, once: ' + JSON.stringify(was));
             if (sdb.length !== 0 || j.result.installTarget !== 'usb' || j.result.usbConfirmed !== true) fail('tpk: should be on the drive, confirmed: ' + JSON.stringify([j.result, sdb]));
             step6();
         });

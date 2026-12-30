@@ -109,7 +109,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.66';
+var VERSION = '0.3.67';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -245,9 +245,10 @@ function workDir(entry) {
     log('install: the download and the signed copy go on the USB drive (' + d + '), not on the TV\'s own storage');
     return d;
 }
-// The appType values tried for a .tpk on a USB drive, in order. Which one the TV's installer takes is
-// not known yet: a .wgt is 0, and a tester's log decides the rest. A2S_WAS9013_TPK_TYPES overrides.
-var TPK_TYPES = String(process.env.A2S_WAS9013_TPK_TYPES || '1,4').split(',').map(function (t) { return parseInt(t, 10); }).filter(function (t) { return t === t; });
+// The appType values tried for a .tpk on a USB drive, in order. It is 0, the same as a .wgt: a tester
+// put a .tpk on a drive with it, and the TV's list gave the app's path on the drive. The earlier
+// guesses 1 and 4 never took. A2S_WAS9013_TPK_TYPES overrides.
+var TPK_TYPES = String(process.env.A2S_WAS9013_TPK_TYPES || '0').split(',').map(function (t) { return parseInt(t, 10); }).filter(function (t) { return t === t; });
 // A full disk in plain words (#195): Node's own "ENOSPC: no space left on device, write" and sdbd's
 // "sync FAIL: No space left on device" say nothing a person at the TV can act on.
 var RUNNING = {}, SWEEPING = false;
@@ -1485,11 +1486,11 @@ function installSigned(entry, remoteName, outFile, size, cb) {
     // A USB drive asked for (#195): the TV's 9013 WAS daemon is the only installer that takes a
     // destination. It is tried first; when it does not take the package the app still installs on the
     // TV's own storage through wascmd or sdbd, so a model that refuses the channel is not left stuck.
-    // A .tpk goes the same way as an experiment of its own: the appType it takes is a guess (TPK_TYPES),
-    // and a set that takes none of them installs it on its own storage like any other refusal.
+    // A .tpk goes the same way, with the same appType as a .wgt (TPK_TYPES); a set that does not take
+    // it installs it on its own storage like any other refusal.
     if (entry.installPath && usbWanted() && !entry.self) {
         var isWgt = /\.wgt$/i.test(remoteName), types = isWgt ? [0] : TPK_TYPES;
-        log('install: handing to the TV\'s 9013 installer for the USB drive ' + entry.installPath + (isWgt ? '' : ' (a .tpk: untried on a drive, appType ' + types.join(' then ') + ')'));
+        log('install: handing to the TV\'s 9013 installer for the USB drive ' + entry.installPath + (isWgt ? '' : ' (a .tpk, appType ' + types.join(' then ') + ')'));
         var usbStarted = Date.now();
         return was9013.installApp(id, outFile, entry.installPath, function (err, verdict, body, confirmed, how) {
             logv('timing: 9013 installApp took ' + (Date.now() - usbStarted) + ' ms');
