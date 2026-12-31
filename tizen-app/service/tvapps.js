@@ -13,6 +13,7 @@
  * read again: an app that is gone from it is removed, whatever the words were.
  */
 'use strict';
+var codes = require('./codes.js');
 
 var FIELD = /^\s*-{3,}\s*([^\s=]+)\s*=\s*(.*?)\s*-{3,}\s*$/;
 // An id as it goes into the command: sdbd splits the line on whitespace, so nothing else gets in.
@@ -94,4 +95,20 @@ function removeUnlisted(ids, ask, has, cb, opts) {
     })(0);
 }
 
-module.exports = { removeUnlisted: removeUnlisted, parse: parse, isListing: isListing, belongs: belongs, find: find, packageOf: packageOf, verdict: verdict, SAFE_ID: SAFE_ID };
+// Why the TV kept an app its list does not have, from the code in its answer; '' when the answer
+// names none that is known. A TV's firmware (codes.js) says what the two codes of an uninstall mean:
+// 132 is an app the app service has no record of, so its uninstall has nothing to act on, and the
+// same firmware has no call that hands such an app to the app service: an install through it is the
+// one thing that writes the record. 131 is an app the TV does not let go.
+function keptWhy(said) {
+    var c = codes.parse(said);
+    if (!c || c.verb !== 'uninstall') return '';
+    if (c.service === codes.NOT_INSTALLED)
+        return 'Code 132 means the TV\'s app service has no record of this app, so its uninstall has nothing to remove: only the package manager knows the app. '
+             + 'Install the same app again, from TV-Store or Apps2Samsung and with the same certificate: an install goes through the app service, which writes the record, '
+             + 'so the app shows up in the TV\'s list again and can be removed like any other.';
+    if (c.service === codes.NOT_REMOVABLE) return 'Code 131 means the TV does not allow this app to be removed.';
+    return '';
+}
+
+module.exports = { keptWhy: keptWhy, removeUnlisted: removeUnlisted, parse: parse, isListing: isListing, belongs: belongs, find: find, packageOf: packageOf, verdict: verdict, SAFE_ID: SAFE_ID };

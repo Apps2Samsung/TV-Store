@@ -12,6 +12,21 @@
  * A .tpk goes with appType 0 as well: a tester installed one on a drive that way and the app list gave
  * its path on the drive. The values 1 and 4, guessed before that, never took.
  *
+ * What a TV's firmware says (T-KTSU2UABC, a 2020 set; read, not tried on a TV):
+ *  - appType is not the kind of package. It says what appId is: 0 an app id, 1 a run title, which the
+ *    app service then looks up on Samsung's server. That is why only 0 ever took.
+ *  - installPath has to lie on a USB mount the TV knows; the app service cuts it back to the mount and
+ *    installs under <mount>/SmartTV/<the TV's id>/. A folder it does not accept is code 112.
+ *  - The package file has to be readable by the app service (code 16 when it is not), and there has to
+ *    be room: twice the file for a .wgt, the file plus its unpacked size for a .tpk (code 116).
+ *  - An app on a drive is marked as such. At every start the app service marks all of them unavailable
+ *    and brings each back once the drive is seen with that folder on it; an unavailable app is in none
+ *    of the TV's lists (getAppList and getAppInfoByTizenid both leave it out) while the package manager
+ *    still has it. Installing it again is a reinstall for the app service; for a .tpk it removes the
+ *    old copy first. So "the package manager has it, the list does not" is what a pulled drive leaves.
+ *  - The app service never takes an app over from the package manager. An install through it is the
+ *    only thing that writes its record, which is the one way an app gets into the TV's list.
+ *
  * EXPERIMENTAL and off by default (#195): it is reached only when the USB switch in Settings is on and
  * the app's page passed an installPath. Whether a retail set honours the borrowed id, and whether it
  * installs to the given path and launches from there, is what the first testers find out.

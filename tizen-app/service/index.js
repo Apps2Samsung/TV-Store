@@ -110,7 +110,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.75';
+var VERSION = '0.3.76';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -2320,9 +2320,10 @@ function uninstall(b, cb) {
                         log('uninstall: ' + appId + ' is off this TV: its package manager no longer has it (asked for ' + r.asked.join(', ') + ')');
                         return cb(null, { id: want, gone: true, unlisted: true });
                     }
-                    log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' : ': the package manager could not be asked again'));
+                    var why = r.gone === false ? tvapps.keptWhy(r.said) : '';
+                    log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' + (why ? '; ' + why : '') : ': the package manager could not be asked again'));
                     cb(coded('UNINSTALL_FAILED', r.gone === false
-                        ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.'
+                        ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.' + (why ? ' ' + why : '')
                         : 'The TV was asked to remove ' + appId + (r.said ? ' and answered: ' + shortReply(r.said) : '') + '. Whether it is gone could not be read back.'));
                 });
             }
