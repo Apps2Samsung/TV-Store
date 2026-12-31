@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.78';
+    var VERSION = '0.3.79';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -2647,14 +2647,18 @@
         if (isSelf(x)) return null;
         var v = x.variants[state(x).variant], pkg = tvPkg(v);
         a = tvAppOf(pkg);
-        return pkg ? { id: a ? a.id : pkg, appId: a ? '' : tvAppId(v) || '', name: x.name, tile: x, icon: v.icon, removable: a ? a.removable : true, size: a ? a.size : 0, back: true } : null;
+        // unlisted: the TV's own list was read and does not have this app. Installing it again is what
+        // puts it there, so the sheet offers that once the app is off the TV.
+        return pkg ? { id: a ? a.id : pkg, appId: a ? '' : tvAppId(v) || '', name: x.name, tile: x, icon: v.icon, removable: a ? a.removable : true, size: a ? a.size : 0, back: true,
+            unlisted: !a && !!tvApps && !tvAppsError, app: x, v: state(x).variant } : null;
     }
     function removeHtml() {
         var t = sheet.target, st = sheet.state;
         var h = '<div class="shd">' + tile(t.tile, 88, t.icon) + '<div style="min-width:0"><div class="nm">' + esc(t.name) + '</div><div class="mt">' + esc(t.id + (sizeText(t.size) ? ' · ' + sizeText(t.size) : '')) + '</div></div></div>';
         if (st === 'busy') return h + '<div class="waiting"><span class="spin"></span>' + esc('Removing ' + t.name + ' from this TV…') + '</div><div class="sfoot"><div class="hint">This takes a few seconds.</div></div>';
-        if (st === 'done') return h + '<div class="notice info">' + esc(t.name + (sheet.already ? ' was no longer on this TV.' : ' is off this TV.') + (!sheet.already && sizeText(t.size) ? ' That frees ' + sizeText(t.size) + '.' : '')) + '</div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="close" data-act="close" data-default>Back</button></div><div class="hint">RETURN goes back.</div></div>';
+        if (st === 'done') return h + '<div class="notice info">' + esc(t.name + (sheet.already ? ' was no longer on this TV.' : ' is off this TV.') + (!sheet.already && sizeText(t.size) ? ' That frees ' + sizeText(t.size) + '.' : '')
+            + (t.unlisted ? ' The TV\u2019s own app list did not have it. Installing it again puts it there, so the TV\u2019s home screen and Apps menu show it.' : '')) + '</div>'
+            + '<div class="sfoot"><div class="btns">' + (t.unlisted ? '<button class="btn f" data-k="removeagain" data-act="removeagain">Install again</button>' : '') + '<button class="btn grow f" data-k="close" data-act="close" data-default>Back</button></div><div class="hint">RETURN goes back.</div></div>';
         h += '<div class="sdesc">' + esc('Uninstall ' + t.name + ' from this TV? The app goes, with everything it keeps on the TV: sign-ins, settings and downloads.') + '</div>';
         if (!t.removable) h += '<div class="notice">' + esc('The TV lists ' + t.name + ' as one of its own apps. It may refuse to remove it. If it does remove it, TV-Store cannot put it back: it would have to come from the TV\u2019s own Apps store again.') + '</div>';
         else h += '<div class="notice info">' + esc(t.back ? 'You can install it again from the store.' : t.name + ' is not in the catalog, so TV-Store cannot install it again.') + '</div>';
@@ -3746,6 +3750,7 @@
             case 'tvpin': togglePin(tvSel, state(tvSel).variant); renderPage(); focusKey('tvpin'); return;
             case 'tvremove': askRemove(); return;
             case 'removeyes': doRemove(); return;
+            case 'removeagain': (function (t) { closeSheet(function () { renderPage(); openApp(t.app, t.v); }); })(sheet.target); return;
             case 'tvappopen': if (tvSel && tvSel.other && tvSel.appId) launch(tvSel.appId); return;
             case 'vetro': launch(VETRO_APP); return;
             case 'updall': updateAll(); return;

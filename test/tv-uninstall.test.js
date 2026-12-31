@@ -96,6 +96,28 @@ test('a catalog app: removed by the id on the TV, installable again; TV-Store it
     });
 });
 
+test('a catalog app the TV\'s list leaves out: once removed, the sheet offers to install it again', function (done) {
+    var tv = list().filter(function (a) { return a.id !== 'MoonPkg001.App'; });
+    open({ catalog: catalog(), installed: { A2STVStore: '0.0.0', MoonPkg001: '1.1.0' }, tvApps: tv }, function (p) {
+        select(p, 'data-app', 'p:moonfin');
+        p.press('', { 'data-act': 'tvremove' });
+        hasNot(p.html('sheet'), 'Install again', 'nothing is offered before the removal');
+        p.press('', { 'data-act': 'removeyes' });
+        p.settle(function () {
+            has(p.html('sheet'), 'Moonfin is off this TV.', 'the outcome');
+            has(p.html('sheet'), 'Installing it again puts it there', 'why install again');
+            has(p.html('sheet'), 'data-act="removeagain">Install again', 'the offer');
+            has(p.html('sheet'), 'data-act="close" data-default>Back', 'Back keeps the focus');
+            p.press('', { 'data-act': 'removeagain' });
+            p.settle(function () {
+                has(p.html('sheet'), 'Moonfin', 'the app\'s own sheet');
+                hasNot(p.html('sheet'), 'is off this TV', 'the removal sheet is gone');
+                done();
+            });
+        });
+    });
+});
+
 test('without the TV\'s list the page says so, and a catalog app goes by its package id', function (done) {
     open({ catalog: catalog(), installed: { A2STVStore: '0.0.0', MoonPkg001: '1.1.0' } }, function (p) {
         has(p.html('page'), 'own list of apps could not be read', 'the note');
