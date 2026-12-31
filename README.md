@@ -64,7 +64,8 @@ captured at 1920x1080 in a browser. The other three are the design they were bui
   [template](https://github.com/Apps2Samsung/plugin-template): [Plugins](docs/plugins.md).
   A second kind is an installer on the TV itself: a program on the set that TV-Store hands its
   installs to, over a small protocol of TV-Store's own, off until turned on in Settings:
-  [An installer on the TV](docs/plugins.md#an-installer-on-the-tv).
+  [An installer on the TV](docs/plugins.md#an-installer-on-the-tv). Such an installer can take
+  Android apps (`.apk`) too; [a demo](demos/tizenforge-installer) does that with TizenForge.
 - **Other apps can open TV-Store** on an app's page:
   [Opening TV-Store from another app](docs/other-apps.md).
 

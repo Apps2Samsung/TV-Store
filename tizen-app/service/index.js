@@ -112,7 +112,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.80';
+var VERSION = '0.3.81';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -861,12 +861,20 @@ var UPLOAD_RESULT = null;
 // plugged in (a .tpk too since 0.3.61, as an experiment). Anything else leaves the file waiting for OK on the screen, and says why.
 function autoWhy(req, name) {
     if (!usbWanted()) return 'usb-off';
-    if (!/\.(wgt|tpk)$/i.test(name)) return 'not-a-wgt';
+    if (!/\.(wgt|tpk)$/i.test(name)) return 'not-a-wgt';   // an .apk too: it only goes through an installer plugin
     if (!usbStorages().length) return 'no-drive';
     if (!fromThisTv(req) && (!lanHost(req) || !browserAllowed(req))) return 'not-allowed';
     return null;
 }
 
+// An Android app that was sent in (0.3.81): TV-Store reads nothing from it but that it is one, a zip
+// with an AndroidManifest.xml. What it is called and which package it becomes is the installer's to say.
+function readApk(file, cb) {
+    var entries;
+    try { entries = zip.readCentral(file); } catch (e) { return cb(new Error('that is not an Android app: the file is not a zip (' + e.message + ')')); }
+    if (!entries.some(function (e) { return e.name === 'AndroidManifest.xml'; })) return cb(new Error('that is not an Android app: it has no AndroidManifest.xml'));
+    cb(null, { kind: 'apk', appId: '', packageId: '', version: '', name: '', requiredVersion: '', partner: false });
+}
 // PUT /upload?name=<file> with the package as the body, from a browser on the upload page.
 // &usb=1 (#195, Apps2Samsung#1275) is a wish from the phone or PC that sent it: the question on the TV
 // then stands on the USB drive. It decides nothing: the person at the TV still picks and presses Install,
@@ -877,7 +885,9 @@ function receiveUpload(req, res) {
     var name = String(uq.name || '').replace(/^.*[\\\/]/, '').replace(/[^A-Za-z0-9._ -]/g, '_').trim();
     var from = relayMod.peerIp(req.socket);
     function refuse(code, why) { req.resume(); json(res, code, { ok: false, error: why }); }
-    if (!/\.(wgt|tpk)$/i.test(name)) return refuse(400, 'send a .wgt or .tpk file');
+    var isApk = /\.apk$/i.test(name);
+    if (isApk && !iplugApk()) return refuse(400, 'this TV has no installer turned on that takes Android apps (.apk): send a .wgt or .tpk file, or turn such an installer on under Settings, Plugins on the TV');
+    if (!isApk && !/\.(wgt|tpk)$/i.test(name)) return refuse(400, iplugApk() ? 'send a .wgt, .tpk or .apk file' : 'send a .wgt or .tpk file');
     if (!UPLOAD_FILE) return refuse(500, 'the service has no folder it can write to');
     if (UPLOAD_BUSY) return refuse(409, 'the TV is installing the previous file; try again in a minute');
     var declared = parseInt(req.headers['content-length'] || '0', 10);
@@ -899,8 +909,9 @@ function receiveUpload(req, res) {
     out.on('finish', function () {
         if (done) return;
         if (!size) return fin(400, { ok: false, error: 'the file is empty' });
-        manifest.read(tmp, function (err, ids) {
+        (isApk ? readApk : manifest.read)(tmp, function (err, ids) {
             if (err) return fin(400, { ok: false, error: err.message });
+            if (isApk) ids.name = name.replace(/\.apk$/i, '');
             if (UPLOAD && UPLOAD.path && UPLOAD.path !== keep) unlink(UPLOAD.path);     // the file this one replaces
             try { fs.renameSync(tmp, keep); } catch (e) { return fin(500, { ok: false, error: 'could not store the file: ' + e.message }); }
             UPLOAD = { id: crypto.randomBytes(8).toString('hex'), name: name, size: size, sha256: h.digest('hex'), from: from, at: new Date().toISOString(), ids: ids, usb: usbWish, path: keep };
@@ -951,7 +962,7 @@ function installUpload(b, cb) {
         // certificate yet) keeps the upload waiting for another try.
         if (!err || !fs.existsSync(up.path)) { if (UPLOAD === up) UPLOAD = null; unlink(up.path); }
         // A file sent in by hand comes from no source: the app is read as before #82 again.
-        if (!err) forgetSource(entry.packageId);
+        if (!err && entry.packageId) forgetSource(entry.packageId);
         if (UPLOAD_RESULT && UPLOAD_RESULT.id === up.id) {
             UPLOAD_RESULT.state = err ? 'failed' : 'done';
             UPLOAD_RESULT.error = err ? String(err.message || err).slice(0, 400) : null;
@@ -970,8 +981,8 @@ function uploadPage() {
         + '<style>body{margin:0;background:#0D1B2A;color:#F4F7FB;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;padding:24px 16px}.card{max-width:520px;margin:0 auto;background:#142638;border-radius:20px;padding:22px}h1{font-size:22px;margin:0 0 6px}p{color:#9FB0C6;line-height:1.5;margin:8px 0}'
         + '.btn{display:block;width:100%;padding:16px;border:0;border-radius:14px;background:#2DD4BF;color:#042F2E;font:inherit;font-weight:700;font-size:18px;margin-top:16px}.btn[disabled]{background:rgba(244,247,251,.14);color:#9FB0C6}input[type=file]{width:100%;margin-top:12px;color:#9FB0C6}'
         + '.bar{height:10px;border-radius:5px;background:rgba(244,247,251,.14);overflow:hidden;margin-top:16px;display:none}.bar i{display:block;height:100%;width:0;background:#2DD4BF}.msg{margin-top:14px;font-size:16px;line-height:1.5}.ok{color:#30C46E}.bad{color:#FF6B5E}.mono{font-family:Menlo,Consolas,monospace;font-size:14px}</style></head>'
-        + '<body><div class="card"><h1>Send an app to this TV</h1><p>Pick a Tizen package (<b>.wgt</b> or <b>.tpk</b>). It goes to TV-Store on <span class="mono">' + escHtml(ip) + '</span>. Nothing installs until you press <b>Install</b> on the TV screen.</p>' + waiting
-        + '<input type="file" id="f" accept=".wgt,.tpk"><button class="btn" id="b" disabled>Send to the TV</button><div class="bar"><i id="i"></i></div><div class="msg" id="m"></div></div>'
+        + '<body><div class="card"><h1>Send an app to this TV</h1><p>' + (iplugApk() ? 'Pick a Tizen package (<b>.wgt</b> or <b>.tpk</b>) or an Android app (<b>.apk</b>, installed by ' + escHtml(IPLUG.info.name) + ' on the TV).' : 'Pick a Tizen package (<b>.wgt</b> or <b>.tpk</b>).') + ' It goes to TV-Store on <span class="mono">' + escHtml(ip) + '</span>. Nothing installs until you press <b>Install</b> on the TV screen.</p>' + waiting
+        + '<input type="file" id="f" accept="' + (iplugApk() ? '.wgt,.tpk,.apk' : '.wgt,.tpk') + '"><button class="btn" id="b" disabled>Send to the TV</button><div class="bar"><i id="i"></i></div><div class="msg" id="m"></div></div>'
         + '<script>(function(){var f=document.getElementById("f"),b=document.getElementById("b"),m=document.getElementById("m"),bar=document.querySelector(".bar"),i=document.getElementById("i");'
         + 'function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")}'
         + 'f.onchange=function(){b.disabled=!f.files.length;m.textContent=""};'
@@ -2023,10 +2034,21 @@ function iplugChecked(cb) {
 // its update go through that installer. The TV stops TV-Store before it looks at the certificate
 // (selfupdate.js), so a wrong one would cost the running copy.
 function iplugOwnsSelf() { return !!(IPLUG.info && IPLUG.ownsSelf); }
-function iplugType(entry, remoteName) { return entry.kind === 'tpk' || entry.kind === 'wgt' ? entry.kind : /\.tpk$/i.test(String(remoteName || entry.file || '')) ? 'tpk' : 'wgt'; }
+function iplugType(entry, remoteName) { var n = String(remoteName || entry.file || ''); return entry.kind === 'tpk' || entry.kind === 'wgt' || entry.kind === 'apk' ? entry.kind : /\.tpk$/i.test(n) ? 'tpk' : /\.apk$/i.test(n) ? 'apk' : 'wgt'; }
+// Whether an Android app can be installed here at all: only through an installer that takes one.
+function iplugApk() { return iplugOn() && IPLUG.info.types.indexOf('apk') >= 0; }
 // Whether this install goes to the installer unsigned: null when it does not (the usual way then),
 // { err } when it cannot be installed at all, { type } when it does.
 function iplugTakes(entry, remoteName, inFile) {
+    // An Android app (0.3.81): TV-Store cannot sign one, so it goes as it is to an installer that
+    // takes it, whether that installer signs Tizen packages or not, and nowhere else.
+    if (iplugType(entry, remoteName) === 'apk') {
+        if (!iplugApk()) return { err: coded('APK_NEEDS_INSTALLER', 'An Android app (.apk) can only be installed through an installer on this TV that takes Android apps. ' + (iplugOn() ? IPLUG.info.name + ' does not.' : 'None is turned on: see Settings, Plugins.')) };
+        var apkSize = 0;
+        try { apkSize = fs.statSync(inFile).size; } catch (e) {}
+        if (IPLUG.info.maxBytes && apkSize > IPLUG.info.maxBytes) return { err: coded('TOO_LARGE', (entry.name || entry.file || 'This app') + ' is ' + mb(apkSize) + ', and ' + IPLUG.info.name + ' takes packages up to ' + mb(IPLUG.info.maxBytes) + '.') };
+        return { type: 'apk' };
+    }
     if (!iplugSigns()) return null;
     var i = IPLUG.info, type = iplugType(entry, remoteName), mine = haveCerts();
     // A USB drive asked for needs the TV's 9013 installer and a copy signed here.
@@ -2054,20 +2076,22 @@ function installByPlugin(entry, type, inFile, outFile, cb, usual) {
     removeOld(entry, function (err) {
         if (err) { log('install: ' + err.message); return cb(err); }
         if (entry.self) { entry.selfCert = i.name; writeSelfMark(entry); log('self-update: handing TV-Store to ' + i.name + '; the installer stops TV-Store now. Open TV-Store again in a minute'); }
-        log('install: handing to ' + i.name + ' on this TV, which signs it itself' + (i.prompts ? ' and asks on the TV first' : ''));
+        log('install: handing to ' + i.name + ' on this TV, which ' + (type === 'apk' ? 'makes a Tizen package of the Android app' : 'signs it itself') + (i.prompts ? ' and asks on the TV first' : ''));
         var started = Date.now();
         iplugDo('install', { path: inFile, type: type, packageId: entry.packageId, appId: entry.appId, name: entry.name || entry.file, version: entry.toVersion || entry.version, signed: false }, function (err, r) {
             logv('timing: the installer plugin took ' + (Date.now() - started) + ' ms');
             if (entry.self) { if (err) clearSelfMark(); log('self-update: still running after ' + i.name + (err ? ' failed: ' + err.message : ' answered')); if (!err) selfSurvived(); }
             if (err && err.transport) {
-                if (!entry.self && haveCerts()) { log('install: ' + err.message + '; signing it here and going the usual way'); return usual(); }
+                if (!entry.self && type !== 'apk' && haveCerts()) { log('install: ' + err.message + '; signing it here and going the usual way'); return usual(); }
                 log('install: ' + err.message + '; nothing was installed');
                 return entry.self ? finish(err) : cb(err);
             }
             if (err) return finish(err);
             INSTALLER_LAST = 'plugin';
             log('install: installer plugin reply: ' + i.name + ' installed ' + (r.package || entry.packageId || entry.file) + (r.version ? ' ' + r.version : '') + (r.log ? ': ' + shortReply(r.log) : ''));
-            finish(null, { reply: r.log || 'installed', certificate: i.name, level: i.levels.indexOf('partner') >= 0 ? 'partner' : 'public', via: 'plugin', plugin: i.id, installTarget: 'internal', usbConfirmed: null });
+            // An Android app gets its package id from the installer: the file itself names none TV-Store reads.
+            if (type === 'apk' && r.package && tvapps.SAFE_ID.test(r.package)) entry.packageId = r.package;
+            finish(null, { reply: r.log || 'installed', certificate: i.name, level: i.levels.indexOf('partner') >= 0 ? 'partner' : 'public', via: 'plugin', plugin: i.id, installTarget: 'internal', usbConfirmed: null, packageId: entry.packageId || '', version: r.version || '' });
         });
     });
 }

@@ -41,7 +41,7 @@ var installer = {
         levels: ['public', 'partner'],    // with signs: what you can sign
         // author: '<sha-256 of your author certificate, hex>',   with signs: lets TV-Store update itself through you
         prompts: false,                   // true: you ask on the TV's screen before every install or removal
-        types: ['wgt', 'tpk'],
+        types: ['wgt', 'tpk'],            // add 'apk' when you can install an Android app: it then comes as it was sent
         methods: ['install', 'uninstall', 'list'],   // install is required, the other two are yours to offer
         maxBytes: 0,                      // the largest package you take; 0 for no limit
         waitMs: 300000                    // how long TV-Store waits for an install, 30 s to 15 min

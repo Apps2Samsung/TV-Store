@@ -8,6 +8,10 @@ who sent it, what the package calls itself, its hash, then **Install on this TV*
 **Discard**. Nothing installs until OK is pressed on the remote. The file is signed with your
 certificate and installed like a catalog app, without the catalog's hash check (the file is yours).
 
+An Android app (`.apk`, 0.3.81) is taken too, but only while an
+[installer on the TV](plugins.md#an-installer-on-the-tv) that takes Android apps is turned on.
+TV-Store reads and signs nothing of it: that installer gets the file as it was sent.
+
 One file waits at a time (a new one replaces it), at most 400 MB, and it must be a Tizen package
 (a zip with `config.xml` or `tizen-manifest.xml` at its root). The upload page is open to the
 network like the log; the install is not: only the TV-Store screen can start it, with a key the
