@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.77';
+    var VERSION = '0.3.78';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -690,11 +690,11 @@
     }
     // Whether x's build v may go to a drive at all: the switch on, a drive plugged in, and never
     // TV-Store's own update. A .tpk is offered too, with a word that nobody has seen one land there.
-    // A .tpk goes on a drive only on sets that have the part for it. Read from two firmwares, not
-    // seen on a TV: a 2020 set (Tizen 5.5) has it, a 2018 set (Tizen 4.0) hands a .tpk to an installer
-    // that knows no USB drive. Tizen 5.0 was not read, and is held with the older sets. A set whose
-    // version is not known is not held back.
-    function tpkDriveOk() { var n = parseFloat(tvTizen); return !(n > 0 && n < 5.5); }
+    // A .tpk goes on a drive only on sets that have the part for it. Read from three firmwares, not
+    // seen on a TV: a 2019 set (Tizen 5.0) and a 2020 set (Tizen 5.5) have it, a 2018 set (Tizen 4.0)
+    // hands a .tpk to an installer that knows no USB drive. A set whose version is not known is not
+    // held back.
+    function tpkDriveOk() { var n = parseFloat(tvTizen); return !(n > 0 && n < 5); }
     function isTpk(v) { return /\.tpk$/i.test(String((v && v.file) || '')); }
     function usbOffered(x, v) { return !!(settings.usbInstall && usbDrives.length && (!isTpk(v) || tpkDriveOk()) && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.(wgt|tpk)$/i.test(String(v.file || ''))); }
     // The picker for the sheet of x (an app's page, or a file sent in), '' when there is nothing to
@@ -704,7 +704,7 @@
         if (usbPickedFor !== x.key) { installTarget = 'internal'; usbPickedFor = x.key; usbWishFor = wish ? x.key : null; }
         if (installTarget !== 'internal' && !usbDriveByPath(installTarget)) installTarget = 'internal';
         if (can && settings.usbInstall && usbDrives.length && isTpk(v) && !tpkDriveOk() && !usbOffered(x, v))
-            return '<div class="notice info">' + esc('This app is a .tpk. A TV with Tizen ' + tvTizen + ' cannot put a .tpk on a USB drive (that came with Tizen 5.5, the 2020 sets), so it installs on the TV\u2019s storage.') + '</div>';
+            return '<div class="notice info">' + esc('This app is a .tpk. A TV with Tizen ' + tvTizen + ' cannot put a .tpk on a USB drive (that came with Tizen 5.0, the 2019 sets), so it installs on the TV\u2019s storage.') + '</div>';
         if (!can || !usbOffered(x, v)) return '';
         if (usbWishFor === x.key) { installTarget = usbDrives[0].path; usbWishFor = null; }
         var h = '<div class="vhead"><span class="t">Where to install</span><span class="h">OK picks a place</span></div><div class="vbox">'
