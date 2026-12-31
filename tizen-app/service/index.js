@@ -2294,7 +2294,38 @@ function uninstall(b, cb) {
         readTvApps(c, function (err, apps) {
             if (err) { c.end(); return cb(err); }
             var app = tvapps.find(apps, want);
-            if (!app) { c.end(); log('uninstall: ' + want + ' is not on this TV (any more)'); return cb(null, { id: want, gone: true, already: true }); }
+            if (!app) {
+                // Not in the TV's list. Its package manager may still have it: an app like that opens
+                // by id and takes room, and "is not on this TV" would be wrong.
+                var appId = tvapps.SAFE_ID.test(String((b && b.appId) || '')) ? String(b.appId) : want;
+                var pm = platformApp(appId);
+                if (!pm.known || !pm.has) {
+                    c.end();
+                    log('uninstall: ' + want + ' is not in the TV\'s list' + (pm.known ? ', and its package manager does not have ' + appId + ' either' : '; its package manager could not be asked (' + (pm.why || 'no answer') + ')'));
+                    return cb(null, { id: want, gone: true, already: true });
+                }
+                if (tvapps.belongs(appId, OWN_PKG)) { c.end(); return cb(own); }
+                if (tvOwnId(appId) || tvOwnId(want)) { c.end(); return cb(coded('TV_OWN_APP', appId + ' belongs to the TV. TV-Store does not remove it.')); }
+                var ids = [appId, want, tvapps.packageOf(appId)].filter(function (x, i, all) { return tvapps.SAFE_ID.test(x) && all.indexOf(x) === i; });
+                log('uninstall: ' + appId + ' is not in the TV\'s list, but its package manager has it (' + (pm.place || 'no place given') + '); asking the TV to remove ' + ids.join(', then '));
+                return tvapps.removeUnlisted(ids, function (id, done) {
+                    c.shell('0 vd_appuninstall ' + id, function (err, out) {
+                        log('uninstall: vd_appuninstall ' + id + ' reply: ' + (err ? err.message : tvapps.verdict(out).text.slice(0, 200) || 'nothing'));
+                        done(err, out);
+                    }, UNINSTALL_WAIT);
+                }, function () { var p = platformApp(appId); return p.known ? p.has : null; }, function (r) {
+                    c.end();
+                    if (r.gone === true) {
+                        forgetSource(tvapps.packageOf(appId));
+                        log('uninstall: ' + appId + ' is off this TV: its package manager no longer has it (asked for ' + r.asked.join(', ') + ')');
+                        return cb(null, { id: want, gone: true, unlisted: true });
+                    }
+                    log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' : ': the package manager could not be asked again'));
+                    cb(coded('UNINSTALL_FAILED', r.gone === false
+                        ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.'
+                        : 'The TV was asked to remove ' + appId + (r.said ? ' and answered: ' + shortReply(r.said) : '') + '. Whether it is gone could not be read back.'));
+                });
+            }
             if (tvapps.belongs(app.id, OWN_PKG)) { c.end(); return cb(own); }
             var name = app.title || app.id;
             log('uninstall: removing ' + name + ' (' + app.id + ')' + (app.removable ? '' : ', which the TV lists as one of its own (is_removable 0)'));

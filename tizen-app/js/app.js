@@ -106,6 +106,7 @@
     var apps = [];             // what the Settings let through
     var installed = {};        // packageId -> version, from the platform
     var appIds = {};           // application ids the platform lists, exact case
+    var platformApps = [];     // every app the platform lists: { id, pkg, name, version, icon }, for the apps the TV's own list leaves out
     var tvNames = {};          // packageId -> the names its apps have on the TV, for the service's rename check (#84)
     var tvIcons = {};          // application id -> its icon on the TV as a file: address, from the platform (#126)
     // Another app's package id (#84): download URL -> the id a rename gives that file, from the
@@ -1371,11 +1372,12 @@
         try {
             tizen.application.getAppsInfo(function (infos) {
                 var map = {};
-                appIds = {}; tvNames = {}; tvIcons = {};
+                appIds = {}; tvNames = {}; tvIcons = {}; platformApps = [];
                 for (var i = 0; i < infos.length; i++) {
                     var p = infos[i].packageId;
                     if (p) { map[p] = infos[i].version || ''; var n = tvNames[p] || (tvNames[p] = []); if (infos[i].name && n.indexOf(infos[i].name) < 0) n.push(infos[i].name); }
                     if (infos[i].id) appIds[infos[i].id] = true;
+                    if (infos[i].id) platformApps.push({ id: infos[i].id, pkg: p || '', name: infos[i].name || '', version: infos[i].version || '', icon: String(infos[i].iconPath || '') });
                     var ip = infos[i].id ? fileUrl(infos[i].iconPath) : '';
                     if (ip) tvIcons[infos[i].id] = ip;
                 }
@@ -2585,12 +2587,26 @@
             if (p === own || claimOf(p) || gone[p]) return;
             out.push({ key: 'tvapp:' + a.id, other: true, id: a.id, name: a.title || a.id, category: 'other', version: a.version, size: a.size, installed: a.installed, removable: a.removable, appId: appIds.hasOwnProperty(a.id) ? a.id : '' });
         });
+        // The apps the platform has that the TV's own list leaves out: installed, they open by id,
+        // and the TV shows them nowhere. Only against a list that was read. The TV's own software
+        // (its ids, or files on the read-only part) stays out: there are hundreds of those.
+        if (tvApps && !tvAppsError) {
+            var had = {};
+            platformApps.forEach(function (a) {
+                var p = a.pkg || tvAppPkg(a.id);
+                if (TV_OWN.test(a.id) || TV_OWN.test(p) || a.icon.indexOf('/usr/') === 0) return;
+                if (p === own || claimOf(p) || gone[p] || had[p] || tvAppOf(p) || tvAppOf(a.id)) return;
+                had[p] = true;
+                out.push({ key: 'tvapp:' + a.id, other: true, unlisted: true, id: a.id, name: a.name || a.id, category: 'other', version: a.version, size: 0, installed: '', removable: true, appId: a.id });
+            });
+        }
         return out.sort(function (a, b) { return a.removable !== b.removable ? (a.removable ? -1 : 1) : byName(a, b); });
     }
+    var TV_OWN = /^(org\.tizen\.|com\.samsung\.|com\.sec\.|org\.volt\.|com\.samsungtv\.|samsung\.)/i;
     function otherRow(o) {
         return '<div class="lrow f" tabindex="0" data-k="tv:' + esc(o.key) + '" data-tvapp="' + esc(o.key) + '">' + tile(o, 66)
             + '<div class="txt"><div class="nm">' + esc(o.name) + '</div><div class="mt">' + esc([o.version ? 'v' + o.version : '', sizeText(o.size)].filter(Boolean).join(' · ') || o.id) + '</div></div>'
-            + (o.removable ? '' : badge('b-mute', 'Built in')) + CHEV + '</div>';
+            + (o.unlisted ? badge('b-mute', 'Not in the TV\u2019s list') : o.removable ? '' : badge('b-mute', 'Built in')) + CHEV + '</div>';
     }
     function otherPanel(o) {
         return '<div class="panel" id="tvpanel"><div class="phead">' + tile(o, 96) + '<div style="min-width:0"><div class="nm">' + esc(o.name) + '</div><div class="mt">' + esc(o.id) + '</div></div></div>'
@@ -2601,18 +2617,18 @@
             + '<div class="trow"><span class="k">In the catalog</span><span class="v">No</span></div></div>'
             + '<div class="btns" style="margin-top:18px">' + (o.appId ? '<button class="btn f" data-k="tvappopen" data-act="tvappopen">Open</button>' : '')
             + '<button class="btn grow danger f" data-k="tvremove" data-act="tvremove">Uninstall</button></div>'
-            + '<div class="hint" style="text-align:left">' + esc(o.removable ? o.name + ' is not in the catalog, so TV-Store cannot install it again.' : 'The TV lists ' + o.name + ' as one of its own apps. It may not let it go.') + '</div></div>';
+            + '<div class="hint" style="text-align:left">' + esc(o.unlisted ? o.name + ' is installed, but the TV\u2019s own app list does not have it, so the TV\u2019s home screen and Apps menu do not show it. It opens from here.' : o.removable ? o.name + ' is not in the catalog, so TV-Store cannot install it again.' : 'The TV lists ' + o.name + ' as one of its own apps. It may not let it go.') + '</div></div>';
     }
     // What Uninstall on the On the TV page is about: the selected row, whichever kind it is.
     function removeTarget() {
         var x = tvSel, a;
         if (!x) return null;
-        if (x.other) return { id: x.id, name: x.name, tile: x, removable: x.removable, size: x.size, back: false };
+        if (x.other) return { id: x.id, appId: x.appId || '', name: x.name, tile: x, removable: x.removable, size: x.size, back: false };
         if (x.gone) { a = tvAppOf(x.pkg); return x.pkg ? { id: a ? a.id : x.pkg, name: x.name, tile: x, removable: a ? a.removable : true, size: a ? a.size : 0, back: false } : null; }
         if (isSelf(x)) return null;
         var v = x.variants[state(x).variant], pkg = tvPkg(v);
         a = tvAppOf(pkg);
-        return pkg ? { id: a ? a.id : pkg, name: x.name, tile: x, icon: v.icon, removable: a ? a.removable : true, size: a ? a.size : 0, back: true } : null;
+        return pkg ? { id: a ? a.id : pkg, appId: a ? '' : tvAppId(v) || '', name: x.name, tile: x, icon: v.icon, removable: a ? a.removable : true, size: a ? a.size : 0, back: true } : null;
     }
     function removeHtml() {
         var t = sheet.target, st = sheet.state;
@@ -2639,7 +2655,7 @@
         // The token fresh from the service's folder, as before an upload's install: a service that
         // started again has a new one.
         withUploadToken(function () {
-            xhr('POST', '/uninstall', { token: uploadToken, id: me.target.id }, function (err, res) {
+            xhr('POST', '/uninstall', { token: uploadToken, id: me.target.id, appId: me.target.appId || undefined }, function (err, res) {
                 var ok = !err && res && res.ok;
                 me.state = ok ? 'done' : 'failed';
                 me.already = !!(ok && res.result && res.result.already);

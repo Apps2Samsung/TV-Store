@@ -70,4 +70,28 @@ function verdict(reply) {
     return { ok: !/fail|error/i.test(text), gone: false, text: text };
 }
 
-module.exports = { parse: parse, isListing: isListing, belongs: belongs, find: find, packageOf: packageOf, verdict: verdict, SAFE_ID: SAFE_ID };
+// Removing an app the TV's list does not have while its package manager does (a native app has been
+// seen like that: it opens by id, and no list of the TV shows it). The listing cannot say whether it
+// went, so the package manager is asked: has() is true, false, or null when it cannot be asked.
+// ask(id, cb(err, out)) sends the removal for one id; the ids are tried in order until the app is
+// gone. cb({ gone: true | false | null, said, asked }): said is the TV's last answer.
+function removeUnlisted(ids, ask, has, cb, opts) {
+    var every = opts && opts.everyMs >= 0 ? opts.everyMs : 1000, looks = (opts && opts.looks) || 6, said = '', asked = [];
+    (function next(i) {
+        if (i >= ids.length) return cb({ gone: false, said: said, asked: asked });
+        asked.push(ids[i]);
+        ask(ids[i], function (err, out) {
+            said = err ? String(err.message || err) : verdict(out).text;
+            var n = 0;
+            (function look() {
+                var h = has();
+                if (h === false) return cb({ gone: true, said: said, asked: asked });
+                if (h !== true) return cb({ gone: null, said: said, asked: asked });
+                if (++n >= looks) return next(i + 1);
+                setTimeout(look, every);
+            })();
+        });
+    })(0);
+}
+
+module.exports = { removeUnlisted: removeUnlisted, parse: parse, isListing: isListing, belongs: belongs, find: find, packageOf: packageOf, verdict: verdict, SAFE_ID: SAFE_ID };

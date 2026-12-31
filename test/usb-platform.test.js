@@ -59,3 +59,26 @@ srv.listen(PORT, '127.0.0.1', function () {
         }, { platform: function () { return { known: true, has: true, place: DRIVE + '/app2usb/org.native.app/shared/' }; }, log: function (m) { said.push(m); } });
     }, { platform: function (id) { return { known: true, has: installed, place: installed ? DRIVE + '/app2usb/' + id + '/shared/' : '' }; } });
 });
+
+/* Removing an app the TV's list does not have (tvapps.removeUnlisted): the ids are asked in order and
+ * the package manager says whether the app went; the TV's answer alone never counts. */
+var tvapps = require('../tizen-app/service/tvapps.js');
+(function () {
+    function bad(m) { console.error('FAIL: ' + m); process.exit(1); }
+    var sent = [], there = true;
+    // 1. Goes on the second id.
+    tvapps.removeUnlisted(['org.app.one', 'orgapp'], function (id, done) { sent.push(id); if (id === 'orgapp') there = false; done(null, 'uninstall completed'); },
+        function () { return there; }, function (r) {
+            if (r.gone !== true || sent.join(',') !== 'org.app.one,orgapp' || r.asked.join(',') !== sent.join(',')) bad('second id: ' + JSON.stringify(r) + ' ' + sent);
+            // 2. Stays: every id asked, the TV's answer kept, not called gone though it said completed.
+            var sent2 = [];
+            tvapps.removeUnlisted(['a.b', 'a'], function (id, done) { sent2.push(id); done(null, 'uninstall completed'); }, function () { return true; }, function (r2) {
+                if (r2.gone !== false || sent2.length !== 2 || r2.said !== 'uninstall completed') bad('stays: ' + JSON.stringify(r2));
+                // 3. A package manager that cannot be asked again: not called gone, not called kept.
+                tvapps.removeUnlisted(['a.b'], function (id, done) { done(new Error('closed')); }, function () { return null; }, function (r3) {
+                    if (r3.gone !== null || r3.said !== 'closed') bad('cannot ask: ' + JSON.stringify(r3));
+                    console.log('PASS: an unlisted app is removed by the package manager\'s word, id after id');
+                });
+            }, { everyMs: 0, looks: 2 });
+        }, { everyMs: 0, looks: 2 });
+})();
