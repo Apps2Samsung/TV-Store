@@ -71,7 +71,7 @@ function on(next) {
             p.settle(function () {
                 html = p.html('page');
                 if (/\bplug\b/.test(p.el('app').className)) fail('RETURN left the colours on');
-                if (html.indexOf('data-row="hubs"') < 0 || !/Good (morning|afternoon|evening)/.test(html)) fail('RETURN did not go back to the store');
+                if (html.indexOf('data-row="hubs"') < 0 || html.indexOf('class="hero slim"') < 0) fail('RETURN did not go back to the store');
                 // The runtime is not on the TV: the plugin's own words for that.
                 var q = make({ plugins: [entry(FORGE, 'catalog', true)], installed: { A2STVStore: '0.0.0' } });
                 q.settle(function () {

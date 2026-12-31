@@ -36,7 +36,7 @@ p.settle(function () {
     if (pop.indexOf('did not land') < 0 || pop.indexOf('data-act="selflater"') < 0 || count(pop, '<button') !== 1) fail('an update that did not land is not asked about with one answer: ' + pop);
     if (p.el('pop').className !== 'pop on') fail('the question does not show');
     if (html.indexOf('class="notice') >= 0) fail('the store still shows a notice about TV-Store itself');
-    if (!/Good (morning|afternoon|evening)/.test(html)) fail('the greeting made way for a notice');
+    if (html.indexOf('class="hero slim"') < 0) fail('the Selected strip made way for a notice');
     // Icons: the catalog's own where it has one, else the one on the TV.
     var moon = html.slice(html.indexOf('data-app="p:moonfin"')), lite = html.slice(html.indexOf('data-app="p:litefin"')), tube = html.slice(html.indexOf('data-app="p:tizentube"'));
     moon = moon.slice(0, moon.indexOf('class="nm"')); lite = lite.slice(0, lite.indexOf('class="nm"')); tube = tube.slice(0, tube.indexOf('class="nm"'));

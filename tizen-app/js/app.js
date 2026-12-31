@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.81';
+    var VERSION = '0.3.82';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -625,6 +625,7 @@
     var query = '';
     var hover = null;          // the app under the focus on the store page (the Selected card)
     var tvSel = null;          // the app selected on the On the TV page
+    var tvSelAuto = true;      // the page picked it, not the remote
     var sheet = null;          // { mode: 'app'|'job'|'settings', app, v, all }
     var job = null;            // the running or last install
     var queue = [];            // apps still to update after the current job ("Update all")
@@ -773,7 +774,7 @@
         if (usbPickedFor !== x.key) { installTarget = 'internal'; usbPickedFor = x.key; usbWishFor = wish ? x.key : null; }
         if (installTarget !== 'internal' && !usbDriveByPath(installTarget)) installTarget = 'internal';
         if (can && settings.usbInstall && usbDrives.length && isTpk(v) && !tpkDriveOk() && !usbOffered(x, v))
-            return '<div class="notice info">' + esc('This app is a .tpk. A TV with Tizen ' + tvTizen + ' cannot put a .tpk on a USB drive (that came with Tizen 5.0, the 2019 sets), so it installs on the TV\u2019s storage.') + '</div>';
+            return '<div class="notice info">' + esc('Installs on the TV\u2019s storage: a TV with Tizen ' + tvTizen + ' cannot put a .tpk on a USB drive.') + '</div>';
         if (!can || !usbOffered(x, v)) return '';
         if (usbWishFor === x.key) { installTarget = usbDrives[0].path; usbWishFor = null; }
         var h = '<div class="vhead"><span class="t">Where to install</span><span class="h">OK picks a place</span></div><div class="vbox">'
@@ -2390,7 +2391,9 @@
     }
     function card(x, where) {
         return '<div class="card f' + (x.needsHead || tooNew(x) ? ' dim' : '') + '" tabindex="0" data-k="card:' + where + ':' + esc(x.key) + '" data-app="' + esc(x.key) + '">'
-            + tile(x, 68) + '<div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(subline(x)) + '</div><div class="badges">' + cardBadges(x) + '</div></div>';
+            + tile(x, 68) + '<div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(x.description || subline(x)) + '</div><div class="badges">'
+            // What the app is, not its version (the Selected strip has that).
+            + cardBadges(x) + (x.variants.length > 1 ? badge('b-mute', x.variants.length + ' variants') : '') + '</div></div>';
     }
     // A pinned build's card (#29): the build's own label and state, and OK opens the sheet on it.
     function pinCard(x, i) {
@@ -2567,7 +2570,7 @@
         // The Selected card stays put (with the greeting and the chips) and the rows scroll under it,
         // so the description of the app under the remote always shows.
         if (!query) {
-            h += '<div class="hero"><div class="greet">' + (lead || '<h1>' + greeting() + '</h1><p>Everything here installs straight onto this TV. Pick an app, press OK, and it shows up in your Apps row in about a minute.</p>') + '</div>' + SEL + '</div>';
+            h += '<div class="hero' + (lead ? '' : ' slim') + '"><div class="greet">' + (lead || '') + '</div>' + SEL + '</div>';
             sel = selCard(hover);
             var space = spacePlug(), hubPlugs = plugsOn().filter(function (e) { return plugApps(e).length; });
             var cats = CATEGORY_ORDER.filter(function (c) { return !plugOfCat(c) && apps.some(function (x) { return x.category === c; }); });
@@ -2665,6 +2668,9 @@
             if (view !== 'tv' || sheet) return;
             var at = document.activeElement && document.activeElement.getAttribute('data-k');
             renderPage();
+            // The list brought an app it leaves out to the top, and nobody had picked a row yet: the
+            // focus goes with the selection, or the row that had it would take the selection back.
+            if (tvSelAuto && tvSel && at && at.indexOf('tv:') === 0) at = 'tv:' + tvSel.key;
             if (document.activeElement !== searchEl) focusKey(at) || focusFirst();
         }, null, 45000);
     }
@@ -2740,18 +2746,19 @@
         var h = '<div class="shd">' + tile(t.tile, 88, t.icon) + '<div style="min-width:0"><div class="nm">' + esc(t.name) + '</div><div class="mt">' + esc(t.id + (sizeText(t.size) ? ' · ' + sizeText(t.size) : '')) + '</div></div></div>';
         if (st === 'busy') return h + '<div class="waiting"><span class="spin"></span>' + esc('Removing ' + t.name + ' from this TV…') + '</div><div class="sfoot"><div class="hint">This takes a few seconds.</div></div>';
         if (st === 'done') return h + '<div class="notice info">' + esc(t.name + (sheet.already ? ' was no longer on this TV.' : ' is off this TV.') + (!sheet.already && sizeText(t.size) ? ' That frees ' + sizeText(t.size) + '.' : '')
-            + (t.unlisted ? ' The TV\u2019s own app list did not have it. Installing it again puts it there, so the TV\u2019s home screen and Apps menu show it.' : '')) + '</div>'
-            + '<div class="sfoot"><div class="btns">' + (t.unlisted ? '<button class="btn f" data-k="removeagain" data-act="removeagain">Install again</button>' : '') + '<button class="btn grow f" data-k="close" data-act="close" data-default>Back</button></div><div class="hint">RETURN goes back.</div></div>';
+            + (t.unlisted ? ' Install it again and the TV\u2019s home screen and Apps menu show it.' : '')) + '</div>'
+            + '<div class="sfoot"><div class="btns">' + (t.unlisted ? '<button class="btn primary grow f" data-k="removeagain" data-act="removeagain" data-default>Install again</button><button class="btn f" data-k="close" data-act="close">Back</button>' : '<button class="btn grow f" data-k="close" data-act="close" data-default>Back</button>') + '</div><div class="hint">RETURN goes back.</div></div>';
+        // Code 132: the TV's app service has no record of the app, so nothing was removed, and an
+        // install is what writes the record (the same in the 2018, 2019 and 2020 firmware). Said in
+        // two sentences with the install as the way on, for a catalog app, which TV-Store can
+        // install; the TV's whole answer is in the log.
+        if (st === 'failed' && t.unlisted && /Code 132\b/.test(sheet.error || '')) return h + '<div class="sdesc">' + esc('The TV could not remove ' + t.name + '.') + '</div><div class="notice">' + esc('Its own app list does not have this app, so it has nothing to remove. Install ' + t.name + ' again first: that puts it in the list, and after that it can be removed.') + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="removeagain" data-act="removeagain" data-default>Install again</button><button class="btn f" data-k="removeyes" data-act="removeyes">Try again</button><button class="btn f" data-k="close" data-act="close">Cancel</button></div><div class="hint">Code 132. The TV\u2019s full answer is in the TV-Store log.</div></div>';
         h += '<div class="sdesc">' + esc('Uninstall ' + t.name + ' from this TV? The app goes, with everything it keeps on the TV: sign-ins, settings and downloads.') + '</div>';
         if (!t.removable) h += '<div class="notice">' + esc('The TV lists ' + t.name + ' as one of its own apps. It may refuse to remove it. If it does remove it, TV-Store cannot put it back: it would have to come from the TV\u2019s own Apps store again.') + '</div>';
         else h += '<div class="notice info">' + esc(t.back ? 'You can install it again from the store.' : t.name + ' is not in the catalog, so TV-Store cannot install it again.') + '</div>';
         if (st === 'failed') h += '<div class="notice bad">' + esc(sheet.error) + '</div>';
-        // Code 132: the TV's app service has no record of the app, so nothing was removed, and an
-        // install is what writes the record (the same in the 2018, 2019 and 2020 firmware). Offered
-        // for a catalog app, which TV-Store can install.
-        var again = st === 'failed' && t.unlisted && /Code 132\b/.test(sheet.error || '');
         return h + '<div class="sfoot"><div class="btns"><button class="btn grow danger f" data-k="removeyes" data-act="removeyes">' + (st === 'failed' ? 'Try again' : 'Uninstall') + '</button>'
-            + (again ? '<button class="btn f" data-k="removeagain" data-act="removeagain">Install again</button>' : '')
             + '<button class="btn f" data-k="close" data-act="close" data-default>Cancel</button></div><div class="hint">RETURN goes back without removing anything.</div></div>';
     }
     function askRemove() {
@@ -2777,9 +2784,9 @@
                     setInstalled(map);
                     if (ok && tvApps) tvApps = tvApps.filter(function (a) { return a.id !== me.target.id && tvAppPkg(a.id) !== me.target.id; });
                     // The row is gone: back from the sheet goes to the list, not to the next app's Uninstall.
-                    if (ok) { tvSel = null; returnFocus = null; }
+                    if (ok) { tvSel = null; tvSelAuto = true; returnFocus = null; }
                     renderHeader(); pushStore();
-                    if (sheet === me) { renderSheet(true); if (!ok) focusKey('close'); }
+                    if (sheet === me) { renderSheet(true); if (!ok) focusKey('removeagain') || focusKey('close'); }
                     else { toast(ok ? me.target.name + ' is off this TV.' : 'Could not remove ' + me.target.name + ': ' + me.error); if (!sheet) { renderPage(); focusFirst(); } }
                     loadTvApps(true);
                 });
@@ -2814,6 +2821,9 @@
             : '<button class="btn grow f" data-k="close" data-act="close" data-default>Back</button>') + '</div><div class="hint">RETURN goes back.</div></div>';
         return h;
     }
+    // A catalog app that is installed while the TV's own list, which was read, does not have it: the
+    // TV's home screen and Apps menu do not show it, and installing it again writes the record.
+    function notListed(x) { if (isSelf(x) || !tvApps || tvAppsError) return false; var p = tvPkg(x.variants[state(x).variant]); return !!p && !tvAppOf(p); }
     function tvRow(x) {
         var st = state(x), v = x.variants[st.variant];
         var inCat = ' in ' + (x.source === 'official' ? 'the catalog' : x.sourceName);
@@ -2822,7 +2832,7 @@
         var mt = st.update ? 'v' + st.version + ' installed · v' + st.latest + inCat + (which ? ' (' + which + ')' : '') : (st.unknown ? 'Version not known · v' + st.latest + inCat : 'v' + (st.version || v.version)) + (x.variants.length > 1 ? ' · ' + (st.known ? v.label : 'variant not known') : '') + (sourcesOn() ? ' · ' + x.sourceName : '');
         return '<div class="lrow f" tabindex="0" data-k="tv:' + esc(x.key) + '" data-app="' + esc(x.key) + '">' + tile(x, 66, v.icon)
             + '<div class="txt"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(mt) + '</div></div>'
-            + (isPinned(x, st.variant) ? badge('b-pin', 'Pinned') : '') + (st.update ? badge('b-warn', 'Update') : st.unknown ? badge('b-mute', 'Version not known') : badge('b-ok', 'Up to date')) + CHEV + '</div>';
+            + (isPinned(x, st.variant) ? badge('b-pin', 'Pinned') : '') + (notListed(x) ? badge('b-warn', 'Not in the TV\u2019s list') : st.update ? badge('b-warn', 'Update') : st.unknown ? badge('b-mute', 'Version not known') : badge('b-ok', 'Up to date')) + CHEV + '</div>';
     }
 
     // What the page lists besides the catalog's apps, as it was last built: focus() looks a row up
@@ -2839,7 +2849,9 @@
         var every = onTv(), everyGone = goneOnTv(), everyOther = otherOnTv();
         tvGoneNow = everyGone; tvOtherNow = everyOther;
         var all = !q ? every : every.filter(function (x) { return has(x.name) || has(x.description) || has(x.author); });
-        var ups = all.filter(function (x) { return state(x).update; }), ok = all.filter(function (x) { return !state(x).update; });
+        // Apps the TV's own list leaves out stand first, in a group of their own: installing one again is what repairs it.
+        var unl = all.filter(notListed);
+        var ups = all.filter(function (x) { return state(x).update && unl.indexOf(x) < 0; }), ok = all.filter(function (x) { return !state(x).update && unl.indexOf(x) < 0; });
         var gone = !q ? everyGone : everyGone.filter(function (g) { return has(g.name); });
         var other = !q ? everyOther : everyOther.filter(function (o) { return has(o.name) || has(o.id); });
         var mine = other.filter(function (o) { return o.removable; }), builtIn = other.filter(function (o) { return !o.removable; });
@@ -2847,9 +2859,11 @@
         if (tvSel && tvSel.other) tvSel = other.filter(function (o) { return o.key === tvSel.key; })[0] || null;
         // TV-Store itself updates from a head (#41); an app that needs a certificate level this TV lacks waits too (#50).
         var doable = ups.filter(function (x) { var s = state(x), uv = x.variants[s.variant]; return !isSelf(x) && !signPlan(uv).missing && !settingsBlock(x, uv, s); });
-        if (!tvSel || (!tvSel.gone && !tvSel.other && all.indexOf(tvSel) < 0)) tvSel = ups[0] || ok[0] || gone[0] || mine[0] || builtIn[0] || null;
+        // The TV's own list comes after the page: an app it leaves out takes the selection nobody made.
+        if (tvSelAuto && unl.length && unl.indexOf(tvSel) < 0) tvSel = null;
+        if (!tvSel || (!tvSel.gone && !tvSel.other && all.indexOf(tvSel) < 0)) { tvSelAuto = true; tvSel = unl[0] || ups[0] || ok[0] || gone[0] || mine[0] || builtIn[0] || null; }
         var found = all.length + gone.length + other.length;
-        var h = '<div class="tvtop"><div><h1>Your apps</h1><p>' + (q
+        var h = '<div class="tvtop"><div><h1>On the TV</h1><p>' + (q
             ? esc(found ? found + (found === 1 ? ' app on this TV matches' : ' apps on this TV match') + ' \u201c' + query + '\u201d. RETURN shows them all again.' : 'Nothing on this TV matches \u201c' + query + '\u201d.')
             : (all.length
                 ? all.length + (all.length === 1 ? ' catalog app is' : ' catalog apps are') + ' on this TV. ' + (ups.length ? (ups.length === 1 ? 'One has' : ups.length + ' have') + ' a newer version in the catalog.' : 'All up to date.')
@@ -2866,6 +2880,7 @@
         h += listNote;
         if (!found) { tvHtml = null; pageEl.innerHTML = h + '<div class="empty">' + (q ? 'RETURN shows every app on this TV again.' : 'Install something from the store and it shows up here, with its updates.') + '</div>'; return; }
         h += '<div class="tvcols"><div class="tvlist vscroll">';
+        if (unl.length) h += '<div class="glabel warn">Not in the TV\u2019s list<span class="n">' + unl.length + '</span></div><div class="group">' + unl.map(tvRow).join('') + '</div>';
         if (ups.length) h += '<div class="glabel warn">Updates<span class="n">' + ups.length + '</span></div><div class="group">' + ups.map(tvRow).join('') + '</div>';
         if (ok.length) h += '<div class="glabel">Up to date<span class="n">' + ok.length + '</span></div><div class="group">' + ok.map(tvRow).join('') + '</div>';
         if (gone.length) h += '<div class="glabel warn">Removed from the catalog<span class="n">' + gone.length + '</span></div><div class="group">' + gone.map(goneRow).join('') + '</div>';
@@ -2897,9 +2912,10 @@
             + '<div class="table kv" style="margin-top:0"><div class="trow"><span class="k">Installed</span><span class="v">' + esc(st.unknown ? 'Not known' : 'v' + st.version) + '</span></div>'
             + (sourcesOn() ? '<div class="trow"><span class="k">Source</span><span class="v">' + esc(x.sourceName) + '</span></div>' : '')
             + '<div class="trow"><span class="k">' + (x.source === 'official' ? 'In the catalog' : 'In ' + esc(x.sourceName)) + '</span><span class="v"' + (st.update ? ' style="color:#F0A020"' : '') + '>v' + esc(st.latest || v.version) + '</span></div>'
-            + (x.variants.length > 1 ? '<div class="trow"><span class="k">Variant</span><span class="v">' + esc(st.known ? v.label + (st.byPin ? ' · pinned' : '') : 'Not known: the builds share one package') + '</span></div>' : '') + '</div>'
+            + (notListed(x) ? '<div class="trow"><span class="k">In the TV\u2019s own list</span><span class="v" style="color:#F0A020">No</span></div>' : '') + (x.variants.length > 1 ? '<div class="trow"><span class="k">Variant</span><span class="v">' + esc(st.known ? v.label + (st.byPin ? ' · pinned' : '') : 'Not known: the builds share one package') + '</span></div>' : '') + '</div>'
             + '<div class="btns" style="margin-top:18px">';
         if (st.update && st.known && !v.needsHead && fits(v) && (!isSelf(x) || selfCan(x)) && armed() && !signPlan(v).missing && !settingsBlock(x, v, st)) h += '<button class="btn primary grow f" data-k="tvupd" data-act="tvupd">Update</button>';
+        else if (notListed(x)) h += '<button class="btn primary grow f" data-k="tvsheet" data-act="tvsheet">Install again</button>';
         else h += '<button class="btn grow f" data-k="tvsheet" data-act="tvsheet">Details</button>';
         if (v.appId) h += '<button class="btn f" data-k="tvopen" data-act="tvopen">Open</button>';
         // Pin (#102): the build on the TV goes to the Pinned row on the home screen too.
@@ -2908,7 +2924,8 @@
         if (!isSelf(x)) h += '<button class="btn danger f" data-k="tvremove" data-act="tvremove">Uninstall</button>';
         h += '</div>';
         var mvp = movedInfo(x);
-        if (mvp && !mvp.done) h += '<div class="hint" style="text-align:left">' + esc(x.name + ' moved to ' + (mvp.source ? '\u2018' + mvp.source.name + '\u2019' : mvp.domain) + '. Open Details to keep getting its updates.') + '</div>';
+        if (notListed(x)) h += '<div class="notice" style="margin:16px 0 0">' + esc(x.name + ' is installed, but the TV\u2019s home screen and Apps menu do not show it. Install it again to put it back there. Until then it opens from here.') + '</div>';
+        else if (mvp && !mvp.done) h += '<div class="hint" style="text-align:left">' + esc(x.name + ' moved to ' + (mvp.source ? '\u2018' + mvp.source.name + '\u2019' : mvp.domain) + '. Open Details to keep getting its updates.') + '</div>';
         else if (st.update && isSelf(x)) h += '<div class="hint" style="text-align:left">' + esc(selfCan(x) ? SELF_TRY : SELF_HOW) + '</div>';
         else if (st.update && v.needsHead) h += '<div class="hint" style="text-align:left">' + esc(x.name + ' ' + v.needsHead + ': update it with Apps2Samsung on a phone or PC.') + '</div>';
         else if (st.update && settingsBlock(x, v, st)) h += '<div class="hint" style="text-align:left">' + esc(settingsBlock(x, v, st) + ' Open Details for how to fill them in.') + '</div>';
@@ -3046,14 +3063,14 @@
         if (st.installed && x.variants[st.variant].appId) h += '<button class="btn f" data-k="open" data-act="open">Open</button>';
         // Pin this build to the top of the store (#29); for a one-build app the button pins the app.
         h += '<button class="btn f" data-k="pin" data-act="pin">' + (isPinned(x, sheet.v) ? 'Unpin' : 'Pin') + '</button>';
-        if (st.installed && !st.known && x.variants.length > 1) h = h.replace('<div class="sfoot">', '<div class="notice">' + esc('Your TV has ' + x.name + (st.version ? ' v' + st.version : '') + ', but every build of it uses the same package, so TV-Store cannot tell which one. Pick yours above to reinstall or update it, or pin it so TV-Store knows.') + '</div><div class="sfoot">');
+        if (st.installed && !st.known && x.variants.length > 1) h = h.replace('<div class="sfoot">', '<div class="notice">' + esc('Your TV has ' + x.name + (st.version ? ' v' + st.version : '') + ', but TV-Store cannot tell which build. Pick yours above.') + '</div><div class="sfoot">');
         if (st.installed && st.unknown && !me) h = h.replace('<div class="sfoot">', '<div class="notice">' + esc(WEB_UNKNOWN) + '</div><div class="sfoot">');
         // Came from a phone or PC (TV-Store never installed this package): the TV keeps that device's
         // certificate, and an update from here may need the old copy removed first (#44).
         var fromHead = can && st.installed && v.packageId && !installedFile.hasOwnProperty(tvPkg(v));
         // With more than one build the line names the picked one (#185): Right from a row far down
         // the list goes to Install while the picked row has scrolled out of sight.
-        h += '</div><div class="hint">' + (fromHead ? esc(x.name + ' was installed from a phone or PC. TV-Store signs with the certificate that installed it when that phone or PC armed this TV; otherwise it offers to remove the old copy first. RETURN goes back to the store.') : can ? (x.variants.length > 1 ? esc('Installs ' + v.label + '. RETURN goes back.') : 'Takes about a minute. RETURN goes back to the store.') : 'RETURN goes back to the store.') + '</div></div>';
+        h += '</div><div class="hint">' + (fromHead ? esc('Installed from a phone or PC. RETURN goes back.') : can ? (x.variants.length > 1 ? esc('Installs ' + v.label + '. RETURN goes back.') : 'Takes about a minute. RETURN goes back to the store.') : 'RETURN goes back to the store.') + '</div></div>';
         return h;
     }
 
@@ -3927,15 +3944,15 @@
         }
         if (el.getAttribute && el.getAttribute('data-app') && view === 'tv' && !sheet) {
             var y = byKey(el.getAttribute('data-app'));
-            if (y && y !== tvSel) { tvSel = y; showPanel(tvPanel(y)); }
+            if (y && y !== tvSel) { tvSel = y; tvSelAuto = false; showPanel(tvPanel(y)); }
         }
         if (el.getAttribute && el.getAttribute('data-gone') && view === 'tv' && !sheet) {
             var gk = el.getAttribute('data-gone');
-            if (!tvSel || tvSel.key !== gk) { var gs = tvRowOf(tvGoneNow, gk); if (gs) { tvSel = gs; showPanel(tvPanel(gs)); } }
+            if (!tvSel || tvSel.key !== gk) { var gs = tvRowOf(tvGoneNow, gk); if (gs) { tvSel = gs; tvSelAuto = false; showPanel(tvPanel(gs)); } }
         }
         if (el.getAttribute && el.getAttribute('data-tvapp') && view === 'tv' && !sheet) {
             var ok = el.getAttribute('data-tvapp');
-            if (!tvSel || tvSel.key !== ok) { var os = tvRowOf(tvOtherNow, ok); if (os) { tvSel = os; showPanel(tvPanel(os)); } }
+            if (!tvSel || tvSel.key !== ok) { var os = tvRowOf(tvOtherNow, ok); if (os) { tvSel = os; tvSelAuto = false; showPanel(tvPanel(os)); } }
         }
     }
     // Give the element the focus without the browser scrolling to it: a TV browser brings a focused

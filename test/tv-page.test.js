@@ -25,7 +25,10 @@ p.settle(function () {
     p.press('tabTv');
     p.settle(function () {
         var html = p.html('page');
-        eq(rows(html), ['p:moonfin', 'p:litefin', 'tvapp:OtherPkg01.App', 'tvapp:org.tizen.primevideo'], 'the page without a search');
+        // Litefin is installed while the TV's own list does not have it: first, in a group of its own, and marked.
+        eq(rows(html), ['p:litefin', 'p:moonfin', 'tvapp:OtherPkg01.App', 'tvapp:org.tizen.primevideo'], 'the page without a search');
+        if (html.indexOf('Not in the TV\u2019s list<span class="n">1</span>') < 0) fail('no group for the app the TV\'s list leaves out');
+        if (html.indexOf('data-act="tvsheet">Install again') < 0 || html.indexOf('In the TV\u2019s own list') < 0) fail('the panel of the app the TV\'s list leaves out does not offer Install again');
         if (html.indexOf('data-act="updall"') < 0) fail('Update is offered at the top without a search');
 
         // By name, in every group.
@@ -40,7 +43,7 @@ p.settle(function () {
 
             p.type('fin');
             p.settle(function () {
-                eq(rows(p.html('page')), ['p:moonfin', 'p:litefin'], 'a search for "fin": the catalog\'s apps on the TV');
+                eq(rows(p.html('page')), ['p:litefin', 'p:moonfin'], 'a search for "fin": the catalog\'s apps on the TV');
                 // By its id, for an app that is not in the catalog.
                 p.type('otherpkg');
                 p.settle(function () {

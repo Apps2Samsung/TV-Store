@@ -158,7 +158,7 @@ test('a .tpk on a set older than Tizen 5.0: no drive to pick, and a word why', f
         p.press('', { 'data-app': N });
         p.settle(function () {
             hasNot(p.html('sheet'), 'Where to install', 'the sheet of a .tpk on Tizen 4.0');
-            has(p.html('sheet'), 'A TV with Tizen 4.0 cannot put a .tpk on a USB drive', 'the sheet of a .tpk on Tizen 4.0');
+            has(p.html('sheet'), 'a TV with Tizen 4.0 cannot put a .tpk on a USB drive', 'the sheet of a .tpk on Tizen 4.0');
             done();
         });
     });
