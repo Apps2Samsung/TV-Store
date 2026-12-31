@@ -355,6 +355,29 @@
   .foot span{margin-right:28px;white-space:nowrap}
   .foot b{font-weight:600;color:#F4F7FB}
   .foot .dev{margin:0 0 0 auto}
+  /* Read from a sofa: the small lines a size up. */
+  .card .mt{font-size:18px}
+  .card .badge,.lrow .badge{font-size:16px}
+  .hint{font-size:19px}
+  .foot{font-size:19px}
+  .lrow .mt{font-size:20px}
+  .notice{font-size:20px}
+  .selok{font-size:19px}
+  /* Settings: one line per option; the one that has the focus shows all of it. */
+  .oh{font-size:19px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+  .opt:focus .oh{display:block}
+  /* The store without a greeting: the selected app is one strip across, and the room that frees
+     goes to the cards, which say what an app is in two lines. */
+  .hero.slim .greet{display:none}
+  .hero.slim .selcard{width:auto;flex:1;height:132px;padding:0 26px}
+  .hero.slim .selcard .tile{width:76px !important;height:76px !important;font-size:34px !important}
+  .hero.slim .selcard .eyebrow{display:none}
+  .hero.slim .selname{font-size:28px;margin-top:0;line-height:34px;height:34px}
+  .hero.slim .seldesc{height:26px;-webkit-line-clamp:1;margin-top:2px}
+  .hero.slim .selcard .badges{margin-top:6px}
+  .hero.slim{margin-bottom:22px}
+  .card{height:250px}
+  .card .mt{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3;height:47px}
 </style>
 <style id="plugstyle"></style>
 </head>
@@ -365,7 +388,7 @@
     <div class="brand">Apps2Samsung <span class="dot">&middot;</span> TV-Store</div>
     <div class="hright">
       <input class="search f" id="search" type="text" placeholder="Search apps" aria-label="Search apps">
-      <div class="pillbtn f" id="tabInstall" tabindex="0"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#9FB0C6" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Install</div>
+      <div class="pillbtn f" id="tabInstall" tabindex="0"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#9FB0C6" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Store</div>
       <div class="pillbtn f" id="tabTv" tabindex="0"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#9FB0C6" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>On the TV<span class="count" id="updCount" style="display:none"></span></div>
       <div class="pillbtn icon f" id="gear" tabindex="0" aria-label="Settings"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#9FB0C6" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>
       <div class="state mute" id="state"><i></i><span id="stateText">Starting</span></div>

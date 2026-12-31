@@ -105,9 +105,9 @@ test('a catalog app the TV\'s list leaves out: once removed, the sheet offers to
         p.press('', { 'data-act': 'removeyes' });
         p.settle(function () {
             has(p.html('sheet'), 'Moonfin is off this TV.', 'the outcome');
-            has(p.html('sheet'), 'Installing it again puts it there', 'why install again');
-            has(p.html('sheet'), 'data-act="removeagain">Install again', 'the offer');
-            has(p.html('sheet'), 'data-act="close" data-default>Back', 'Back keeps the focus');
+            has(p.html('sheet'), 'Install it again and the TV', 'why install again');
+            has(p.html('sheet'), 'data-act="removeagain" data-default>Install again', 'the offer, as the main button');
+            has(p.html('sheet'), 'data-act="close">Back', 'Back is the other button');
             p.press('', { 'data-act': 'removeagain' });
             p.settle(function () {
                 has(p.html('sheet'), 'Moonfin', 'the app\'s own sheet');
@@ -126,8 +126,9 @@ test('code 132 for a catalog app the TV\'s list leaves out: nothing removed, Ins
         p.press('', { 'data-act': 'tvremove' });
         p.press('', { 'data-act': 'removeyes' });
         p.settle(function () {
-            has(p.html('sheet'), 'Code 132 means', 'the TV\'s answer explained');
-            has(p.html('sheet'), 'data-act="removeagain">Install again', 'the offer');
+            has(p.html('sheet'), 'Its own app list does not have this app', 'the TV\'s answer in plain words');
+            if (p.html('sheet').indexOf('Code 132 means') >= 0) fail('the sheet still shows the TV\'s whole answer');
+            has(p.html('sheet'), 'data-act="removeagain" data-default>Install again', 'the offer, as the main button');
             done();
         });
     });
