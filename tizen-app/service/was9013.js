@@ -20,7 +20,11 @@
  * answers that are known (a refusal, an outright success) and calls the rest 'unknown'. An unknown
  * answer is checked against the daemon's own app list: an app that was not there before and shows up
  * within CONFIRM_MS is installed; one that never shows up is not, and the install path in index.js then
- * falls back to the TV's own storage. ES5, for the TV's Node 4.4.3.
+ * falls back to the TV's own storage. The app list is the app service's own; the TV's package manager
+ * keeps another, and a native app has been seen in that one alone (a 2018 set, three .tpk that open by
+ * id while no list of the TV shows them). So where the caller can ask the package manager
+ * (opts.platform), an app that was not there before and is there after counts as installed too.
+ * ES5, for the TV's Node 4.4.3.
  */
 'use strict';
 var http = require('http');
@@ -33,6 +37,8 @@ var CALLER = process.env.A2S_WAS9013_CALLER || 'com.samsung.tv.store';
 var TMP_DIR = process.env.A2S_WAS9013_TMP || '/tmp';
 var TIMEOUT_MS = 5 * 60 * 1000;
 var MAX_BODY = 256 * 1024;
+// How long the app list still gets once the package manager has the app, before that alone settles it.
+var PLATFORM_GRACE_MS = parseInt(process.env.A2S_WAS9013_PLATFORM_GRACE_MS || '20000', 10);
 // How long an answer nobody can read is given to show up in the app list, and how often that is asked.
 var CONFIRM_MS = parseInt(process.env.A2S_WAS9013_CONFIRM_MS || '90000', 10);
 var CONFIRM_EVERY_MS = parseInt(process.env.A2S_WAS9013_CONFIRM_EVERY_MS || '3000', 10);
@@ -107,6 +113,11 @@ function under(file, dir) {
 // but only when the app list can tell whether it arrived: the daemon may not be able to read the
 // drive, and an answer nobody can check would then pass for an install. When the daemon does not take
 // it from the drive, the copy in /tmp is tried as before. opts.log gets a line per try that failed.
+//
+// opts.platform(appId) asks the TV's package manager: { known, has, place }, known false when it
+// cannot be asked. An app it did not have before and has after is installed, whatever the app list
+// says: the answer is then 'ok', not confirmed, with how.platform true and how.place where it is.
+// An app it had before proves nothing either way; how.hadBefore then says so on a try that failed.
 function installApp(appId, outFile, installPath, cb, opts) {
     opts = opts || {};
     var types = opts.appTypes && opts.appTypes.length ? opts.appTypes.slice() : [0];
@@ -114,8 +125,16 @@ function installApp(appId, outFile, installPath, cb, opts) {
     // How long the app gets to show up in the TV's list (opts.confirmMs: the caller knows the
     // package's size, and a big one takes the TV minutes). opts.onWait(ms) hears when a wait starts.
     var wait = opts.confirmMs > 0 ? opts.confirmMs : CONFIRM_MS;
+    function ask() {
+        var none = { known: false, has: false, place: '' };
+        if (typeof opts.platform !== 'function') return none;
+        try { var p = opts.platform(appId); return p && p.known ? { known: true, has: !!p.has, place: String(p.place || '') } : none; } catch (e) { return none; }
+    }
+    var had = ask();
     listed(appId, function (before) {
         var checkable = before.known && !before.has;
+        var hadBefore = had.known && had.has && checkable;
+        if (hadBefore) say('the TV\'s package manager already has ' + appId + (had.place ? ' (' + had.place + ')' : '') + ' though the TV\'s list does not show it; this try cannot be checked against the package manager');
         var plans = [], copy = null, last = { err: null, verdict: 'unusable', body: '' };
         if (checkable && under(outFile, installPath)) plans.push({ appType: types[0], direct: true });
         types.forEach(function (t) { plans.push({ appType: t, direct: false }); });
@@ -129,7 +148,7 @@ function installApp(appId, outFile, installPath, cb, opts) {
         (function attempt(i) {
             var plan = plans[i];
             function next(why) {
-                if (i + 1 >= plans.length) return last.err ? give(last.err) : give(null, last.verdict, last.body, false, plan);
+                if (i + 1 >= plans.length) { plan.hadBefore = hadBefore; return last.err ? give(last.err) : give(null, last.verdict, last.body, false, plan); }
                 var words = String(last.body || '').replace(/\s+/g, ' ').trim().slice(0, 300);
                 say('appType ' + plan.appType + (plan.direct ? ', read from the drive' : '') + ' did not take (' + why + (words ? ', the installer said: ' + words : '') + '); trying appType ' + plans[i + 1].appType + (plans[i + 1].direct ? ', read from the drive' : ', from a copy in ' + TMP_DIR));
                 attempt(i + 1);
@@ -153,11 +172,18 @@ function installApp(appId, outFile, installPath, cb, opts) {
                         if (later && later.unref) later.unref();
                         return cb(null, 'ok', res.body, false, plan);
                     }
-                    var until = Date.now() + wait;
+                    var until = Date.now() + wait, seenAt = 0;
                     if (typeof opts.onWait === 'function') opts.onWait(wait, plan);
                     (function look() {
                         listed(appId, function (now) {
                             if (now.known && now.has) return give(null, 'ok', res.body, true, plan);
+                            // The package manager has it now and did not before: it is installed. The
+                            // app list gets a little longer to follow, then this settles it.
+                            var p = had.known && !had.has ? ask() : null;
+                            if (p && p.known && p.has) {
+                                if (!seenAt) seenAt = Date.now();
+                                if (Date.now() - seenAt >= PLATFORM_GRACE_MS || Date.now() >= until) { plan.platform = true; plan.place = p.place; return give(null, 'ok', res.body, false, plan); }
+                            }
                             if (Date.now() >= until) { last.verdict = 'unusable'; return next('the app did not show up in the TV\'s list'); }
                             setTimeout(look, CONFIRM_EVERY_MS);
                         });

@@ -110,7 +110,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.74';
+var VERSION = '0.3.75';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -283,6 +283,42 @@ var RUNNING = {}, SWEEPING = false;
 function usbPlace(p, drives) {
     p = String(p || '');
     return !!p && (drives || usbStorages()).some(function (d) { return p === d.path || p.indexOf(d.path + '/') === 0; });
+}
+// The TV's package manager, asked from the service: whether it has appId, and where the app's shared
+// folder is. { known, has, place }; known false where the service cannot ask (no tizen object, or the
+// platform refuses). The TV's app list is another list: a native app can be in this one alone.
+function platformApp(appId) {
+    try {
+        var a = tizen.application.getAppInfo(appId);   // eslint-disable-line no-undef
+        var place = '';
+        try { place = String(tizen.application.getAppSharedURI(appId) || '').replace(/^file:\/\//, ''); } catch (e) {}   // eslint-disable-line no-undef
+        return { known: true, has: !!a, place: place || String((a && a.iconPath) || '') };
+    } catch (e) {
+        if (e && e.name === 'NotFoundError') return { known: true, has: false, place: '' };
+        return { known: false, has: false, place: '', why: (e && (e.name || e.message)) || String(e) };
+    }
+}
+// Ids the TV's own software ships under: never named as an app the TV's list leaves out.
+function tvOwnId(id) { return /^(org\.tizen\.|com\.samsung\.|com\.sec\.|org\.volt\.|com\.samsungtv\.|samsung\.)/i.test(String(id || '')); }
+// For the USB check: the apps the package manager has that the TV's list (listBody) does not name.
+// cb(lines). One line when the service cannot ask.
+function unlistedLines(listBody, cb) {
+    var probe = platformApp(PKG + '.sdbservice');
+    if (!probe.known) return cb(['the service cannot ask the TV\'s package manager (' + (probe.why || 'no answer') + ')']);
+    try {
+        tizen.application.getAppsInfo(function (infos) {   // eslint-disable-line no-undef
+            var t = String(listBody || ''), out = [], n = 0;
+            for (var i = 0; i < infos.length; i++) {
+                var a = infos[i] || {};
+                if (!a.id || tvOwnId(a.id) || tvOwnId(a.packageId) || /^\/usr\//.test(String(a.iconPath || ''))) continue;
+                if (t.indexOf(a.id) >= 0 || (a.packageId && t.indexOf(a.packageId) >= 0)) continue;
+                n++;
+                if (out.length < 40) { var p = platformApp(a.id); out.push('the TV\'s package manager has ' + a.id + ' (' + (a.name || 'no name') + ', v' + (a.version || '?') + ') and the TV\'s list does not: ' + (p.place || 'no place given') + (usbPlace(p.place) ? ', on the USB drive' : '')); }
+            }
+            out.unshift('the TV\'s package manager has ' + infos.length + ' apps, ' + n + ' of them not in the TV\'s list (the TV\'s own left out)');
+            cb(out);
+        }, function (e) { cb(['the TV\'s package manager did not give its apps (' + ((e && (e.name || e.message)) || e) + ')']); });
+    } catch (e) { cb(['the TV\'s package manager did not give its apps (' + ((e && (e.name || e.message)) || e) + ')']); }
 }
 // After an answer nobody could check (the app was on the TV already): ask the TV's list where the app
 // is now and put it in the log, so a report shows whether the drive has it. The log only.
@@ -1560,7 +1596,7 @@ function signAndInstall(entry, remoteName, inFile, outFile, cb) {
                             return finish(coded(r.code, r.message));
                         }
                         rememberCert(entry.packageId, cert.id);
-                        finish(null, { reply: out, certificate: cert.name, level: cert.level, via: via, installTarget: via === 'was9013' ? 'usb' : 'internal', usbConfirmed: via === 'was9013' ? entry.usbConfirmed === true : null });
+                        finish(null, { reply: out, certificate: cert.name, level: cert.level, via: via, installTarget: via === 'was9013' ? 'usb' : 'internal', usbConfirmed: via === 'was9013' ? entry.usbConfirmed === true : null, usbUnlisted: via === 'was9013' ? entry.usbUnlisted === true : null, usbOnDrive: via === 'was9013' && entry.usbUnlisted ? entry.usbOnDrive === true : null });
             });
         });
     })(); });
@@ -1607,6 +1643,12 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             if (!err && verdict === 'ok') {
                 INSTALLER_LAST = 'was9013';
                 entry.usbConfirmed = confirmed === true;
+                entry.usbUnlisted = !!(how && how.platform);
+                if (entry.usbUnlisted) {
+                    log('install: 9013, the TV\'s package manager has ' + id + ' now and did not before, so it is installed, though the TV\'s list does not show it. Where it is: ' + (how.place || 'no place given') + (usbPlace(how.place) ? ', on the USB drive' : ''));
+                    entry.usbOnDrive = !!usbPlace(how.place);
+                    return cb(null, body, 'was9013');
+                }
                 log('install: 9013 reply (' + (confirmed ? 'ok, the app is in the TV\'s list' : 'the TV took the request, and that is all TV-Store knows: the app was on the TV already or the list could not be read, so nothing shows whether it was installed or where') + '): ' + said);
                 if (!confirmed) usbWhereNow(id, entry.name || entry.file || id);
                 return cb(null, body, 'was9013');
@@ -1622,12 +1664,18 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             entry.usbFailed = true;
             var why = err ? err.message : verdict === 'unusable' && /"rsp"\s*:\s*0/.test(said) ? 'the TV took the request, but the app never showed up in its list' : 'the TV\'s installer answered: ' + said.slice(0, 200);
             log('install: the 9013 USB install did not take (' + (err ? err.message : verdict + ', said: ' + said) + '); not installed, the TV\'s own storage is not tried unasked');
+            var pm = platformApp(id);
+            log('install: after the try, the TV\'s package manager ' + (!pm.known ? 'could not be asked (' + (pm.why || 'no answer') + ')' : pm.has ? 'has ' + id + ' (' + (pm.place || 'no place given') + ')' + (how && how.hadBefore ? ', as it did before the try' : '') : 'does not have ' + id));
+            if (how && how.hadBefore) {
+                return cb(coded('USB_FAILED', (entry.name || entry.file || id) + ' is already on this TV in a state its app list does not show, so TV-Store cannot tell whether this install changed anything. '
+                    + 'Remove it first with Apps2Samsung (TV toolbox, Not in the TV\'s list, Uninstall), then install again.'));
+            }
             logDrives('install: after the try, ');
             // The ids the TV's list holds now: shows an app that did arrive under another id than the one looked for.
             was9013.getAppList(function (e2, st2, b2) { log('install: after the try, the TV\'s list holds: ' + (e2 ? 'no answer (' + e2.message + ')' : (was9013.appIds(b2).join(', ') || 'no app ids')) + '; looked for ' + id); });
             return cb(coded('USB_FAILED', (entry.name || entry.file || id) + ' was not installed: the TV did not put it on the USB drive (' + why + '). Nothing changed on the TV. '
                 + 'To install it on the TV itself, choose TV storage on its page and install again.'));
-        }, { appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
+        }, { platform: platformApp, appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
              onWait: function (ms, plan) { log('install: waiting for the app to show up in the TV\'s list, up to ' + Math.round(ms / 1000) + ' s (the package is ' + mb(size) + ', read ' + (plan && plan.direct ? 'from the drive' : 'from a copy in /tmp') + ')'); } });
     }
     viaInternal();
@@ -2246,7 +2294,38 @@ function uninstall(b, cb) {
         readTvApps(c, function (err, apps) {
             if (err) { c.end(); return cb(err); }
             var app = tvapps.find(apps, want);
-            if (!app) { c.end(); log('uninstall: ' + want + ' is not on this TV (any more)'); return cb(null, { id: want, gone: true, already: true }); }
+            if (!app) {
+                // Not in the TV's list. Its package manager may still have it: an app like that opens
+                // by id and takes room, and "is not on this TV" would be wrong.
+                var appId = tvapps.SAFE_ID.test(String((b && b.appId) || '')) ? String(b.appId) : want;
+                var pm = platformApp(appId);
+                if (!pm.known || !pm.has) {
+                    c.end();
+                    log('uninstall: ' + want + ' is not in the TV\'s list' + (pm.known ? ', and its package manager does not have ' + appId + ' either' : '; its package manager could not be asked (' + (pm.why || 'no answer') + ')'));
+                    return cb(null, { id: want, gone: true, already: true });
+                }
+                if (tvapps.belongs(appId, OWN_PKG)) { c.end(); return cb(own); }
+                if (tvOwnId(appId) || tvOwnId(want)) { c.end(); return cb(coded('TV_OWN_APP', appId + ' belongs to the TV. TV-Store does not remove it.')); }
+                var ids = [appId, want, tvapps.packageOf(appId)].filter(function (x, i, all) { return tvapps.SAFE_ID.test(x) && all.indexOf(x) === i; });
+                log('uninstall: ' + appId + ' is not in the TV\'s list, but its package manager has it (' + (pm.place || 'no place given') + '); asking the TV to remove ' + ids.join(', then '));
+                return tvapps.removeUnlisted(ids, function (id, done) {
+                    c.shell('0 vd_appuninstall ' + id, function (err, out) {
+                        log('uninstall: vd_appuninstall ' + id + ' reply: ' + (err ? err.message : tvapps.verdict(out).text.slice(0, 200) || 'nothing'));
+                        done(err, out);
+                    }, UNINSTALL_WAIT);
+                }, function () { var p = platformApp(appId); return p.known ? p.has : null; }, function (r) {
+                    c.end();
+                    if (r.gone === true) {
+                        forgetSource(tvapps.packageOf(appId));
+                        log('uninstall: ' + appId + ' is off this TV: its package manager no longer has it (asked for ' + r.asked.join(', ') + ')');
+                        return cb(null, { id: want, gone: true, unlisted: true });
+                    }
+                    log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' : ': the package manager could not be asked again'));
+                    cb(coded('UNINSTALL_FAILED', r.gone === false
+                        ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.'
+                        : 'The TV was asked to remove ' + appId + (r.said ? ' and answered: ' + shortReply(r.said) : '') + '. Whether it is gone could not be read back.'));
+                });
+            }
             if (tvapps.belongs(app.id, OWN_PKG)) { c.end(); return cb(own); }
             var name = app.title || app.id;
             log('uninstall: removing ' + name + ' (' + app.id + ')' + (app.removable ? '' : ', which the TV lists as one of its own (is_removable 0)'));
@@ -2738,6 +2817,7 @@ var SERVER = http.createServer(function (req, res) {
         var where = err ? [] : was9013.places(b);
         where.forEach(function (a) { log('usb: check, where the TV\'s installer says the app is: ' + a.id + (a.title ? ' (' + a.title + ')' : '') + ' -> ' + (a.path || 'no path given') + (usbPlace(a.path, drives) ? ', on the USB drive' : '')); });
         if (!err && !where.length) log('usb: check, the TV\'s list gave no app with a path');
+        if (!err) unlistedLines(b, function (lines) { lines.forEach(function (l) { log('usb: check, ' + l); }); });
         json(res, 200, { ok: !err && status === 200 && !!said, status: err ? null : status, length: said.length, error: err ? err.message : null, drives: drives });
         // Then the list once per type bit, for the log only: which bit holds the native apps says
         // which appType a .tpk takes on a drive, if this installer knows native apps at all.
