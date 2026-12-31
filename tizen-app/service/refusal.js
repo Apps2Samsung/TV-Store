@@ -42,6 +42,8 @@ function refusal(code, reason, entry) {
     var c = String(code || '').replace(/\s/g, ''), why = String(reason || '').trim();
     var m = 'The TV refused the package [' + code + ']' + (why ? ': ' + why : '');
     var tv = tizenVersionOf(entry), req = entry.requiredVersion || '';
+    if ((/^116(,|$)/.test(c) || /^(118,-3|118003)$/.test(c)) && entry.installPath)
+        return { code: 'NO_SPACE', message: 'The TV could not take the package in [' + code + ']' + (why ? ': ' + why : '') + ', so ' + appName(entry) + ' was not installed' + (entry.installed ? ' and the copy on this TV is unchanged' : '') + '. This is what a TV answers when there is no room where the app was to go, and that was the USB drive: the TV wants about twice the size of the package free there, and more for a .tpk. Free some room on the drive or use a bigger one, and try again.' };
     if (/^116(,|$)/.test(c) || /^(118,-3|118003)$/.test(c))
         return { code: 'NO_SPACE', message: 'The TV could not take the package in [' + code + ']' + (why ? ': ' + why : '') + ', so ' + appName(entry) + ' was not installed' + (entry.installed ? ' and the copy on this TV is unchanged' : '') + '. This is what a TV answers when its storage is full: remove an app or two you do not use (Apps, Settings on the TV), restart the TV and try again.' };
     if (/^(118,-19|118019|118,-4|118004)$/.test(c)) {

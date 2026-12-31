@@ -30,6 +30,14 @@
  *    of the TV's lists (getAppList and getAppInfoByTizenid both leave it out) while the package manager
  *    still has it. Installing it again is a reinstall for the app service; for a .tpk it removes the
  *    old copy first. So "the package manager has it, the list does not" is what a pulled drive leaves.
+ *  - A 2018 set (T-KTM2LAKUC, Tizen 4.0) has the same installApp, the same folder rule
+ *    (<mount>/SmartTV/<id>/) and the same hiding of drive apps, and its .wgt installer knows drives.
+ *    It has no app2usb part and its .tpk installer is the stock one: a .tpk does not go on a drive
+ *    there. It also does not copy its log to a drive's Log folder. The service holds a .tpk for a
+ *    drive back below Tizen 5.5.
+ *  - Who may call: the library behind this port holds a fixed list of callers it treats as the TV's
+ *    own, matched by name against the `id` header. Both ids used here are on it: rcr-device (the app
+ *    list) and com.samsung.tv.store (installApp). So the borrowed id is not luck on this firmware.
  *  - The app service never takes an app over from the package manager. An install through it is the
  *    only thing that writes its record, which is the one way an app gets into the TV's list.
  *

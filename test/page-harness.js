@@ -83,7 +83,7 @@ function page(opts) {
                 launch: function (id, ok) { if (ok) ok(); }, launchAppControl: function (c, id, ok) { if (opts.launched) opts.launched(id); if (ok) ok(); }
             },
             ApplicationControl: function () {},
-            systeminfo: { getCapability: function () { return '6.5'; }, getPropertyValue: function () {} },
+            systeminfo: { getCapability: function () { return opts.tizen || '6.5'; }, getPropertyValue: function () {} },
             filesystem: { resolve: function (n, ok) { ok({ resolve: function () { return { readAsText: function (got) { got('token'); } }; } }); } },
             tvinputdevice: { registerKey: function () {}, registerKeyBatch: function () {} }
         }

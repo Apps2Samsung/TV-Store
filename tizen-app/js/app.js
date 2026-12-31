@@ -674,19 +674,37 @@
         });
     }
     function usbDriveByPath(p) { for (var i = 0; i < usbDrives.length; i++) if (usbDrives[i].path === p) return usbDrives[i]; return null; }
+    // What the check found of the TV's own install log (a folder Log on the drive, which the TV fills
+    // when the drive is plugged in or the TV starts with it in).
+    function usbLogWords(t) {
+        if (!t) return '';
+        if (t.files) return ' The TV\u2019s own install log was on the drive and is now in the TV-Store log (' + t.lines + ' lines).';
+        if (!tpkDriveOk()) return '';
+        if (t.made && t.made.length) return ' A folder named Log is now on the drive: pull the drive and plug it in again, or restart the TV, and the TV copies its own install log there. Then run this check once more.';
+        if (t.have && t.have.length) return ' The folder Log on the drive is still empty: pull the drive and plug it in again, or restart the TV, then run this check once more.';
+        return '';
+    }
     // One row of the "Where to install" picker, in the same shape as the Variant and Version rows.
     function storeRow(val, label, sub, sel) {
         return '<div class="var f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="store:' + esc(val) + '" data-store="' + esc(val) + '"><span class="radio"></span><span class="vl">' + esc(label) + '</span><span class="vv">' + esc(sub) + '</span></div>';
     }
     // Whether x's build v may go to a drive at all: the switch on, a drive plugged in, and never
     // TV-Store's own update. A .tpk is offered too, with a word that nobody has seen one land there.
-    function usbOffered(x, v) { return !!(settings.usbInstall && usbDrives.length && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.(wgt|tpk)$/i.test(String(v.file || ''))); }
+    // A .tpk goes on a drive only on sets that have the part for it. Read from two firmwares, not
+    // seen on a TV: a 2020 set (Tizen 5.5) has it, a 2018 set (Tizen 4.0) hands a .tpk to an installer
+    // that knows no USB drive. Tizen 5.0 was not read, and is held with the older sets. A set whose
+    // version is not known is not held back.
+    function tpkDriveOk() { var n = parseFloat(tvTizen); return !(n > 0 && n < 5.5); }
+    function isTpk(v) { return /\.tpk$/i.test(String((v && v.file) || '')); }
+    function usbOffered(x, v) { return !!(settings.usbInstall && usbDrives.length && (!isTpk(v) || tpkDriveOk()) && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.(wgt|tpk)$/i.test(String(v.file || ''))); }
     // The picker for the sheet of x (an app's page, or a file sent in), '' when there is nothing to
     // pick. The target starts at the TV's storage for every app, goes back there when the picked drive
     // is gone, and starts at the drive for a file whose sender asked for one (wish).
     function storePicker(x, v, can, wish) {
         if (usbPickedFor !== x.key) { installTarget = 'internal'; usbPickedFor = x.key; usbWishFor = wish ? x.key : null; }
         if (installTarget !== 'internal' && !usbDriveByPath(installTarget)) installTarget = 'internal';
+        if (can && settings.usbInstall && usbDrives.length && isTpk(v) && !tpkDriveOk() && !usbOffered(x, v))
+            return '<div class="notice info">' + esc('This app is a .tpk. A TV with Tizen ' + tvTizen + ' cannot put a .tpk on a USB drive (that came with Tizen 5.5, the 2020 sets), so it installs on the TV\u2019s storage.') + '</div>';
         if (!can || !usbOffered(x, v)) return '';
         if (usbWishFor === x.key) { installTarget = usbDrives[0].path; usbWishFor = null; }
         var h = '<div class="vhead"><span class="t">Where to install</span><span class="h">OK picks a place</span></div><div class="vbox">'
@@ -716,9 +734,10 @@
             var drives = !err && res && res.drives ? res.drives : [], names = drives.map(function (d) { return d.label; }).join(', ');
             if (!err && res && res.drives) usbDrives = drives;
             usbCheck = err ? 'The check did not run: ' + err.message + '.'
-                : (res.ok ? 'The TV\u2019s installer answered TV-Store.' : 'The TV\u2019s installer did not answer TV-Store' + (res.error ? ' (' + res.error + ')' : res.status ? ' (status ' + res.status + ')' : '') + ', so on this model a USB install falls back to the TV\u2019s storage.')
+                : (res.ok ? 'The TV\u2019s installer answered TV-Store.' : 'The TV\u2019s installer did not answer TV-Store' + (res.error ? ' (' + res.error + ')' : res.status ? ' (status ' + res.status + ')' : '') + ', so on this model an app cannot be put on a USB drive.')
                     + ' ' + (drives.length ? 'Drives found: ' + names + '.' : 'No drive found; plug one in and check again.')
-                    + (res.ok && drives.length ? ' Pick the drive on an app\u2019s page to try an install.' : '') + ' The TV-Store log has the details for a report.';
+                    + (res.ok && drives.length ? ' Pick the drive on an app\u2019s page to try an install.' : '')
+                    + usbLogWords(res.tvLog) + ' The TV-Store log has the details for a report.';
             if (sheet && sheet.mode === 'settings') { renderSheet(); focusKey('usbcheck'); }
         }, null, 45000);
     }
@@ -2617,7 +2636,7 @@
             + '<div class="trow"><span class="k">In the catalog</span><span class="v">No</span></div></div>'
             + '<div class="btns" style="margin-top:18px">' + (o.appId ? '<button class="btn f" data-k="tvappopen" data-act="tvappopen">Open</button>' : '')
             + '<button class="btn grow danger f" data-k="tvremove" data-act="tvremove">Uninstall</button></div>'
-            + '<div class="hint" style="text-align:left">' + esc(o.unlisted ? o.name + ' is installed, but the TV\u2019s own app list does not have it, so the TV\u2019s home screen and Apps menu do not show it. It opens from here.' : o.removable ? o.name + ' is not in the catalog, so TV-Store cannot install it again.' : 'The TV lists ' + o.name + ' as one of its own apps. It may not let it go.') + '</div></div>';
+            + '<div class="hint" style="text-align:left">' + esc(o.unlisted ? o.name + ' is installed, but the TV\u2019s own app list does not have it, so the TV\u2019s home screen and Apps menu do not show it. It opens from here. If it was put on a USB drive, the TV hides it while it does not see that drive: plug the drive in and restart the TV. Installing the app again also puts it back in the TV\u2019s list.' : o.removable ? o.name + ' is not in the catalog, so TV-Store cannot install it again.' : 'The TV lists ' + o.name + ' as one of its own apps. It may not let it go.') + '</div></div>';
     }
     // What Uninstall on the On the TV page is about: the selected row, whichever kind it is.
     function removeTarget() {
