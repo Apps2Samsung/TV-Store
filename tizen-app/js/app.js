@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.76';
+    var VERSION = '0.3.77';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -694,8 +694,8 @@
             + usbDrives.map(function (d) { return storeRow(d.path, 'USB drive', d.label, installTarget === d.path); }).join('')
             + '</div>';
         if (installTarget !== 'internal') h += '<div class="notice info">' + esc('Apps on a USB drive stop working while it is unplugged, and come back when you plug it in again. This is new and only tried on some models.'
-            + (/\.tpk$/i.test(String(v.file || '')) ? ' This app is a .tpk, and nobody has seen one of those land on a drive yet: if the TV does not take it there, it installs on the TV\u2019s storage.' : '')
-            + ' The download goes on the drive too, so it also works when the TV\u2019s storage is full.') + '</div>';
+            + ' Everything goes on the drive: the download, the signed copy and the app itself. Nothing is put on the TV\u2019s storage, so it also works when that is full. If the TV does not take the app on the drive, it is not installed.'
+            + (/\.tpk$/i.test(String(v.file || '')) ? ' This app is a .tpk, which the TV installs on a drive in a slower way than other apps: a large one can take several minutes.' : '')) + '</div>';
         return h;
     }
     // The drive x's install goes to, as picked on its sheet; null for the TV's own storage.

@@ -144,9 +144,9 @@ test('a .tpk is offered the drive too, with a word that it is untried', function
         p.press('', { 'data-app': N });
         p.settle(function () {
             has(p.html('sheet'), 'Where to install', 'the sheet of a .tpk');
-            hasNot(p.html('sheet'), 'nobody has seen one', 'the sheet of a .tpk before the drive is picked');
+            hasNot(p.html('sheet'), 'Everything goes on the drive', 'the sheet of a .tpk before the drive is picked');
             p.press('', { 'data-store': ONE[0].path });
-            p.settle(function () { has(p.html('sheet'), 'nobody has seen one of those land on a drive yet', 'the sheet of a .tpk with the drive picked'); done(); });
+            p.settle(function () { has(p.html('sheet'), 'Everything goes on the drive: the download, the signed copy and the app itself', 'the sheet of a .tpk with the drive picked'); has(p.html('sheet'), 'If the TV does not take the app on the drive, it is not installed', 'the sheet says nothing lands on the TV instead'); has(p.html('sheet'), 'a large one can take several minutes', 'the sheet of a .tpk says it is slow'); done(); });
         });
     });
 });

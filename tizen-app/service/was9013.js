@@ -12,6 +12,12 @@
  * A .tpk goes with appType 0 as well: a tester installed one on a drive that way and the app list gave
  * its path on the drive. The values 1 and 4, guessed before that, never took.
  *
+ * opts.driveOnly (what the service asks for): the package is read from the drive and never copied to
+ * /tmp. A drive is picked because the TV has no room, and /tmp is the TV's memory. The firmware backs
+ * this: the app service reads packages off a drive itself (its own USB app install does), and with a
+ * drive as the target it keeps its temporary copy on the drive too (<mount>/SmartTV/<id>/temp/ for a
+ * .wgt, inside the app's own image for a .tpk).
+ *
  * What a TV's firmware says (T-KTSU2UABC, a 2020 set; read, not tried on a TV):
  *  - appType is not the kind of package. It says what appId is: 0 an app id, 1 a run title, which the
  *    app service then looks up on Samsung's server. That is why only 0 ever took.
@@ -151,8 +157,15 @@ function installApp(appId, outFile, installPath, cb, opts) {
         var hadBefore = had.known && had.has && checkable;
         if (hadBefore) say('the TV\'s package manager already has ' + appId + (had.place ? ' (' + had.place + ')' : '') + ' though the TV\'s list does not show it; this try cannot be checked against the package manager');
         var plans = [], copy = null, last = { err: null, verdict: 'unusable', body: '' };
-        if (checkable && under(outFile, installPath)) plans.push({ appType: types[0], direct: true });
-        types.forEach(function (t) { plans.push({ appType: t, direct: false }); });
+        if (opts.driveOnly) {
+            // A drive was picked because the TV itself has no room: the package is read where it
+            // sits on the drive and nothing is copied to the TV, not to /tmp (its memory) either.
+            if (!under(outFile, installPath)) { var off = new Error('the package is not on the USB drive, and nothing is to be put on the TV itself'); off.code = 'NOT_ON_DRIVE'; return cb(off); }
+            types.forEach(function (t) { plans.push({ appType: t, direct: true }); });
+        } else {
+            if (checkable && under(outFile, installPath)) plans.push({ appType: types[0], direct: true });
+            types.forEach(function (t) { plans.push({ appType: t, direct: false }); });
+        }
         function clean() { if (copy) { try { fs.unlinkSync(copy); } catch (e) {} copy = null; } }
         function packet(plan, then) {
             if (plan.direct) return then(null, outFile);

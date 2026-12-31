@@ -110,7 +110,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.76';
+var VERSION = '0.3.77';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -253,6 +253,8 @@ function usbPathOk(p) {
 // With a USB drive as the target they go on the drive, in a folder of TV-Store's own, so a TV whose
 // storage is full can still install there; when the drive cannot be written, or without a drive, they
 // go in the service's data folder as before. entry.workOnUsb says which, for the words of an error.
+// With a drive as the target, a drive that cannot be written stops the install (driveOnlyGate): the
+// drive is picked because the TV has no room, so nothing of the install is to land on the TV instead.
 var USB_WORK = '.a2s-tvstore';
 function usbWorkDir(drive) {
     var d = path.join(String(drive), USB_WORK);
@@ -267,10 +269,17 @@ function workDir(entry) {
     entry.workOnUsb = false;
     if (!entry.installPath || !usbWanted() || entry.self) return DATA_DIR;
     var d = usbWorkDir(entry.installPath);
-    if (!d) { log('install: the download and the signed copy go on the TV\'s own storage, the USB drive cannot be written'); return DATA_DIR; }
+    if (!d) { log('install: the USB drive cannot be written, so there is nowhere on it for the download and the signed copy'); return DATA_DIR; }
     entry.workOnUsb = true;
     log('install: the download and the signed copy go on the USB drive (' + d + '), not on the TV\'s own storage');
     return d;
+}
+// After workDir(entry): the refusal for an install to a drive whose work files could not go on that
+// drive, null when all is well or no drive was asked for.
+function driveOnlyGate(entry) {
+    if (!entry.installPath || !usbWanted() || entry.self || entry.workOnUsb) return null;
+    return coded('USB_FAILED', (entry.name || entry.file || 'The app') + ' was not installed: TV-Store cannot write on the USB drive, and with a drive picked nothing is put on the TV\'s own storage. '
+        + 'Check that the drive is not write protected or full, or try a drive formatted as FAT32 or exFAT. To install on the TV itself, choose TV storage on the app\'s page.');
 }
 // The appType values tried for a .tpk on a USB drive, in order. It is 0, the same as a .wgt: a tester
 // put a .tpk on a drive with it, and the TV's list gave the app's path on the drive. The earlier
@@ -868,6 +877,8 @@ function installUpload(b, cb) {
     var gate = selfGate(entry) || tizenGate(entry);
     if (gate) { UPLOAD_BUSY = false; return cb(gate); }
     outFile = path.join(workDir(entry), 'job-' + Date.now() + '.signed.wgt');
+    var noDrive = driveOnlyGate(entry);
+    if (noDrive) { UPLOAD_BUSY = false; return cb(noDrive); }
     signAndInstall(entry, up.name.replace(/[^A-Za-z0-9._-]/g, '_'), up.path, outFile, function (err, r) {
         b.workOnUsb = entry.workOnUsb;
         UPLOAD_BUSY = false;
@@ -1283,7 +1294,9 @@ function install(entry, cb) {
         if (!DATA_DIR) return cb(new Error('the service has no folder it can write to'));
         var own = selfGate(entry);
         if (own) return cb(own);
-        var base = path.join(workDir(entry), 'job-' + Date.now()), inFile = base + '.in.wgt', outFile = base + '.signed.wgt', renFile = base + '.renamed.wgt', setFile = base + '.settings.wgt';
+        var workIn = workDir(entry), noDrive = driveOnlyGate(entry);
+        if (noDrive) return cb(noDrive);
+        var base = path.join(workIn, 'job-' + Date.now()), inFile = base + '.in.wgt', outFile = base + '.signed.wgt', renFile = base + '.renamed.wgt', setFile = base + '.settings.wgt';
         function clean(err, r) { [inFile, outFile, renFile, setFile].forEach(function (f) { try { fs.unlinkSync(f); } catch (e) {} }); cb(err, r); }
         log('install: downloading ' + downloadUrl);
         var started = Date.now();
@@ -1635,6 +1648,7 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             if (packet !== outFile) { try { fs.renameSync(packet, outFile); } catch (e) {} }
             logv('timing: 9013 installApp took ' + (Date.now() - usbStarted) + ' ms');
             if (how) log('install: 9013 took its answer from appType ' + how.appType + ', the package read ' + (how.direct ? 'from the drive itself' : 'from a copy in /tmp'));
+            if (err && err.code === 'NOT_ON_DRIVE') { entry.usbFailed = true; log('install: ' + err.message); return cb(driveOnlyGate({ installPath: entry.installPath, name: entry.name, file: entry.file })); }
             // The daemon's answer is what the first testers send back, so the log keeps a good part of it.
             var said = String(body || '').replace(/\s+/g, ' ').trim().slice(0, 600) || 'nothing';
             // A refusal in the installer's usual words ("install failed[118, -12]") is read by the
@@ -1675,7 +1689,7 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             was9013.getAppList(function (e2, st2, b2) { log('install: after the try, the TV\'s list holds: ' + (e2 ? 'no answer (' + e2.message + ')' : (was9013.appIds(b2).join(', ') || 'no app ids')) + '; looked for ' + id); });
             return cb(coded('USB_FAILED', (entry.name || entry.file || id) + ' was not installed: the TV did not put it on the USB drive (' + why + '). Nothing changed on the TV. '
                 + 'To install it on the TV itself, choose TV storage on its page and install again.'));
-        }, { platform: platformApp, appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
+        }, { driveOnly: true, platform: platformApp, appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
              onWait: function (ms, plan) { log('install: waiting for the app to show up in the TV\'s list, up to ' + Math.round(ms / 1000) + ' s (the package is ' + mb(size) + ', read ' + (plan && plan.direct ? 'from the drive' : 'from a copy in /tmp') + ')'); } });
     }
     viaInternal();

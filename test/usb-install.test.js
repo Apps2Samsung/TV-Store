@@ -141,10 +141,11 @@ function step4() {
         // ...and the TV's own storage when it never does.
         wasArrive = false;
         installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-            // Read from the drive first, then from a copy in the daemon's tmp folder. Then it stops:
-            // the TV's own storage was not asked for.
-            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
-            if (wasCalls[0].packetPath.indexOf(DRIVE) !== 0 || wasCalls[1].packetPath.indexOf(WAS_TMP) !== 0) fail('never arrives: the drive first, then the copy: ' + JSON.stringify(wasCalls));
+            // Read from the drive, and only from there: a drive is picked because the TV has no room,
+            // so nothing is copied to the TV, not to the daemon's tmp folder (its memory) either. Then
+            // it stops: the TV's own storage was not asked for.
+            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 1 || sdbCalls.length !== 0) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            if (wasCalls[0].packetPath.indexOf(DRIVE) !== 0) fail('never arrives: read from the drive, no copy on the TV: ' + JSON.stringify(wasCalls));
             if (j.error.indexOf('was not installed: the TV did not put it on the USB drive') < 0 || j.error.indexOf('choose TV storage on its page') < 0) fail('never arrives: the message says what to do: ' + j.error);
             step5();
         });
@@ -155,11 +156,11 @@ function step4() {
 function step5() {
     wasReply = { status: 200, body: '{"errorcode":"102","msg":"not allowed"}' };
     installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-        if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+        if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 1 || sdbCalls.length !== 0) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
         // The daemon gives no useful answer: the same.
         wasReply = { status: 500, body: '' };
         installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('no useful answer: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 1 || sdbCalls.length !== 0) fail('no useful answer: ' + JSON.stringify([j, wasCalls, sdbCalls]));
             stepTpk();
         });
     });
