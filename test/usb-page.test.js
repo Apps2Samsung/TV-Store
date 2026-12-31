@@ -32,7 +32,7 @@ function eq(a, b, what) { if (JSON.stringify(a) !== JSON.stringify(b)) fail(what
 function start(o, then) {
     var settingsPosts = [];
     var p = page({
-        catalog: catalog(), installed: {},
+        catalog: catalog(), installed: {}, tizen: o.tizen,
         storage: o.on === undefined ? {} : (function () { var s = {}; s[SETTINGS_KEY] = { usbInstall: o.on }; return s; })(),
         answer: function (method, path, body) {
             if (path === '/ping') return { ok: true, certReady: true, certificates: [{ name: 'PC', level: 'public' }], browser: { enabled: true }, sourceOf: {}, remembered: {}, userSettings: {}, usb: { enabled: !!o.serviceOn } };
@@ -144,14 +144,25 @@ test('a .tpk is offered the drive too, with a word that it is untried', function
         p.press('', { 'data-app': N });
         p.settle(function () {
             has(p.html('sheet'), 'Where to install', 'the sheet of a .tpk');
-            hasNot(p.html('sheet'), 'nobody has seen one', 'the sheet of a .tpk before the drive is picked');
+            hasNot(p.html('sheet'), 'Everything goes on the drive', 'the sheet of a .tpk before the drive is picked');
             p.press('', { 'data-store': ONE[0].path });
-            p.settle(function () { has(p.html('sheet'), 'nobody has seen one of those land on a drive yet', 'the sheet of a .tpk with the drive picked'); done(); });
+            p.settle(function () { has(p.html('sheet'), 'Everything goes on the drive: the download, the signed copy and the app itself', 'the sheet of a .tpk with the drive picked'); has(p.html('sheet'), 'If the TV does not take the app on the drive, it is not installed', 'the sheet says nothing lands on the TV instead'); has(p.html('sheet'), 'a large one can take several minutes', 'the sheet of a .tpk says it is slow'); done(); });
         });
     });
 });
 
 function waiting(usb) { return { id: 'up1', name: 'Probe.wgt', size: 2097152, sha256: new Array(65).join('b'), from: '192.168.1.20', at: '2026-12-27T10:00:00.000Z', ids: { kind: 'wgt', appId: 'ProbePkg01.Probe', packageId: 'ProbePkg01', name: 'Probe', version: '1.0.0' }, usb: usb }; }
+
+test('a .tpk on a set older than Tizen 5.5: no drive to pick, and a word why', function (done) {
+    start({ on: true, drives: ONE, serviceOn: true, tizen: '4.0' }, function (p) {
+        p.press('', { 'data-app': N });
+        p.settle(function () {
+            hasNot(p.html('sheet'), 'Where to install', 'the sheet of a .tpk on Tizen 4.0');
+            has(p.html('sheet'), 'A TV with Tizen 4.0 cannot put a .tpk on a USB drive', 'the sheet of a .tpk on Tizen 4.0');
+            done();
+        });
+    });
+});
 
 test('a file sent in for a USB drive: the drive is picked already, and OK installs there', function (done) {
     start({ on: true, drives: ONE, serviceOn: true, pending: waiting(true) }, function (p) {

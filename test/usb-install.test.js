@@ -28,6 +28,8 @@ var wgt = zip.write([{ name: 'index.html', data: Buf.from('<html></html>') },
     { name: 'config.xml', data: Buf.from('<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" version="1.0.0"><name>Probe</name><tizen:application id="A2SProbe01.Probe" package="A2SProbe01" required_version="2.3"/></widget>') }]);
 var tpk = zip.write([{ name: 'bin/native.dll', data: Buf.from('x') },
     { name: 'tizen-manifest.xml', data: Buf.from('<manifest xmlns="http://tizen.org/ns/packages" api-version="6" package="org.a2s.native" version="1.0.0"><ui-application appid="org.a2s.native" exec="native.dll" type="dotnet"><label>Native</label></ui-application></manifest>') }]);
+var tpkOld = zip.write([{ name: 'bin/native.dll', data: Buf.from('x') },
+    { name: 'tizen-manifest.xml', data: Buf.from('<manifest xmlns="http://tizen.org/ns/packages" api-version="4" package="org.a2s.native" version="1.0.0"><ui-application appid="org.a2s.native" exec="native.dll" type="dotnet"><label>Native</label></ui-application></manifest>') }]);
 var OK = 'install A2SProbe01.Probe package_path /x was_install_app return WAS_TRUE installing[100] app_id[A2SProbe01.Probe] install completed\n';
 
 var shells = [];           // every shell command the fake sdbd saw
@@ -141,10 +143,11 @@ function step4() {
         // ...and the TV's own storage when it never does.
         wasArrive = false;
         installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-            // Read from the drive first, then from a copy in the daemon's tmp folder. Then it stops:
-            // the TV's own storage was not asked for.
-            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
-            if (wasCalls[0].packetPath.indexOf(DRIVE) !== 0 || wasCalls[1].packetPath.indexOf(WAS_TMP) !== 0) fail('never arrives: the drive first, then the copy: ' + JSON.stringify(wasCalls));
+            // Read from the drive, and only from there: a drive is picked because the TV has no room,
+            // so nothing is copied to the TV, not to the daemon's tmp folder (its memory) either. Then
+            // it stops: the TV's own storage was not asked for.
+            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 1 || sdbCalls.length !== 0) fail('never arrives: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            if (wasCalls[0].packetPath.indexOf(DRIVE) !== 0) fail('never arrives: read from the drive, no copy on the TV: ' + JSON.stringify(wasCalls));
             if (j.error.indexOf('was not installed: the TV did not put it on the USB drive') < 0 || j.error.indexOf('choose TV storage on its page') < 0) fail('never arrives: the message says what to do: ' + j.error);
             step5();
         });
@@ -155,17 +158,29 @@ function step4() {
 function step5() {
     wasReply = { status: 200, body: '{"errorcode":"102","msg":"not allowed"}' };
     installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-        if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+        if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 1 || sdbCalls.length !== 0) fail('refused in other words: ' + JSON.stringify([j, wasCalls, sdbCalls]));
         // The daemon gives no useful answer: the same.
         wasReply = { status: 500, body: '' };
         installUpload({ installPath: DRIVE }, function (j, sdbCalls, wasCalls) {
-            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 2 || sdbCalls.length !== 0) fail('no useful answer: ' + JSON.stringify([j, wasCalls, sdbCalls]));
-            stepTpk();
+            if (j.ok || j.code !== 'USB_FAILED' || wasCalls.length !== 1 || sdbCalls.length !== 0) fail('no useful answer: ' + JSON.stringify([j, wasCalls, sdbCalls]));
+            stepTpkOld();
         });
     });
 }
 
 // A .tpk goes to the daemon too, with appType 0 like a .wgt, read from the drive itself.
+// A .tpk for the drive on a set older than Tizen 5.5: turned away before anything is asked of the TV.
+function stepTpkOld() {
+    var beforeShell = shells.length, beforeWas = wasSeen.length;
+    call('PUT', '/upload?name=Native.tpk', tpkOld, function (e, code, j) {
+        if (e || code !== 200 || !j || !j.ok) fail('old tpk upload: ' + code + ' ' + JSON.stringify(j));
+        call('POST', '/install', JSON.stringify({ upload: j.upload.id, token: token(), installPath: DRIVE, tizen: '4.0' }), function (e, code, r) {
+            if (e || !r || r.ok || r.code !== 'USB_FAILED' || r.error.indexOf('a TV with Tizen 4.0 cannot put a .tpk on a USB drive') < 0) fail('old tpk: ' + code + ' ' + JSON.stringify(r));
+            if (wasSeen.length !== beforeWas || shells.slice(beforeShell).some(function (c) { return c.indexOf('vd_appinstall') >= 0; })) fail('old tpk: nothing is asked of the TV');
+            call('POST', '/upload/discard', JSON.stringify({ token: token() }), function () { stepTpk(); });
+        });
+    });
+}
 function stepTpk() {
     wasReply = { status: 200, body: '{"result":"accepted"}' }; wasArrive = false; wasArriveType = '0'; wasArriveAfter = 300;   // long enough for the second request below to meet a running install
     var beforeShell = shells.length, beforeWas = wasSeen.length;

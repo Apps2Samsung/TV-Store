@@ -56,4 +56,8 @@ check('999', '', {}, 'INSTALL_FAILED', 'The TV refused the package [999]');
 // The installer's own "Out of disc space" is a full TV, like the app service's 116.
 check('118, -3', 'Out of disc space', { name: 'Nuvio' }, 'NO_SPACE', 'Nuvio was not installed');
 check('118003', '', { name: 'Nuvio' }, 'NO_SPACE', 'storage is full');
+// No room, with a drive as the target: the drive is what is full, not the TV.
+check('116', '', { name: 'Nuvio', installPath: '/opt/media/USBDriveA1' }, 'NO_SPACE', 'that was the USB drive');
+check('118, -3', 'Out of disc space', { name: 'Nuvio', installPath: '/opt/media/USBDriveA1' }, 'NO_SPACE', 'Free some room on the drive');
+check('116', '', { name: 'Nuvio' }, 'NO_SPACE', 'its storage is full');
 console.log('PASS: refusals read as another certificate (removable), a rejected certificate, a Tizen version too low, or as the TV said');

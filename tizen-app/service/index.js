@@ -34,6 +34,7 @@ var plugins = require('./plugins.js');
 var storePage = require('./storepage.js');
 var usersettings = require('./usersettings.js');
 var tvapps = require('./tvapps.js');
+var waslog = require('./waslog.js');
 var backup = require('./backup.js');
 var updater = require('./updater.js');
 
@@ -110,7 +111,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.76';
+var VERSION = '0.3.77';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -243,6 +244,39 @@ function logDrives(prefix) {
     if (!drives.length) return log(prefix + 'no drive under ' + MEDIA_DIR);
     drives.forEach(function (d) { try { log(prefix + 'the drive ' + driveState(d)); } catch (e) { log(prefix + 'the drive ' + d.label + ' could not be looked at (' + e.message + ')'); } });
 }
+// The TV's own install log (waslog.js): its app service copies it into a folder Log at the top of a
+// drive, when the drive is plugged in or the TV starts with it in. make: put the folder there when it
+// is missing, so the next plug-in or restart fills it. -> { made: [labels], have: [labels], files, lines }.
+function tvLog(make) {
+    var out = { made: [], have: [], files: 0, lines: [] };
+    usbStorages().forEach(function (d) {
+        var dir = path.join(d.path, waslog.FOLDER), names;
+        try {
+            if (!fs.existsSync(dir)) { if (!make) return; fs.mkdirSync(dir); out.made.push(d.label); return; }
+            out.have.push(d.label);
+            names = fs.readdirSync(dir).filter(function (n) { return waslog.FILE.test(n); }).sort();
+        } catch (e) { log('usb: the folder ' + dir + ' could not be made or read (' + (e.code || e.message) + ')'); return; }
+        names.forEach(function (n) {
+            try {
+                var f = path.join(dir, n), st = fs.statSync(f);
+                // The tail is what happened last; a log of many megabytes is not read whole.
+                var from = Math.max(0, st.size - 512 * 1024), buf = new Buffer(st.size - from), fd = fs.openSync(f, 'r');
+                try { fs.readSync(fd, buf, 0, buf.length, from); } finally { fs.closeSync(fd); }
+                out.files++;
+                out.lines = out.lines.concat(waslog.parse(buf.toString('utf8')));
+            } catch (e) { log('usb: the TV\'s log ' + n + ' could not be read (' + (e.code || e.message) + ')'); }
+        });
+    });
+    out.lines.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+    return out;
+}
+// What the TV's own log last said about appId, as words for TV-Store's log: '' when no drive holds
+// that log or it does not name the app.
+function tvLogAbout(appId) {
+    var by = waslog.lastByApp(tvLog(false).lines), hit = '';
+    for (var k in by) if (by.hasOwnProperty(k) && waslog.about(k, appId)) hit = 'the TV\'s own log, ' + by[k].at + ': ' + k + ', ' + by[k].meaning;
+    return hit;
+}
 // A path the page sent is a USB drive only when it is one of the mounts under MEDIA_DIR; anything else
 // is turned away so the open loopback port cannot aim an install at an arbitrary path.
 function usbPathOk(p) {
@@ -253,6 +287,8 @@ function usbPathOk(p) {
 // With a USB drive as the target they go on the drive, in a folder of TV-Store's own, so a TV whose
 // storage is full can still install there; when the drive cannot be written, or without a drive, they
 // go in the service's data folder as before. entry.workOnUsb says which, for the words of an error.
+// With a drive as the target, a drive that cannot be written stops the install (driveOnlyGate): the
+// drive is picked because the TV has no room, so nothing of the install is to land on the TV instead.
 var USB_WORK = '.a2s-tvstore';
 function usbWorkDir(drive) {
     var d = path.join(String(drive), USB_WORK);
@@ -267,10 +303,46 @@ function workDir(entry) {
     entry.workOnUsb = false;
     if (!entry.installPath || !usbWanted() || entry.self) return DATA_DIR;
     var d = usbWorkDir(entry.installPath);
-    if (!d) { log('install: the download and the signed copy go on the TV\'s own storage, the USB drive cannot be written'); return DATA_DIR; }
+    if (!d) { log('install: the USB drive cannot be written, so there is nowhere on it for the download and the signed copy'); return DATA_DIR; }
     entry.workOnUsb = true;
     log('install: the download and the signed copy go on the USB drive (' + d + '), not on the TV\'s own storage');
     return d;
+}
+// An app the TV's list did not show in time (a drive install TV-Store gave up on): looked for a while
+// longer, every LATE_EVERY, so the log says when it did land after all. For the log only.
+var LATE_FOR = parseInt(process.env.A2S_USB_LATE_MS || String(20 * 60 * 1000), 10), LATE_EVERY = parseInt(process.env.A2S_USB_LATE_EVERY_MS || '20000', 10);
+var LATE = {};
+function watchLate(id, name) {
+    if (LATE[id] || LATE_FOR <= 0) return;
+    var until = Date.now() + LATE_FOR, started = Date.now();
+    LATE[id] = true;
+    (function look() {
+        var t = setTimeout(function () {
+            was9013.listed(id, function (now) {
+                var pm = platformApp(id);
+                if (now.known && now.has) { delete LATE[id]; return log('install: ' + name + ' (' + id + ') showed up in the TV\'s list after all, ' + Math.round((Date.now() - started) / 1000) + ' s after TV-Store stopped waiting'); }
+                if (Date.now() >= until) { delete LATE[id]; return log('install: ' + name + ' (' + id + ') never showed up in the TV\'s list, also not in the ' + Math.round(LATE_FOR / 60000) + ' minutes after' + (pm.known && pm.has ? '; the TV\'s package manager does have it' : '')); }
+                look();
+            });
+        }, LATE_EVERY);
+        if (t && t.unref) t.unref();
+    })();
+}
+// After workDir(entry): the refusal for an install to a drive whose work files could not go on that
+// drive, null when all is well or no drive was asked for.
+function driveOnlyGate(entry) {
+    if (!entry.installPath || !usbWanted() || entry.self) return null;
+    // A .tpk on a drive needs a part that came with Tizen 5.5 (read from a 2020 and a 2018 firmware,
+    // not seen on a TV; 5.0 not read, held with the older sets). An older set would take the request
+    // and hand the package to an installer that knows no USB drive.
+    var tv = parseFloat(refusals.tizenVersionOf(entry));
+    if (/\.tpk$/i.test(String(entry.file || '')) && tv > 0 && tv < 5.5) {
+        log('install: a .tpk for the USB drive on Tizen ' + tv + ', which has no part for that; not pushing it');
+        return coded('USB_FAILED', (entry.name || entry.file || 'The app') + ' was not installed: it is a .tpk, and a TV with Tizen ' + refusals.tizenVersionOf(entry) + ' cannot put a .tpk on a USB drive (that came with Tizen 5.5, the 2020 sets). To install it on the TV itself, choose TV storage on the app\'s page.');
+    }
+    if (entry.workOnUsb) return null;
+    return coded('USB_FAILED', (entry.name || entry.file || 'The app') + ' was not installed: TV-Store cannot write on the USB drive, and with a drive picked nothing is put on the TV\'s own storage. '
+        + 'Check that the drive is not write protected or full, or try a drive formatted as FAT32 or exFAT. To install on the TV itself, choose TV storage on the app\'s page.');
 }
 // The appType values tried for a .tpk on a USB drive, in order. It is 0, the same as a .wgt: a tester
 // put a .tpk on a drive with it, and the TV's list gave the app's path on the drive. The earlier
@@ -868,6 +940,8 @@ function installUpload(b, cb) {
     var gate = selfGate(entry) || tizenGate(entry);
     if (gate) { UPLOAD_BUSY = false; return cb(gate); }
     outFile = path.join(workDir(entry), 'job-' + Date.now() + '.signed.wgt');
+    var noDrive = driveOnlyGate(entry);
+    if (noDrive) { UPLOAD_BUSY = false; return cb(noDrive); }
     signAndInstall(entry, up.name.replace(/[^A-Za-z0-9._-]/g, '_'), up.path, outFile, function (err, r) {
         b.workOnUsb = entry.workOnUsb;
         UPLOAD_BUSY = false;
@@ -1283,7 +1357,9 @@ function install(entry, cb) {
         if (!DATA_DIR) return cb(new Error('the service has no folder it can write to'));
         var own = selfGate(entry);
         if (own) return cb(own);
-        var base = path.join(workDir(entry), 'job-' + Date.now()), inFile = base + '.in.wgt', outFile = base + '.signed.wgt', renFile = base + '.renamed.wgt', setFile = base + '.settings.wgt';
+        var workIn = workDir(entry), noDrive = driveOnlyGate(entry);
+        if (noDrive) return cb(noDrive);
+        var base = path.join(workIn, 'job-' + Date.now()), inFile = base + '.in.wgt', outFile = base + '.signed.wgt', renFile = base + '.renamed.wgt', setFile = base + '.settings.wgt';
         function clean(err, r) { [inFile, outFile, renFile, setFile].forEach(function (f) { try { fs.unlinkSync(f); } catch (e) {} }); cb(err, r); }
         log('install: downloading ' + downloadUrl);
         var started = Date.now();
@@ -1635,6 +1711,7 @@ function installSigned(entry, remoteName, outFile, size, cb) {
             if (packet !== outFile) { try { fs.renameSync(packet, outFile); } catch (e) {} }
             logv('timing: 9013 installApp took ' + (Date.now() - usbStarted) + ' ms');
             if (how) log('install: 9013 took its answer from appType ' + how.appType + ', the package read ' + (how.direct ? 'from the drive itself' : 'from a copy in /tmp'));
+            if (err && err.code === 'NOT_ON_DRIVE') { entry.usbFailed = true; log('install: ' + err.message); return cb(driveOnlyGate({ installPath: entry.installPath, name: entry.name, file: entry.file })); }
             // The daemon's answer is what the first testers send back, so the log keeps a good part of it.
             var said = String(body || '').replace(/\s+/g, ' ').trim().slice(0, 600) || 'nothing';
             // A refusal in the installer's usual words ("install failed[118, -12]") is read by the
@@ -1671,11 +1748,17 @@ function installSigned(entry, remoteName, outFile, size, cb) {
                     + 'Remove it first with Apps2Samsung (TV toolbox, Not in the TV\'s list, Uninstall), then install again.'));
             }
             logDrives('install: after the try, ');
+            var tvSaid = tvLogAbout(id);
+            if (tvSaid) log('install: ' + tvSaid);
+            // A big app on a slow drive can land after TV-Store stopped waiting: keep looking, for the log.
+            var never = !err && verdict === 'unusable';
+            if (never) watchLate(id, entry.name || entry.file || id);
             // The ids the TV's list holds now: shows an app that did arrive under another id than the one looked for.
             was9013.getAppList(function (e2, st2, b2) { log('install: after the try, the TV\'s list holds: ' + (e2 ? 'no answer (' + e2.message + ')' : (was9013.appIds(b2).join(', ') || 'no app ids')) + '; looked for ' + id); });
             return cb(coded('USB_FAILED', (entry.name || entry.file || id) + ' was not installed: the TV did not put it on the USB drive (' + why + '). Nothing changed on the TV. '
+                + (never ? 'The TV may still be busy with it: a large app on a slow drive can take longer than TV-Store waits, so look under On the TV in a few minutes before trying again. ' : '')
                 + 'To install it on the TV itself, choose TV storage on its page and install again.'));
-        }, { platform: platformApp, appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
+        }, { driveOnly: true, platform: platformApp, appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
              onWait: function (ms, plan) { log('install: waiting for the app to show up in the TV\'s list, up to ' + Math.round(ms / 1000) + ' s (the package is ' + mb(size) + ', read ' + (plan && plan.direct ? 'from the drive' : 'from a copy in /tmp') + ')'); } });
     }
     viaInternal();
@@ -2321,6 +2404,8 @@ function uninstall(b, cb) {
                         return cb(null, { id: want, gone: true, unlisted: true });
                     }
                     var why = r.gone === false ? tvapps.keptWhy(r.said) : '';
+                    var logged = tvLogAbout(appId);
+                    if (logged) log('uninstall: ' + logged);
                     log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' + (why ? '; ' + why : '') : ': the package manager could not be asked again'));
                     cb(coded('UNINSTALL_FAILED', r.gone === false
                         ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.' + (why ? ' ' + why : '')
@@ -2819,7 +2904,18 @@ var SERVER = http.createServer(function (req, res) {
         where.forEach(function (a) { log('usb: check, where the TV\'s installer says the app is: ' + a.id + (a.title ? ' (' + a.title + ')' : '') + ' -> ' + (a.path || 'no path given') + (usbPlace(a.path, drives) ? ', on the USB drive' : '')); });
         if (!err && !where.length) log('usb: check, the TV\'s list gave no app with a path');
         if (!err) unlistedLines(b, function (lines) { lines.forEach(function (l) { log('usb: check, ' + l); }); });
-        json(res, 200, { ok: !err && status === 200 && !!said, status: err ? null : status, length: said.length, error: err ? err.message : null, drives: drives });
+        // The TV's own install log, when a drive holds it; and a folder for it on a drive that does not.
+        var tl = tvLog(true);
+        if (tl.made.length) log('usb: check, made a folder ' + waslog.FOLDER + ' on ' + tl.made.join(', ') + ': the TV copies its own install log into it when the drive is plugged in again or the TV restarts with it in');
+        if (tl.have.length) {
+            log('usb: check, the folder ' + waslog.FOLDER + ' on ' + tl.have.join(', ') + ' holds ' + tl.files + ' of the TV\'s log file(s), ' + tl.lines.length + ' line(s) about installs and app records'
+                + (tl.files ? '' : '; the TV has not copied its log there (yet): pull the drive and plug it in again, or restart the TV with it in'));
+            var byApp = waslog.lastByApp(tl.lines);
+            for (var k in byApp) if (byApp.hasOwnProperty(k)) log('usb: check, the TV\'s own log, last word on ' + k + ' (' + byApp[k].at + '): ' + byApp[k].meaning);
+            tl.lines.slice(-60).forEach(function (l) { log('usb: check, the TV\'s own log: ' + l.at + ' ' + l.text.slice(0, 200)); });
+        }
+        json(res, 200, { ok: !err && status === 200 && !!said, status: err ? null : status, length: said.length, error: err ? err.message : null, drives: drives,
+                         tvLog: { made: tl.made, have: tl.have, files: tl.files, lines: tl.lines.length } });
         // Then the list once per type bit, for the log only: which bit holds the native apps says
         // which appType a .tpk takes on a drive, if this installer knows native apps at all.
         if (!err && status === 200 && !SWEEPING) {

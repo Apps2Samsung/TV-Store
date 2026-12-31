@@ -24,6 +24,7 @@ var INSTALLER = {
 var SERVICE = {
     '16': 'the TV\'s app service could not find or read the package file',
     '110': 'this TV\'s app service does not install this kind of package',
+    '111': 'the TV does not allow this app on a USB drive',
     '112': 'the TV does not accept that USB folder',
     '116': 'not enough free space for the package',
     '117': 'the TV already has this version',
