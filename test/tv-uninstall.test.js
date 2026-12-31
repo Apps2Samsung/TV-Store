@@ -96,6 +96,56 @@ test('a catalog app: removed by the id on the TV, installable again; TV-Store it
     });
 });
 
+test('a catalog app the TV\'s list leaves out: once removed, the sheet offers to install it again', function (done) {
+    var tv = list().filter(function (a) { return a.id !== 'MoonPkg001.App'; });
+    open({ catalog: catalog(), installed: { A2STVStore: '0.0.0', MoonPkg001: '1.1.0' }, tvApps: tv }, function (p) {
+        select(p, 'data-app', 'p:moonfin');
+        p.press('', { 'data-act': 'tvremove' });
+        hasNot(p.html('sheet'), 'Install again', 'nothing is offered before the removal');
+        p.press('', { 'data-act': 'removeyes' });
+        p.settle(function () {
+            has(p.html('sheet'), 'Moonfin is off this TV.', 'the outcome');
+            has(p.html('sheet'), 'Installing it again puts it there', 'why install again');
+            has(p.html('sheet'), 'data-act="removeagain">Install again', 'the offer');
+            has(p.html('sheet'), 'data-act="close" data-default>Back', 'Back keeps the focus');
+            p.press('', { 'data-act': 'removeagain' });
+            p.settle(function () {
+                has(p.html('sheet'), 'Moonfin', 'the app\'s own sheet');
+                hasNot(p.html('sheet'), 'is off this TV', 'the removal sheet is gone');
+                done();
+            });
+        });
+    });
+});
+
+test('code 132 for a catalog app the TV\'s list leaves out: nothing removed, Install again offered', function (done) {
+    var tv = list().filter(function (a) { return a.id !== 'MoonPkg001.App'; });
+    var said = 'The TV did not remove MoonPkg001.App. It answered: uninstall failed[132]. Code 132 means the TV\'s app service has no record of this app.';
+    open({ catalog: catalog(), installed: { A2STVStore: '0.0.0', MoonPkg001: '1.1.0' }, tvApps: tv, uninstall: function () { return { ok: false, code: 'UNINSTALL_FAILED', error: said }; } }, function (p) {
+        select(p, 'data-app', 'p:moonfin');
+        p.press('', { 'data-act': 'tvremove' });
+        p.press('', { 'data-act': 'removeyes' });
+        p.settle(function () {
+            has(p.html('sheet'), 'Code 132 means', 'the TV\'s answer explained');
+            has(p.html('sheet'), 'data-act="removeagain">Install again', 'the offer');
+            done();
+        });
+    });
+});
+
+test('a refusal with another code offers no install', function (done) {
+    var tv = list().filter(function (a) { return a.id !== 'MoonPkg001.App'; });
+    open({ catalog: catalog(), installed: { A2STVStore: '0.0.0', MoonPkg001: '1.1.0' }, tvApps: tv, uninstall: function () { return { ok: false, code: 'UNINSTALL_FAILED', error: 'It answered: uninstall failed[131]. Code 131 means the TV does not allow this app to be removed.' }; } }, function (p) {
+        select(p, 'data-app', 'p:moonfin');
+        p.press('', { 'data-act': 'tvremove' });
+        p.press('', { 'data-act': 'removeyes' });
+        p.settle(function () {
+            hasNot(p.html('sheet'), 'Install again', 'no offer for 131');
+            done();
+        });
+    });
+});
+
 test('without the TV\'s list the page says so, and a catalog app goes by its package id', function (done) {
     open({ catalog: catalog(), installed: { A2STVStore: '0.0.0', MoonPkg001: '1.1.0' } }, function (p) {
         has(p.html('page'), 'own list of apps could not be read', 'the note');
