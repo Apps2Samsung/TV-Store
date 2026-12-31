@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.80';
+    var VERSION = '0.3.81';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -414,6 +414,7 @@
     function iplugDoes(i) {
         var m = i.methods || [], out = ['install the apps you pick in TV-Store' + (m.indexOf('uninstall') >= 0 ? ', and remove the ones you remove' : '')];
         out.push(i.signs ? 'sign them with its own certificate (' + (i.levels || []).map(levelName).join(' and ') + '), so this TV needs none from Apps2Samsung' : 'take them signed by TV-Store, with the certificates this TV was armed with');
+        if ((i.types || []).indexOf('apk') >= 0) out.push('install Android apps (.apk) that you send to this TV');
         if (i.prompts) out.push('ask on this TV before every install, so automatic updates wait');
         if (m.indexOf('list') >= 0) out.push('say which apps are on this TV, for the On the TV page');
         return out;
@@ -2143,6 +2144,8 @@
     function iplugOn() { var i = iplug(); return !!(i && i.on); }
     function iplugSigns() { return iplugOn() && iplug().signs === true; }
     function iplugAsks() { return iplugOn() && iplug().prompts === true; }
+    // An Android app (.apk, 0.3.81) installs only through an installer that takes one.
+    function iplugApk() { return iplugOn() && (iplug().types || []).indexOf('apk') >= 0; }
 
     // ---- small builders ---------------------------------------------------------------------------
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -3079,13 +3082,31 @@
     function uploadApp(up) {
         var ids = up.ids || {}, v = variant(up.name, up.name, '', ids.version, ids.appId, ids.packageId, ids.requiredVersion);
         v.upload = up.id; v.manifestPartner = !!ids.partner;
-        return { key: 'upload:' + up.id, name: ids.name || up.name.replace(/\.(wgt|tpk)$/i, ''), category: 'other', description: '', author: '', variants: [v], needsHead: null, adult: false, root: false };
+        return { key: 'upload:' + up.id, name: ids.name || up.name.replace(/\.(wgt|tpk|apk)$/i, ''), category: 'other', description: '', author: '', variants: [v], needsHead: null, adult: false, root: false };
+    }
+    // An Android app that was sent in (0.3.81). TV-Store reads nothing from it and signs nothing: the
+    // installer on this TV that takes Android apps makes a Tizen package of it and installs that.
+    function uploadApkHtml(up, x) {
+        var can = iplugApk() && !uploadTokenError && !(job && job.running), who = iplugOn() ? iplug().name : '';
+        var h = '<div class="shd">' + tile(x, 88) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc('Sent from ' + up.from + ' \u00b7 ' + (up.size / 1048576).toFixed(1) + ' MB') + '</div></div></div>'
+            + '<div class="sdesc">An Android app arrived from a phone or PC in your network. It is not from the Apps2Samsung catalog, so TV-Store cannot check it. Install it only if you sent it yourself or know where it came from.</div>'
+            + '<div class="badges">' + badge('b-root', 'Android app') + '</div>'
+            + '<div class="table kv"><div class="trow"><span class="k">File</span><span class="v">' + esc(up.name) + '</span></div>'
+            + '<div class="trow"><span class="k">Installed by</span><span class="v">' + esc(iplugApk() ? who + ', an installer on this TV' : 'nothing on this TV yet') + '</span></div>'
+            + '<div class="trow"><span class="k">SHA-256</span><span class="v mono">' + esc(String(up.sha256).slice(0, 20)) + '\u2026</span></div></div>';
+        if (uploadTokenError) h += '<div class="notice">TV-Store could not read its upload key on this TV (' + esc(uploadTokenError) + '), so it cannot confirm uploads here.</div>';
+        else if (!iplugApk()) h += '<div class="notice">' + esc('TV-Store does not install Android apps by itself. An installer on this TV that takes them does: ' + (iplugOn() ? who + ' is on, but does not take Android apps.' : iplug() ? iplug().name + ' is on this TV, turned off: its switch is under Settings, Plugins.' : 'this TV has none.') + ' The file keeps waiting.') + '</div>';
+        else h += '<div class="notice info">' + esc(who + ' makes a Tizen package of this Android app and installs it. Whether the app then runs on this TV is up to ' + who + '.') + '</div>';
+        return h + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="upinstall" data-act="upinstall"' + (can ? ' data-default' : ' disabled') + '>' + (job && job.running ? 'Another install is running' : !iplugApk() ? 'Needs an installer for Android apps' : 'Install on this TV') + '</button>'
+            + '<button class="btn f" data-k="close" data-act="close"' + (can ? '' : ' data-default') + '>Not now</button><button class="btn danger f" data-k="updiscard" data-act="updiscard">Discard</button></div>'
+            + '<div class="hint">' + esc((iplugApk() ? 'Handed to ' + who + ' as it is. ' : '') + 'RETURN keeps the file waiting.') + '</div></div>';
     }
     function uploadHtml() {
         var up = upload;
         if (!up) return '<div class="shd"><div><div class="nm">Nothing waiting</div><div class="mt">The file is no longer on the TV.</div></div></div>'
             + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="close" data-act="close" data-default>Back to the store</button></div></div>';
         var ids = up.ids || {}, x = uploadApp(up), have = ids.packageId && installed.hasOwnProperty(ids.packageId) ? installed[ids.packageId] : null;
+        if (ids.kind === 'apk') return uploadApkHtml(up, x);
         var h = '<div class="shd">' + tile(x, 88) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc('Sent from ' + up.from + ' · ' + (up.size / 1048576).toFixed(1) + ' MB') + '</div></div></div>';
         h += '<div class="sdesc">A file arrived from a phone or PC in your network. It is not from the Apps2Samsung catalog, so TV-Store cannot check it. Install it only if you sent it yourself or know where it came from.</div>';
         var b = '';

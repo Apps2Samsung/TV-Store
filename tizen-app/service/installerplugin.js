@@ -21,7 +21,7 @@
  *                levels: ["public", "partner"],             what it can sign (with signs)
  *                author: "<sha-256 hex>",                   its author certificate (with signs, optional)
  *                prompts: true|false,                       true: it asks on the TV's screen per install
- *                types: ["wgt", "tpk"],
+ *                types: ["wgt", "tpk", "apk"],                apk: an Android app, as it is (0.3.81)
  *                methods: ["install", "uninstall", "list"], install is required
  *                maxBytes, waitMs }                         both optional
  *   install    { path, type, package, app, name, version, signed, waitMs }
@@ -61,6 +61,9 @@ var MARGIN = 15000;
 var ID = /^[a-z0-9][a-z0-9-]{0,30}[a-z0-9]$/;
 var SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 var METHODS = ['install', 'uninstall', 'list'];
+// What an installer may take. An .apk is an Android app: TV-Store cannot sign or read one, so it
+// only ever goes to an installer that names it, as it was sent.
+var TYPES = ['wgt', 'tpk', 'apk'];
 
 function coded(code, message) { var e = new Error(message); e.code = code; return e; }
 // A text of the installer's, as the screen may show it: no control characters, and an end.
@@ -130,8 +133,8 @@ function check(r) {
     if (!name) throw new Error('it gives no "name"');
     var methods = Array.isArray(r.methods) ? METHODS.filter(function (m) { return r.methods.indexOf(m) >= 0; }) : [];
     if (methods.indexOf('install') < 0) throw new Error('its "methods" do not have "install"');
-    var types = Array.isArray(r.types) ? ['wgt', 'tpk'].filter(function (t) { return r.types.indexOf(t) >= 0; }) : [];
-    if (!types.length) throw new Error('its "types" have neither "wgt" nor "tpk"');
+    var types = Array.isArray(r.types) ? TYPES.filter(function (t) { return r.types.indexOf(t) >= 0; }) : [];
+    if (!types.length) throw new Error('its "types" have none of "wgt", "tpk" and "apk"');
     var signs = r.signs === true;
     var levels = signs && Array.isArray(r.levels) ? ['public', 'partner'].filter(function (l) { return r.levels.indexOf(l) >= 0; }) : [];
     if (signs && !levels.length) throw new Error('it signs, and its "levels" have neither "public" nor "partner"');
@@ -175,7 +178,7 @@ function refusal(r, what, info, o) {
 // o: { path, type, packageId, appId, name, version, signed }. cb(err, { package, version, signed, log }).
 // An err with .transport: the installer was not reached, nothing was installed.
 function install(info, o, cb, sock) {
-    call('install', { path: String(o.path), type: o.type === 'tpk' ? 'tpk' : 'wgt', package: o.packageId || '', app: o.appId || '', name: text(o.name, 80), version: text(o.version, 40), signed: o.signed === true, waitMs: info.waitMs }, info.waitMs + MARGIN, function (err, r) {
+    call('install', { path: String(o.path), type: TYPES.indexOf(o.type) >= 0 ? o.type : 'wgt', package: o.packageId || '', app: o.appId || '', name: text(o.name, 80), version: text(o.version, 40), signed: o.signed === true, waitMs: info.waitMs }, info.waitMs + MARGIN, function (err, r) {
         if (err) return cb(err);
         if (r.ok !== true) return cb(refusal(r, 'install', info, o));
         cb(null, { package: text(r.package, 128), version: text(r.version, 40), signed: r.signed === true, log: typeof r.log === 'string' ? r.log.slice(-4000) : '' });

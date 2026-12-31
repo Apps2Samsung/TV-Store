@@ -209,7 +209,7 @@ three seconds for the answer.
 | `levels` | With `signs`: what it can sign, `public` and/or `partner` | Required with `signs`. |
 | `author` | With `signs`: the SHA-256 (hex) of its author certificate, DER. TV-Store updates itself through the installer only when its running copy was installed with that certificate | Optional. |
 | `prompts` | `true`: it asks on the TV's screen before every install or removal, so TV-Store installs nothing unattended through it | Default `false`. |
-| `types` | The packages it takes: `wgt` and/or `tpk` | Required. |
+| `types` | The packages it takes: `wgt`, `tpk` and/or `apk` (0.3.81). An `apk` is an Android app: see below | Required. |
 | `methods` | What it offers: `install` is required, `uninstall` and `list` are the installer's choice | Required. |
 | `maxBytes` | The largest package it takes; left out or `0` for no limit | |
 | `waitMs` | How long TV-Store waits for an install or a removal | 30 s to 15 min, default 5 min. |
@@ -232,6 +232,14 @@ installer signs). TV-Store has checked the download against the signed catalog b
 ```json
 { "tvstore": 1, "ok": true, "package": "A2SProbe01", "version": "1.2.3", "signed": true, "log": "install completed" }
 ```
+
+An Android app (`"type": "apk"`, 0.3.81) only comes to an installer that names `apk` in its
+`types`. TV-Store cannot read or sign one, so it arrives as it was sent, with `"signed": false`
+and empty `package`, `app` and `version`, whether the installer signs Tizen packages or not.
+`name` is the file's name. What becomes of it is the installer's: it answers with the `package` id
+the app has on the TV. While such an installer is on, the upload page
+(`http://<TV>:8077/upload`) takes an `.apk`; without one it refuses it and says why. Android apps
+come from the upload page only, not from the catalog.
 
 ### `uninstall`
 
@@ -274,6 +282,13 @@ or `package` id is left out. Without `list`, TV-Store reads the TV's own listing
 
 When the TV's own installer spoke, put its words in `log` (`install failed[118, -12], reason: ...`).
 TV-Store reads them the way it reads `sdbd`'s and says what they mean, whatever the code.
+
+### A demo with a real project behind it
+
+[`demos/tizenforge-installer`](../demos/tizenforge-installer) is an installer for a TV that was set
+up with [TizenForge](https://github.com/TizenForge): one Python file that hands an `.apk` to
+TizenForge System and installs a `.wgt` or `.tpk` with the TV's own package tool. It is a demo,
+not part of TV-Store and not part of TizenForge, and it has not run on a TV.
 
 ### An example that runs
 
