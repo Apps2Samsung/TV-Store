@@ -2663,7 +2663,12 @@
         if (!t.removable) h += '<div class="notice">' + esc('The TV lists ' + t.name + ' as one of its own apps. It may refuse to remove it. If it does remove it, TV-Store cannot put it back: it would have to come from the TV\u2019s own Apps store again.') + '</div>';
         else h += '<div class="notice info">' + esc(t.back ? 'You can install it again from the store.' : t.name + ' is not in the catalog, so TV-Store cannot install it again.') + '</div>';
         if (st === 'failed') h += '<div class="notice bad">' + esc(sheet.error) + '</div>';
+        // Code 132: the TV's app service has no record of the app, so nothing was removed, and an
+        // install is what writes the record (the same in the 2018, 2019 and 2020 firmware). Offered
+        // for a catalog app, which TV-Store can install.
+        var again = st === 'failed' && t.unlisted && /Code 132\b/.test(sheet.error || '');
         return h + '<div class="sfoot"><div class="btns"><button class="btn grow danger f" data-k="removeyes" data-act="removeyes">' + (st === 'failed' ? 'Try again' : 'Uninstall') + '</button>'
+            + (again ? '<button class="btn f" data-k="removeagain" data-act="removeagain">Install again</button>' : '')
             + '<button class="btn f" data-k="close" data-act="close" data-default>Cancel</button></div><div class="hint">RETURN goes back without removing anything.</div></div>';
     }
     function askRemove() {
