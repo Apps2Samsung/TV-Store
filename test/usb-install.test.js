@@ -169,7 +169,7 @@ function step5() {
 }
 
 // A .tpk goes to the daemon too, with appType 0 like a .wgt, read from the drive itself.
-// A .tpk for the drive on a set older than Tizen 5.5: turned away before anything is asked of the TV.
+// A .tpk for the drive on a set older than Tizen 5.0: turned away before anything is asked of the TV.
 function stepTpkOld() {
     var beforeShell = shells.length, beforeWas = wasSeen.length;
     call('PUT', '/upload?name=Native.tpk', tpkOld, function (e, code, j) {

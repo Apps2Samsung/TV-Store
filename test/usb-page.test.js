@@ -153,7 +153,7 @@ test('a .tpk is offered the drive too, with a word that it is untried', function
 
 function waiting(usb) { return { id: 'up1', name: 'Probe.wgt', size: 2097152, sha256: new Array(65).join('b'), from: '192.168.1.20', at: '2026-12-27T10:00:00.000Z', ids: { kind: 'wgt', appId: 'ProbePkg01.Probe', packageId: 'ProbePkg01', name: 'Probe', version: '1.0.0' }, usb: usb }; }
 
-test('a .tpk on a set older than Tizen 5.5: no drive to pick, and a word why', function (done) {
+test('a .tpk on a set older than Tizen 5.0: no drive to pick, and a word why', function (done) {
     start({ on: true, drives: ONE, serviceOn: true, tizen: '4.0' }, function (p) {
         p.press('', { 'data-app': N });
         p.settle(function () {

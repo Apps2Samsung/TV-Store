@@ -111,7 +111,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.77';
+var VERSION = '0.3.78';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -332,13 +332,13 @@ function watchLate(id, name) {
 // drive, null when all is well or no drive was asked for.
 function driveOnlyGate(entry) {
     if (!entry.installPath || !usbWanted() || entry.self) return null;
-    // A .tpk on a drive needs a part that came with Tizen 5.5 (read from a 2020 and a 2018 firmware,
-    // not seen on a TV; 5.0 not read, held with the older sets). An older set would take the request
+    // A .tpk on a drive needs a part that came with Tizen 5.0 (read from a 2018, a 2019 and a 2020
+    // firmware, not seen on a TV). An older set would take the request
     // and hand the package to an installer that knows no USB drive.
     var tv = parseFloat(refusals.tizenVersionOf(entry));
-    if (/\.tpk$/i.test(String(entry.file || '')) && tv > 0 && tv < 5.5) {
+    if (/\.tpk$/i.test(String(entry.file || '')) && tv > 0 && tv < 5) {
         log('install: a .tpk for the USB drive on Tizen ' + tv + ', which has no part for that; not pushing it');
-        return coded('USB_FAILED', (entry.name || entry.file || 'The app') + ' was not installed: it is a .tpk, and a TV with Tizen ' + refusals.tizenVersionOf(entry) + ' cannot put a .tpk on a USB drive (that came with Tizen 5.5, the 2020 sets). To install it on the TV itself, choose TV storage on the app\'s page.');
+        return coded('USB_FAILED', (entry.name || entry.file || 'The app') + ' was not installed: it is a .tpk, and a TV with Tizen ' + refusals.tizenVersionOf(entry) + ' cannot put a .tpk on a USB drive (that came with Tizen 5.0, the 2019 sets). To install it on the TV itself, choose TV storage on the app\'s page.');
     }
     if (entry.workOnUsb) return null;
     return coded('USB_FAILED', (entry.name || entry.file || 'The app') + ' was not installed: TV-Store cannot write on the USB drive, and with a drive picked nothing is put on the TV\'s own storage. '
