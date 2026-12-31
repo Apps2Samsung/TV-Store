@@ -46,4 +46,14 @@ if (!sp || sp.message.indexOf('The USB drive or the TV\'s own storage is full') 
 sp = r.space(new Error('sync FAIL: No space left on device'), { name: 'Nuvio', driveOffered: true, driveFailed: true });
 if (!sp || sp.message.indexOf('The TV\'s installer did not put Nuvio on the USB drive, and the TV\'s own storage is full') !== 0 || sp.message.indexOf('Where to install') >= 0) fail('space: the drive was tried first: ' + JSON.stringify(sp));
 if (r.space(new Error('socket hang up'), {}) !== null || r.space(null) !== null) fail('space: another error is left alone');
+// Codes without a reading of their own get the name a TV's firmware gives them (codes.js).
+check('118020', '', { name: 'Tailscale' }, 'INSTALL_FAILED', 'calls this "Privilege error". The package asks for a privilege this certificate may not use');
+check('118, -20', 'Privilege error : http://developer.samsung.com/privilege/x', {}, 'INSTALL_FAILED', 'Privilege error : http://developer.samsung.com/privilege/x. The package asks for a privilege');
+check('118, -21', 'Register application error : x', {}, 'INSTALL_FAILED', 'Register application error : x');
+check('110', '', {}, 'INSTALL_FAILED', 'does not install this kind of package');
+check('112', '', {}, 'INSTALL_FAILED', 'does not accept that USB folder');
+check('999', '', {}, 'INSTALL_FAILED', 'The TV refused the package [999]');
+// The installer's own "Out of disc space" is a full TV, like the app service's 116.
+check('118, -3', 'Out of disc space', { name: 'Nuvio' }, 'NO_SPACE', 'Nuvio was not installed');
+check('118003', '', { name: 'Nuvio' }, 'NO_SPACE', 'storage is full');
 console.log('PASS: refusals read as another certificate (removable), a rejected certificate, a Tizen version too low, or as the TV said');

@@ -17,9 +17,15 @@
  *               next to "load archive info fail" for a bad package id.
  *   [116]       "download failed[116]", before "install start" is followed by anything else: the
  *               installer could not take the package in, which is a TV without room for it (#129).
- *               Another certificate does not help, so nothing is retried (NO_SPACE).
+ *               Another certificate does not help, so nothing is retried (NO_SPACE). A TV's firmware
+ *               agrees: 116 is what the app service answers when its disk space check fails (a .wgt
+ *               needs twice its size free, a .tpk its size plus its unpacked size).
+ *   [118, -3]   the package installer's own "Out of disc space": room ran out while unpacking (NO_SPACE).
+ *   the rest    codes.js names every code a TV's firmware has, so a refusal without a reading of its
+ *               own still says what the TV meant (INSTALL_FAILED).
  */
 'use strict';
+var codes = require('./codes.js');
 
 // "4.0" out of what the page reports for this TV, '' when it reported nothing usable.
 function tizenVersionOf(entry) { var m = /^\s*(\d+(?:\.\d+)?)/.exec(String((entry && entry.tizen) || '')); return m ? m[1] : ''; }
@@ -36,7 +42,7 @@ function refusal(code, reason, entry) {
     var c = String(code || '').replace(/\s/g, ''), why = String(reason || '').trim();
     var m = 'The TV refused the package [' + code + ']' + (why ? ': ' + why : '');
     var tv = tizenVersionOf(entry), req = entry.requiredVersion || '';
-    if (/^116(,|$)/.test(c))
+    if (/^116(,|$)/.test(c) || /^(118,-3|118003)$/.test(c))
         return { code: 'NO_SPACE', message: 'The TV could not take the package in [' + code + ']' + (why ? ': ' + why : '') + ', so ' + appName(entry) + ' was not installed' + (entry.installed ? ' and the copy on this TV is unchanged' : '') + '. This is what a TV answers when its storage is full: remove an app or two you do not use (Apps, Settings on the TV), restart the TV and try again.' };
     if (/^(118,-19|118019|118,-4|118004)$/.test(c)) {
         if (req) return { code: 'INSTALL_FAILED', message: m + '. It asks for Tizen ' + req + ' or newer' + (tv ? ', and this TV runs Tizen ' + tv : '') + '.' };
@@ -51,7 +57,8 @@ function refusal(code, reason, entry) {
             return { code: 'CERT_REJECTED', message: m + '. The TV says the certificate has expired: either its clock is ahead, or the certificate is past its end date and the phone or PC has to arm this TV again.' };
         return { code: 'CERT_REJECTED', message: m + '. The TV rejected the signing certificate. Make sure the TV has internet during the install (it checks the certificate online) and that its date and time are right, then try again; if it keeps failing, arm this TV again from Apps2Samsung.' };
     }
-    return { code: 'INSTALL_FAILED', message: m };
+    var means = codes.explain(code, why);
+    return { code: 'INSTALL_FAILED', message: m + (means ? '. ' + means : '') };
 }
 
 // A full disk in plain words (#195): Node's own "ENOSPC: no space left on device, write" (the download

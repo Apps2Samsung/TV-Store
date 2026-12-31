@@ -41,6 +41,11 @@ eq(tvapps.verdict(' uninstall I2UuTnjfeL.AquaPlay app_id[I2UuTnjfeL.AquaPlay] un
 eq(tvapps.verdict('app_id[x] uninstall failed[118, -9]').ok, false, 'a removal the TV refused');
 eq(tvapps.verdict('error: closed').ok, false, 'an error');
 eq([tvapps.verdict('uninstall failed[132]').ok, tvapps.verdict('uninstall failed[132]').gone], [true, true], 'failed[132]: the app was not there');
+// Why the TV kept an app its list does not have: the code in its answer, as a TV's firmware reads it.
+if (tvapps.keptWhy('app_id[StremioOrg.Origin] uninstall start app_id[StremioOrg.Origin] uninstall failed[132]').indexOf('no record of this app') < 0) fail('132 is an app the app service has no record of');
+if (tvapps.keptWhy('uninstall failed[132]').indexOf('Install the same app again') < 0) fail('132 names the way out');
+if (tvapps.keptWhy('app_id[x] uninstall failed[131]') !== 'Code 131 means the TV does not allow this app to be removed.') fail('131 is an app the TV does not let go');
+if (tvapps.keptWhy('can not uninstall app') !== '' || tvapps.keptWhy('') !== '' || tvapps.keptWhy('install failed[132]') !== '') fail('no known uninstall code, nothing said');
 console.log('PASS');
 console.log('  a real vd_applist reply: ids, titles, sizes, what the TV lets go; line ends, doubles, an empty list');
 console.log('  an app by its id or its package, never by part of one; ids safe for the command');
