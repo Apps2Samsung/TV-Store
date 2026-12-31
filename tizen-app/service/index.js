@@ -37,6 +37,7 @@ var tvapps = require('./tvapps.js');
 var waslog = require('./waslog.js');
 var backup = require('./backup.js');
 var updater = require('./updater.js');
+var installerplugin = require('./installerplugin.js');
 
 var PORT = 8077;
 // sdbd's port; a test points the service at a fake sdbd (test/install.test.js).
@@ -111,7 +112,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.79';
+var VERSION = '0.3.80';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -927,7 +928,7 @@ function installUpload(b, cb) {
     UPLOAD_BUSY = true;
     if (UPLOAD_RESULT && UPLOAD_RESULT.id === up.id) UPLOAD_RESULT.state = 'installing';
     log('install: uploaded ' + up.size + ' bytes, ' + up.name + ' from ' + up.from + ', SHA-256 ' + up.sha256 + ', confirmed on the TV; signing');
-    var entry = { appId: up.ids.appId, packageId: up.ids.packageId, file: up.name, name: up.ids.name, requiredVersion: up.ids.requiredVersion, tizen: b.tizen, installed: !!b.installed, replace: !!b.replace,
+    var entry = { appId: up.ids.appId, packageId: up.ids.packageId, kind: up.ids.kind, file: up.name, name: up.ids.name, requiredVersion: up.ids.requiredVersion, tizen: b.tizen, installed: !!b.installed, replace: !!b.replace,
                   certLevel: b.certLevel, manifestPartner: !!up.ids.partner,
                   selfUpdate: b.selfUpdate === true, fromVersion: b.fromVersion, toVersion: up.ids.version };
     // A USB drive asked for (#195): same rule as a catalog install.
@@ -1372,7 +1373,7 @@ function install(entry, cb) {
             // (#47): a package the TV would refuse with [118, -19] is turned away before the push.
             manifest.read(inFile, function (err, ids) {
                 if (err) logv('install: could not read the manifest (' + err.message + '); the TV decides');
-                else { entry.requiredVersion = ids.requiredVersion; entry.manifestPartner = !!ids.partner; }
+                else { entry.kind = ids.kind; entry.requiredVersion = ids.requiredVersion; entry.manifestPartner = !!ids.partner; }
                 var gate = tizenGate(entry);
                 if (gate) return clean(gate);
                 var mids = err ? null : ids;
@@ -1502,6 +1503,18 @@ function tizenGate(entry) {
 // will be read from.)
 function removeOld(entry, cb) {
     if (!entry.replace || !entry.packageId) return cb();
+    if (iplugCan('uninstall')) {
+        log('install: removing the old copy of ' + entry.packageId + ' first, through ' + IPLUG.info.name + ' (installed with another certificate)');
+        return iplugDo('uninstall', { packageId: entry.packageId, appId: entry.appId, name: entry.name || entry.file }, function (err, r) {
+            if (err && err.transport) { log('install: ' + err.message + '; removing it the usual way'); return removeOldUsual(entry, cb); }
+            if (err) { log('install: ' + IPLUG.info.name + ' did not remove the old copy'); return cb(err); }
+            log('install: ' + IPLUG.info.name + ' removed the old copy of ' + entry.packageId + (r.already ? ' (it was gone already)' : ''));
+            cb();
+        });
+    }
+    removeOldUsual(entry, cb);
+}
+function removeOldUsual(entry, cb) {
     log('install: removing the old copy of ' + entry.packageId + ' first (installed with another certificate)');
     connectSdb(sdbHosts(), function (err, c) {
         if (err) {
@@ -1629,7 +1642,12 @@ function missingLevel(want, store) {
 // this TV is tried, from the same input file, until one is taken or none is left. The answer is
 // then the mismatch when any attempt was one, else the last refusal. inFile is gone once an
 // attempt was signed; a failure before that (no certificate yet) keeps it, so an upload stays waiting.
-function signAndInstall(entry, remoteName, inFile, outFile, cb) {
+function signAndInstall(entry, remoteName, inFile, outFile, cb, usual) {
+    // An installer on this TV that signs itself (#215) gets the package as it is. When it is not
+    // reached and this TV holds certificates of its own, the package is signed here after all.
+    var plug = usual ? null : iplugTakes(entry, remoteName, inFile);
+    if (plug && plug.err) { log('install: ' + plug.err.message); return cb(plug.err); }
+    if (plug) return installByPlugin(entry, plug.type, inFile, outFile, cb, function () { signAndInstall(entry, remoteName, inFile, outFile, cb, true); });
     var store = loadCerts(), remembered = entry.packageId ? certByPackage()[entry.packageId] : null;
     if (!certs.order(store).length) { var none = coded('NO_CERT', 'No signing certificate available on this TV yet (#844 cert hand-over).'); log('install: ' + none.message); return cb(none); }
     // TV-Store's own package: only the certificate this copy was installed with can update it, and
@@ -1656,6 +1674,11 @@ function signAndInstall(entry, remoteName, inFile, outFile, cb) {
             var size = fs.statSync(outFile).size;
             log('install: signed with ' + certLabel(cert) + ' in ' + Math.round((Date.now() - started) / 1000) + ' s, ' + size + ' bytes');
             installSigned(entry, remoteName, outFile, size, function (err, out, via) {
+                        // An installer plugin that names the mismatch in a code instead of the TV's words.
+                        if (err && err.code === 'CERT_MISMATCH' && via === 'plugin') {
+                            mismatch = { code: 'CERT_MISMATCH', message: err.message };
+                            if (i < tries.length) { log('install: the copy signed with ' + certLabel(cert) + ' was refused (another certificate installed it); trying ' + certLabel(tries[i])); return attempt(); }
+                        }
                         if (err) return finish(err);
                         // The installer's own words say whether it worked, whichever way the package
                         // reached it ("install failed[118, -12], reason: ..." on a refused package,
@@ -1761,7 +1784,12 @@ function installSigned(entry, remoteName, outFile, size, cb) {
         }, { driveOnly: true, platform: platformApp, appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
              onWait: function (ms, plan) { log('install: waiting for the app to show up in the TV\'s list, up to ' + Math.round(ms / 1000) + ' s (the package is ' + mb(size) + ', read ' + (plan && plan.direct ? 'from the drive' : 'from a copy in /tmp') + ')'); } });
     }
-    viaInternal();
+    viaPlugin();
+    // An installer on this TV that carries signed packages (#215), before the TV's own ways.
+    function viaPlugin() {
+        if (!iplugOn() || IPLUG.info.signs || entry.self) return viaInternal();
+        carryByPlugin(entry, remoteName, outFile, function (err, out, via) { cb(err, out, via || 'plugin'); }, viaInternal);
+    }
     function viaInternal() {
     if (wascmdWanted() && !entry.self) {
         log('install: handing to wascmd on the TV itself (' + wascmd.path + ', no sdbd and no Host PC IP involved)');
@@ -1920,18 +1948,158 @@ function saveSources() {
 // The TV cannot check a server's certificate, so a plugin file is only as sure as the network it
 // came over. That is why every field is checked and escaped, and why a script runs in a closed frame.
 var PLUGINS_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-plugins.json') : null;
-var PLUGIN_STATE = { added: [], off: {}, on: {} };   // added: [{ id, url }]; off: catalog ids turned off; on: added ids turned on
+var PLUGIN_STATE = { added: [], off: {}, on: {}, installer: '' };   // added: [{ id, url }]; off: catalog ids turned off; on: added ids turned on; installer: the id of the installer on this TV that is turned on
 try {
     if (PLUGINS_FILE && fs.existsSync(PLUGINS_FILE)) {
         var pf = JSON.parse(fs.readFileSync(PLUGINS_FILE, 'utf8'));
         if (pf && Array.isArray(pf.added)) PLUGIN_STATE.added = pf.added.filter(function (e) { return e && typeof e.id === 'string' && plugins.httpsUrl(e.url); }).map(function (e) { return { id: e.id, url: plugins.httpsUrl(e.url) }; });
         ['off', 'on'].forEach(function (k) { if (pf && pf[k] && typeof pf[k] === 'object') Object.keys(pf[k]).forEach(function (id) { if (pf[k][id] === true) PLUGIN_STATE[k][id] = true; }); });
+        if (pf && typeof pf.installer === 'string') PLUGIN_STATE.installer = pf.installer;
     }
 } catch (e) { log('plugins: cannot read ' + PLUGINS_FILE + ': ' + e.message); }
 function savePlugins() {
     if (!PLUGINS_FILE) return;
     try { fs.writeFileSync(PLUGINS_FILE, JSON.stringify(PLUGIN_STATE)); }
     catch (e) { log('plugins: cannot save: ' + e.message); }
+}
+// ---- an installer on this TV (#215): the second kind of plugin -------------------------------------
+// installerplugin.js has the protocol and the why. A program on this TV that answers it on
+// /run/tv-store/installer.sock is listed under Settings, Plugins, off until the person at the TV
+// turns it on. While it is on, installs go to it (unsigned when it signs itself, signed by this
+// TV-Store when it only carries them), and removals and the app list too when it offers them.
+// Which one is on is kept by its id: another program behind the socket is off until it is turned on.
+// What is not reached falls back to the way it went before, so a stopped installer costs nothing.
+var IPLUG = { checked: false, probing: false, last: 0, info: null, error: null, ownsSelf: false, busy: 0, waiting: [] };
+var IPLUG_GAP = 15000;
+function iplugOn() { return !!(IPLUG.info && PLUGIN_STATE.installer && PLUGIN_STATE.installer === IPLUG.info.id); }
+function iplugSigns() { return iplugOn() && IPLUG.info.signs; }
+function iplugCan(method) { return iplugOn() && IPLUG.info.methods.indexOf(method) >= 0; }
+function iplugStatus() {
+    var i = IPLUG.info;
+    if (!i) return { present: false, on: false, error: IPLUG.error, socket: installerplugin.socket || null };
+    return { present: true, on: iplugOn(), error: null, socket: installerplugin.socket, id: i.id, name: i.name, by: i.by, version: i.version, about: i.about,
+             signs: i.signs, levels: i.levels, prompts: i.prompts, types: i.types, methods: i.methods, maxBytes: i.maxBytes, ownCopy: i.signs ? iplugOwnsSelf() : null };
+}
+// Asks who listens, once at a time: cb() when the answer is in IPLUG.
+function iplugProbe(cb) {
+    if (cb) IPLUG.waiting.push(cb);
+    if (IPLUG.probing) return;
+    function done(info, why, silent) {
+        // An installer that is busy with an install may not answer a second question in time:
+        // one that was there and only stays silent is kept as it was.
+        if (silent && IPLUG.info) { info = IPLUG.info; why = null; }
+        var was = IPLUG.info ? IPLUG.info.id + ' ' + IPLUG.info.version : '', wasWhy = IPLUG.error, hadAuthor = IPLUG.info ? IPLUG.info.author : null;
+        IPLUG.probing = false; IPLUG.checked = true; IPLUG.last = Date.now(); IPLUG.info = info; IPLUG.error = why;
+        // Which certificate installed the running copy is read once per installer, not per look.
+        if (!info || !info.author) IPLUG.ownsSelf = false;
+        else if (info.author !== hadAuthor) IPLUG.ownsSelf = ownAuthors().indexOf(info.author) >= 0;
+        var now = info ? info.id + ' ' + info.version : '';
+        if (now !== was) log('plugins: ' + (info ? 'an installer on this TV answers on ' + installerplugin.socket + ': ' + info.name + (info.version ? ' ' + info.version : '') + (info.by ? ' by ' + info.by : '') + ' (' + info.id + '), ' + (info.signs ? 'signs itself (' + info.levels.map(levelName).join(', ') + ')' : 'takes packages this TV-Store signed') + (info.prompts ? ', asks on the TV per install' : '') + ', offers ' + info.methods.join(', ') + '; ' + (iplugOn() ? 'it is on' : 'off until it is turned on under Settings, Plugins') : 'the installer on this TV no longer answers; installs go the usual way'));
+        if (why && why !== wasWhy) log('plugins: what listens on ' + installerplugin.socket + ' is not an installer TV-Store can use: ' + why);
+        var w = IPLUG.waiting; IPLUG.waiting = [];
+        w.forEach(function (f) { try { f(); } catch (e) {} });
+    }
+    var there = installerplugin.present();
+    if (!there.ok) return done(null, there.why);
+    IPLUG.probing = true;
+    installerplugin.hello(function (err, info) { done(err ? null : info, err ? err.message : null, !!(err && err.code === 'INSTALLER_SILENT')); });
+}
+// One call to the installer that is on. While one runs nobody asks it who it is (a second question
+// may wait behind the first); one that was not reached is looked at again afterwards.
+function iplugDo(method, o, cb) {
+    var i = IPLUG.info;
+    IPLUG.busy++;
+    function done(err, r) { IPLUG.busy--; if (err && err.transport && !IPLUG.busy) iplugProbe(); cb(err, r); }
+    if (method === 'list') return installerplugin.list(i, done);
+    installerplugin[method](i, o, done);
+}
+// Before an answer that depends on it: the first look waits, a later one is refreshed on the side.
+function iplugChecked(cb) {
+    if (!IPLUG.checked) return iplugProbe(cb);
+    if (!IPLUG.busy && Date.now() - IPLUG.last > IPLUG_GAP) iplugProbe();
+    cb();
+}
+// Whether the running TV-Store was installed with the installer's own certificate: only then may
+// its update go through that installer. The TV stops TV-Store before it looks at the certificate
+// (selfupdate.js), so a wrong one would cost the running copy.
+function iplugOwnsSelf() { return !!(IPLUG.info && IPLUG.ownsSelf); }
+function iplugType(entry, remoteName) { return entry.kind === 'tpk' || entry.kind === 'wgt' ? entry.kind : /\.tpk$/i.test(String(remoteName || entry.file || '')) ? 'tpk' : 'wgt'; }
+// Whether this install goes to the installer unsigned: null when it does not (the usual way then),
+// { err } when it cannot be installed at all, { type } when it does.
+function iplugTakes(entry, remoteName, inFile) {
+    if (!iplugSigns()) return null;
+    var i = IPLUG.info, type = iplugType(entry, remoteName), mine = haveCerts();
+    // A USB drive asked for needs the TV's 9013 installer and a copy signed here.
+    if (entry.installPath && usbWanted() && !entry.self && mine) return null;
+    if (entry.self && !iplugOwnsSelf()) {
+        if (mine) { log('self-update: this copy of TV-Store was not installed by ' + i.name + '; its update is signed here and goes the usual way'); return null; }
+        return { err: coded('SELF_CERT_MISSING', 'TV-Store on this TV was not installed by ' + i.name + ', and this TV holds no signing certificate of its own, so it cannot update itself: the TV would close TV-Store and then refuse the update. Update it the way it was installed.') };
+    }
+    if (i.types.indexOf(type) < 0) {
+        if (mine) { log('install: ' + i.name + ' does not take a .' + type + '; signing it here instead'); return null; }
+        return { err: coded('INSTALLER_REFUSED', i.name + ' does not install .' + type + ' packages, and this TV holds no signing certificate of its own to install it another way.') };
+    }
+    var size = 0;
+    try { size = fs.statSync(inFile).size; } catch (e) {}
+    if (i.maxBytes && size > i.maxBytes) {
+        if (mine) { log('install: the package (' + mb(size) + ') is larger than ' + i.name + ' takes (' + mb(i.maxBytes) + '); signing it here instead'); return null; }
+        return { err: coded('TOO_LARGE', (entry.name || entry.file || 'This app') + ' is ' + mb(size) + ', and ' + i.name + ' takes packages up to ' + mb(i.maxBytes) + '.') };
+    }
+    return { type: type };
+}
+// A package to an installer that signs itself: as it was downloaded, no certificate of this TV-Store's.
+function installByPlugin(entry, type, inFile, outFile, cb, usual) {
+    var i = IPLUG.info;
+    function finish(err, r) { try { fs.unlinkSync(inFile); } catch (e) {} try { fs.unlinkSync(outFile); } catch (e) {} cb(err, r); }
+    removeOld(entry, function (err) {
+        if (err) { log('install: ' + err.message); return cb(err); }
+        if (entry.self) { entry.selfCert = i.name; writeSelfMark(entry); log('self-update: handing TV-Store to ' + i.name + '; the installer stops TV-Store now. Open TV-Store again in a minute'); }
+        log('install: handing to ' + i.name + ' on this TV, which signs it itself' + (i.prompts ? ' and asks on the TV first' : ''));
+        var started = Date.now();
+        iplugDo('install', { path: inFile, type: type, packageId: entry.packageId, appId: entry.appId, name: entry.name || entry.file, version: entry.toVersion || entry.version, signed: false }, function (err, r) {
+            logv('timing: the installer plugin took ' + (Date.now() - started) + ' ms');
+            if (entry.self) { if (err) clearSelfMark(); log('self-update: still running after ' + i.name + (err ? ' failed: ' + err.message : ' answered')); if (!err) selfSurvived(); }
+            if (err && err.transport) {
+                if (!entry.self && haveCerts()) { log('install: ' + err.message + '; signing it here and going the usual way'); return usual(); }
+                log('install: ' + err.message + '; nothing was installed');
+                return entry.self ? finish(err) : cb(err);
+            }
+            if (err) return finish(err);
+            INSTALLER_LAST = 'plugin';
+            log('install: installer plugin reply: ' + i.name + ' installed ' + (r.package || entry.packageId || entry.file) + (r.version ? ' ' + r.version : '') + (r.log ? ': ' + shortReply(r.log) : ''));
+            finish(null, { reply: r.log || 'installed', certificate: i.name, level: i.levels.indexOf('partner') >= 0 ? 'partner' : 'public', via: 'plugin', plugin: i.id, installTarget: 'internal', usbConfirmed: null });
+        });
+    });
+}
+// A package this TV-Store signed, to an installer that only carries it: cb(err, out, via) as
+// installSigned gives it, or usual() when the installer was not reached.
+function carryByPlugin(entry, remoteName, outFile, cb, usual) {
+    var i = IPLUG.info, type = iplugType(entry, remoteName);
+    if (i.types.indexOf(type) < 0) { log('install: ' + i.name + ' does not take a .' + type + '; going the usual way'); return usual(); }
+    log('install: handing the signed package to ' + i.name + ' on this TV' + (i.prompts ? ', which asks on the TV first' : ''));
+    var started = Date.now();
+    iplugDo('install', { path: outFile, type: type, packageId: entry.packageId, appId: entry.appId, name: entry.name || entry.file, version: entry.toVersion || entry.version, signed: true }, function (err, r) {
+        logv('timing: the installer plugin took ' + (Date.now() - started) + ' ms');
+        if (err && err.transport) { log('install: ' + err.message + '; going the usual way'); return usual(); }
+        if (err) return cb(err);
+        INSTALLER_LAST = 'plugin';
+        log('install: installer plugin reply: ' + i.name + ' installed ' + (r.package || entry.packageId || entry.file) + (r.log ? ': ' + shortReply(r.log) : ''));
+        cb(null, r.log || 'installed', 'plugin');
+    });
+}
+// Settings, Plugins turns it on or off: cb(err, status).
+function iplugSwitch(on, cb) {
+    if (!on) {
+        if (PLUGIN_STATE.installer) log('plugins: the installer ' + PLUGIN_STATE.installer + ' was turned off on the TV; installs go the usual way');
+        PLUGIN_STATE.installer = ''; savePlugins();
+        return cb(null, iplugStatus());
+    }
+    iplugProbe(function () {
+        if (!IPLUG.info) return cb(coded('INSTALLER_GONE', IPLUG.error ? 'What listens on this TV is not an installer TV-Store can use: ' + IPLUG.error : 'There is no installer on this TV (any more).'));
+        PLUGIN_STATE.installer = IPLUG.info.id; savePlugins();
+        log('plugins: the installer ' + IPLUG.info.name + ' (' + IPLUG.info.id + ') was turned on on the TV; installs' + (iplugCan('uninstall') ? ', removals' : '') + (iplugCan('list') ? ' and the app list' : '') + ' go through it');
+        cb(null, iplugStatus());
+    });
 }
 var PLUGIN_CACHE = {};     // url -> { at, plugin, script, error }
 var PLUGIN_TTL = 10 * 60 * 1000, PLUGIN_FAIL_TTL = 2 * 60 * 1000, PLUGIN_MAX_ADDED = 12;
@@ -2358,6 +2526,13 @@ function readTvApps(c, cb) {
 // wrong Host PC IP is, and the advice for that would be wrong.
 function sdbBusy() { return SDB_ACTIVE > 0 ? coded('BUSY', 'TV-Store is using the TV\u2019s developer connection right now (it is installing, removing or listing apps). Try again when it is done.') : null; }
 function listTvApps(cb) {
+    if (iplugCan('list')) return iplugDo('list', null, function (err, apps) {
+        if (err && err.transport) { log('tvapps: ' + err.message + '; asking the TV itself'); return listTvAppsUsual(cb); }
+        cb(err, apps);
+    });
+    listTvAppsUsual(cb);
+}
+function listTvAppsUsual(cb) {
     var busy = sdbBusy();
     if (busy) return cb(busy);
     connectSdb(sdbHosts(), function (err, c) {
@@ -2370,6 +2545,34 @@ function uninstall(b, cb) {
     if (!tvapps.SAFE_ID.test(want)) return cb(coded('BAD_ID', 'need { id } with the app\u2019s id on this TV'));
     var own = coded('SELF', 'TV-Store cannot remove itself. Remove it from the TV\u2019s own Apps menu (Apps, Settings, Delete).');
     if (tvapps.belongs(want, OWN_PKG)) return cb(own);
+    // An installer on this TV that removes apps (#215). With its own list the app is looked up
+    // there, for the package id and the name; without one the id asked for is all there is.
+    if (iplugCan('uninstall')) {
+        var ip = IPLUG.info, usual = function (why) { log('uninstall: ' + why + '; asking the TV itself'); uninstallUsual(b, want, own, cb); };
+        var go = function (app) {
+            var pkg = (app && app.pkgid) || tvapps.packageOf(app ? app.id : want), name = (app && app.title) || want;
+            if (tvapps.belongs(pkg, OWN_PKG) || (app && tvapps.belongs(app.id, OWN_PKG))) return cb(own);
+            log('uninstall: removing ' + name + ' (' + pkg + ') through ' + ip.name);
+            iplugDo('uninstall', { packageId: pkg, appId: app ? app.id : want, name: name }, function (err, r) {
+                if (err && err.transport) return usual(err.message);
+                if (err) return cb(err);
+                forgetSource(pkg);
+                log('uninstall: ' + name + ' is off this TV, by ' + ip.name + (r.already ? ' (it was gone already)' : ''));
+                cb(null, { id: app ? app.id : want, title: app ? app.title : '', gone: true, freed: app ? app.size : 0, already: r.already });
+            });
+        };
+        if (!iplugCan('list')) return go(null);
+        return iplugDo('list', null, function (err, apps) {
+            if (err && err.transport) return usual(err.message);
+            if (err) return cb(err);
+            var app = tvapps.find(apps, want);
+            if (!app) { log('uninstall: ' + want + ' is not on this TV, by ' + ip.name + '\'s list'); return cb(null, { id: want, gone: true, already: true }); }
+            go(app);
+        });
+    }
+    uninstallUsual(b, want, own, cb);
+}
+function uninstallUsual(b, want, own, cb) {
     var busy = sdbBusy();
     if (busy) return cb(busy);
     connectSdb(sdbHosts(), function (err, c) {
@@ -2684,7 +2887,8 @@ function autoRound(tryNo) {
     if (AUTO_BUSY || SEEN_REQUEST || HANDED_OVER) return;
     if (!p || !p.settings.closed || !(p.settings.apps || p.settings.self)) return logv('auto: updating while TV-Store is closed is off');
     if (AUTO.last && Date.now() - Date.parse(AUTO.last) < AUTO_EVERY) return logv('auto: looked for updates at ' + AUTO.last + '; not again yet');
-    if (!haveCerts()) return log('auto: TV-Store is closed and there is no signing certificate on this TV; nothing is updated');
+    if (iplugOn() && IPLUG.info.prompts) return log('auto: TV-Store is closed, and ' + IPLUG.info.name + ' asks on the TV before every install; nothing is updated without somebody there');
+    if (!haveCerts() && !iplugSigns()) return log('auto: TV-Store is closed and there is no signing certificate on this TV; nothing is updated');
     AUTO_BUSY = true;
     function end(line) { AUTO_BUSY = false; AUTO_RUN = null; log('auto: ' + line); }
     function again(why) {
@@ -2849,10 +3053,10 @@ var SERVER = http.createServer(function (req, res) {
         return setTimeout(function () { handOver('service: TV-Store was updated'); exitSelf(); }, 100);
     }
     if (route === '/ping') probeOnAsk();
-    if (route === '/ping') return json(res, 200, { ok: true, service: 'tv-store', ownIp: ownIp(), otherIps: ownAddress().others, logUrl: ownIp() ? 'http://' + ownIp() + ':' + PORT + '/log.txt' : null, signerReady: signer.ready, certReady: haveCerts(),
+    if (route === '/ping') return iplugChecked(function () { json(res, 200, { ok: true, service: 'tv-store', ownIp: ownIp(), otherIps: ownAddress().others, logUrl: ownIp() ? 'http://' + ownIp() + ':' + PORT + '/log.txt' : null, signerReady: signer.ready, certReady: haveCerts(),
         certCount: haveCerts() ? loadCerts().certificates.length : 0, certNames: certs.names(loadCerts()), certificates: certs.summary(loadCerts()),
         certFile: CERT_FILE, certError: CERT_ERROR, duid: DUID || null, node: process.version, verbose: VERBOSE, relay: relayStatus(), installer: installerStatus(), usb: usbStatus(), remembered: rememberedLevels(), selfUpdate: SELF_UPDATE, bootStart: AUTO.boot,
-        sources: SOURCES.map(publicSource), sourceOf: sourceOfPackage(), browser: browserStatus(), userSettings: usetKeys() });
+        sources: SOURCES.map(publicSource), sourceOf: sourceOfPackage(), browser: browserStatus(), userSettings: usetKeys(), installerPlugin: iplugStatus() }); });
     // The page has shown how the last self-update went (#41); { version } is what runs now.
     if (route === '/handover' && req.method === 'POST') return body(req, function (err, b) { json(res, 200, takeHandOver(err ? null : b)); });
     if (route === '/selfupdate/ack' && req.method === 'POST') return body(req, function (err, b) {
@@ -2994,6 +3198,12 @@ var SERVER = http.createServer(function (req, res) {
         savePlugins();
         withPlugins(false, function (list) { json(res, 200, { ok: true, plugins: list }); });
     });
+    // The installer on this TV (#215): its switch, with the page's token like every other change.
+    if (route === '/plugins/installer' && req.method === 'POST') return body(req, function (err, b) {
+        if (err || !b || typeof b.enabled !== 'boolean') return json(res, 400, { ok: false, error: 'need { enabled: true|false, token }' });
+        if (!pageToken(b)) return json(res, 403, { ok: false, error: 'only the TV-Store screen may change the plugins', code: 'NO_TOKEN' });
+        iplugSwitch(b.enabled, function (err, st) { if (err) return json(res, 200, { ok: false, error: err.message, code: err.code || null, installerPlugin: iplugStatus() }); json(res, 200, { ok: true, installerPlugin: st }); });
+    });
     if (route === '/plugins/offers' && req.method === 'POST') return body(req, function (err, b) {
         if (err || !pageToken(b)) return json(res, 403, { ok: false, error: 'only the TV-Store screen may do that', code: 'NO_TOKEN' });
         var list = PLUGIN_OFFERS; PLUGIN_OFFERS = [];
@@ -3121,6 +3331,7 @@ SERVER.on('listening', function () {
     // otherwise. Nothing is started here: a probe at start-up is what took the service down.
     if (WASCMD_DIED && installerMode() === 'auto' && !INSTALLER_CFG.off) wascmdOff('the last run of this service ended while wascmd was running (started ' + WASCMD_DIED + ')');
     log('installer: ' + installerLine());
+    iplugProbe();
     if (SELF_UPDATE) log('self-update: the last run sent an update of TV-Store' + (SELF_UPDATE.to ? ' to v' + SELF_UPDATE.to : '') + ' at ' + SELF_UPDATE.at + ' and was stopped; the page says whether it landed');
     logPlatform();
     if (RELAY_CFG.enabled) { log('relay: enabled, starting on port ' + RELAY_CFG.port); startRelay(); }

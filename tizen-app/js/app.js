@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.79';
+    var VERSION = '0.3.80';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -185,6 +185,8 @@
     function certChoiceOf(v) { var c = certChoice[v.packageId || v.file]; return c === 'public' || c === 'partner' ? c : ''; }
     // The levels this TV holds, from the service: { public, partner }. A chain from elsewhere counts as public.
     function levelsHeld() {
+        // An installer on this TV that signs itself (#215) takes every install: its levels are the TV's.
+        if (iplugSigns()) { var il = iplug().levels || []; return { public: il.indexOf('public') >= 0, partner: il.indexOf('partner') >= 0 }; }
         var out = { public: false, partner: false };
         ((ready && ready.certificates) || []).forEach(function (c) { if (c.level === 'partner') out.partner = true; else out.public = true; });
         if (!ready || !ready.certificates) out.public = armed();   // an older service: one level, taken as public
@@ -400,7 +402,66 @@
     function plugRow() {
         var on = plugsOn().length, n = plugs.length;
         return '<div class="opt f" tabindex="0" data-k="plugopen" data-act="plugopen"><div class="ot"><div class="ont">Plugins</div><div class="oh">'
-            + esc('A plugin adds a space of its own to the store, looked after by its maker. ' + (n ? on + ' of ' + n + ' on.' : 'None on this TV yet.') + ' OK opens the list.') + '</div></div></div>';
+            + esc('A plugin adds a space of its own to the store, looked after by its maker. ' + (n ? on + ' of ' + n + ' on.' : 'None on this TV yet.') + (iplug() ? ' An installer on this TV, ' + iplug().name + ', is ' + (iplugOn() ? 'on.' : 'off.') : '') + ' OK opens the list.') + '</div></div></div>';
+    }
+    // ---- an installer on this TV (#215): the second kind of plugin -------------------------------
+    // A program on the TV itself that answers the service on a socket (the service's
+    // installerplugin.js has the protocol). It is listed under the plugins, off until it is turned
+    // on here, and asked about first: while it is on, installs go to it.
+    var IPLUG_KEY = '@installer';   // its row's key among the plugins; no plugin id has an @
+    // The hint of an "update automatically" switch: its own, or why it waits while an installer that asks is on.
+    function iplugWaits(hint) { return iplugAsks() ? 'Waits while ' + iplug().name + ' is on: it asks here before every install, so nothing is installed by itself. The switch keeps its setting for when that installer is off.' : hint; }
+    function iplugDoes(i) {
+        var m = i.methods || [], out = ['install the apps you pick in TV-Store' + (m.indexOf('uninstall') >= 0 ? ', and remove the ones you remove' : '')];
+        out.push(i.signs ? 'sign them with its own certificate (' + (i.levels || []).map(levelName).join(' and ') + '), so this TV needs none from Apps2Samsung' : 'take them signed by TV-Store, with the certificates this TV was armed with');
+        if (i.prompts) out.push('ask on this TV before every install, so automatic updates wait');
+        if (m.indexOf('list') >= 0) out.push('say which apps are on this TV, for the On the TV page');
+        return out;
+    }
+    var IPLUG_KEEPS = ['what the store shows and where its apps come from', 'the check of every download against the signed catalog', 'your other settings and plugins'];
+    function iplugRowHtml() {
+        var i = iplug(), st = ready && ready.installerPlugin;
+        if (!i) {
+            // Something listens there that TV-Store cannot use: said, for whoever is making one.
+            if (!st || !st.error) return '';
+            return '<div class="vhead"><span class="t">Installer on this TV</span></div><div class="opts crts"><div class="opt crt"><div class="ot"><div class="ont">Not usable' + badge('b-warn', 'Not loading') + '</div><div class="oh bad">' + esc(st.error) + '</div></div></div></div>';
+        }
+        var sel = plugSel === IPLUG_KEY;
+        var h = '<div class="vhead"><span class="t">Installer on this TV</span></div><div class="opts crts">'
+            + '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="plugrow:' + IPLUG_KEY + '" data-plugrow="' + IPLUG_KEY + '"><div class="ot">'
+            + '<div class="ont">' + esc(i.name) + badge('b-root', 'A program on this TV') + '</div>'
+            + '<div class="oh">' + esc((i.by ? 'by ' + i.by + ' \u00b7 ' : '') + (i.version ? 'version ' + i.version + ' \u00b7 ' : '') + 'not from the catalog') + '</div>'
+            + '<div class="oh">' + esc(i.about || (i.signs ? 'Signs and installs apps itself.' : 'Installs the apps TV-Store signs.')) + '</div></div>'
+            + '<span class="sw' + (i.on ? ' on' : '') + '"><i></i></span></div>';
+        if (sel) h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy ? ' disabled' : '') + '>' + (i.on ? 'Turn off' : 'Turn on') + '</button></div></div>';
+        return h + '</div>';
+    }
+    function iplugAskHtml() {
+        var i = iplug();
+        function ul(l) { return '<div class="sdesc all">' + l.map(function (t) { return '\u2022 ' + esc(t); }).join('<br>') + '</div>'; }
+        return '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">Installer</span><span class="v">' + esc(i.name + (i.by ? ', by ' + i.by : '') + (i.version ? ' \u00b7 version ' + i.version : '')) + '</span></div>'
+            + '<div class="trow"><span class="k">Where</span><span class="v mono">' + esc(i.socket || 'on this TV') + '</span></div></div>'
+            + '<div class="notice">' + esc('This is a program that runs on this TV itself. It is not part of TV-Store and not from the TV-Store catalog, and nobody at TV-Store has looked at it. Only turn it on when you put it on this TV yourself.') + '</div>'
+            + '<div class="vhead"><span class="t">While it is on, it will</span></div>' + ul(iplugDoes(i))
+            + '<div class="vhead"><span class="t">It does not change</span></div>' + ul(IPLUG_KEEPS) + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugaskno" data-act="plugaskno" data-default>Leave it off</button>'
+            + '<button class="btn primary f" data-k="plugaskyes" data-act="plugaskyes"' + (plugBusy ? ' disabled' : '') + '>Turn it on</button></div><div class="hint">RETURN leaves it off.</div></div>';
+    }
+    // Its switch, with the page's token. The answer is the service's new word on it, and with it
+    // whether this TV is armed: the store is drawn again when that changed.
+    function iplugSwitch(on) {
+        if (plugBusy) return;
+        plugBusy = true; plugError = null; renderSheet();
+        withUploadToken(function () {
+            xhr('POST', '/plugins/installer', { enabled: on, token: uploadToken }, function (err, res) {
+                plugBusy = false; plugAsk = null;
+                var was = armed();
+                if (res && res.installerPlugin && ready) ready.installerPlugin = res.installerPlugin;
+                if (err || !res || !res.ok) plugError = 'Could not turn the installer ' + (on ? 'on' : 'off') + ': ' + (err ? err.message : (res && res.error) || 'no answer from the service');
+                if (armed() !== was) { storeHtml = null; if (!loading) renderPage(); renderFoot(); renderHeader(); }
+                if (sheet && sheet.mode === 'plugins') { renderSheet(); focusKey('plugtoggle') || focusKey('plugrow:' + IPLUG_KEY) || focusFirst(); }
+            }, null, 30000);
+        });
     }
     var PLUG_CODE_CAN = ['draw inside its own space', 'see the apps of its own space and whether they are on this TV', 'open the page of one of those apps, where you still press Install'];
     var PLUG_CODE_CANNOT = ['install or remove anything', 'read your certificates, your settings or the other apps', 'reach the network or change the rest of TV-Store'];
@@ -411,6 +472,7 @@
     }
     function pluginsHtml() {
         var h = '<div class="shd"><div><div class="nm">Plugins</div><div class="mt">' + esc(plugs.length ? plugsOn().length + ' of ' + plugs.length + ' on' : 'None on this TV') + '</div></div></div>';
+        if (plugAsk === IPLUG_KEY && iplug()) return '<div class="shd"><div><div class="nm">' + esc(iplug().name) + '</div><div class="mt">An installer on this TV</div></div></div>' + iplugAskHtml();
         var ask = plugAsk && plugs.filter(function (e) { return e.id === plugAsk; })[0];
         if (ask && ask.plugin) {
             // Turning on a plugin that the catalog does not list: what it is, read first.
@@ -435,7 +497,7 @@
             h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy || !d && !e.on ? ' disabled' : '') + '>' + (e.on ? 'Turn off' : 'Turn on') + '</button>'
                 + (e.from === 'user' ? '<button class="btn grow f" data-k="plugremove" data-act="plugremove"' + (plugBusy ? ' disabled' : '') + '>Remove</button>' : '') + '</div></div>';
         });
-        h += '</div>';
+        h += '</div>' + iplugRowHtml();
         if (plugError) h += '<div class="notice bad">' + esc(plugError) + '</div>';
         // Add by address: a phone types it, the TV asks. Apps2Samsung on a phone or PC sends its own list.
         if (ownIpNow()) {
@@ -463,6 +525,12 @@
         });
     }
     function plugToggle() {
+        if (plugSel === IPLUG_KEY) {
+            if (!iplug()) return;
+            // Turning it on asks first: it will install on this TV.
+            if (!iplug().on) { plugAsk = IPLUG_KEY; renderSheet(true); return; }
+            return iplugSwitch(false);
+        }
         var e = plugs.filter(function (x) { return x.id === plugSel; })[0];
         if (!e) return;
         // Turning on one that the catalog does not list asks first.
@@ -696,7 +764,7 @@
     // held back.
     function tpkDriveOk() { var n = parseFloat(tvTizen); return !(n > 0 && n < 5); }
     function isTpk(v) { return /\.tpk$/i.test(String((v && v.file) || '')); }
-    function usbOffered(x, v) { return !!(settings.usbInstall && usbDrives.length && (!isTpk(v) || tpkDriveOk()) && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.(wgt|tpk)$/i.test(String(v.file || ''))); }
+    function usbOffered(x, v) { return !!(settings.usbInstall && (!iplugSigns() || (ready && ready.certReady)) && usbDrives.length && (!isTpk(v) || tpkDriveOk()) && !isSelf(x) && !(v.packageId && v.packageId === (selfInfo() || {}).packageId) && /\.(wgt|tpk)$/i.test(String(v.file || ''))); }
     // The picker for the sheet of x (an app's page, or a file sent in), '' when there is nothing to
     // pick. The target starts at the TV's storage for every app, goes back there when the picked drive
     // is gone, and starts at the drive for a file whose sender asked for one (wish).
@@ -851,6 +919,11 @@
     // own to keep to sdbd), POST /settings { installer: { mode } } flips it.
     var installerBusy = false, installerError = null;
     function installerRow() {
+        if (iplugOn()) {
+            var ip = iplug();
+            return '<div class="opt"><div class="ot"><div class="ont">Installer: ' + esc(ip.name) + '</div><div class="oh">'
+                + esc('Installs go to ' + ip.name + ', a program on this TV' + (ip.signs ? ' that signs them itself' : '') + (ip.prompts ? ' and asks here before each one' : '') + '. Its switch is under Plugins.') + '</div></div>' + badge('b-ok', 'On') + '</div>';
+        }
         var i = ready && ready.installer;
         if (!i) return '';
         var on = i.mode === 'auto', w = i.wascmd || {};
@@ -2062,7 +2135,14 @@
     function updates() { return catalogApps.filter(function (x) { return state(x).update; }); }
     function onTv() { return catalogApps.filter(function (x) { return state(x).installed; }); }
     function byKey(k) { for (var i = 0; i < catalogApps.length; i++) if (catalogApps[i].key === k) return catalogApps[i]; return null; }
-    function armed() { return !!(ready && ready.certReady); }
+    // Armed: this TV can install. Certificates handed over by Apps2Samsung, or an installer on this
+    // TV that is turned on and signs with its own (#215).
+    function armed() { return !!(ready && (ready.certReady || iplugSigns())); }
+    // The installer on this TV as the service found it (/ping's installerPlugin), null when there is none.
+    function iplug() { var i = ready && ready.installerPlugin; return i && i.present && i.id && i.name ? i : null; }
+    function iplugOn() { var i = iplug(); return !!(i && i.on); }
+    function iplugSigns() { return iplugOn() && iplug().signs === true; }
+    function iplugAsks() { return iplugOn() && iplug().prompts === true; }
 
     // ---- small builders ---------------------------------------------------------------------------
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -2977,6 +3057,7 @@
     // Sign with (#50): only when the TV holds both levels; otherwise there is nothing to choose and
     // the plan is said in one line where it matters (a Partner app on a Public-only TV).
     function signWithHtml(v, plan) {
+        if (iplugSigns()) return '';   // the installer on this TV signs with its own
         var held = levelsHeld();
         if (!(held.public && held.partner)) return '';
         var choice = certChoiceOf(v) || 'auto';
@@ -3158,13 +3239,13 @@
             + opt('usbInstall', 'Install apps to a USB drive (experiment)', 'Off: apps install on the TV\u2019s own storage. On: when a USB drive is plugged in, an app\u2019s page lets you pick it instead, for sets with little room left. New and only tried on some models; if a USB install does not take, the app installs on the TV\u2019s storage instead. Apps on a drive stop working while it is unplugged.') + usbCheckRow()
             + opt('verboseLog', 'Verbose logging', 'Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.')
             + plugRow() + browserRow() + relayRow() + devicesRows() + installerRow()
-            + opt('autoUpdateApps', 'Update apps automatically', 'Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.') + autoRows()
-            + opt('autoUpdateSelf', 'Update TV-Store automatically', 'Off: TV-Store asks when a newer version is out, and updates when you say so. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.')
-            + opt('autoUpdateClosed', 'Update while TV-Store is closed (experiment)', 'Off: updates are only installed while TV-Store is open. On: TV-Store also looks for updates when the TV starts, without being opened, and installs them without a message. It only does something when “Update apps automatically” or “Update TV-Store automatically” is on. Whether a TV starts TV-Store by itself differs per model. ' + bootLine()) + '</div>' + browserNotice() + relayNotice() + installerNotice();
+            + opt('autoUpdateApps', 'Update apps automatically', iplugWaits('Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.')) + autoRows()
+            + opt('autoUpdateSelf', 'Update TV-Store automatically', iplugWaits('Off: TV-Store asks when a newer version is out, and updates when you say so. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.'))
+            + opt('autoUpdateClosed', 'Update while TV-Store is closed (experiment)', iplugWaits('Off: updates are only installed while TV-Store is open. On: TV-Store also looks for updates when the TV starts, without being opened, and installs them without a message. It only does something when “Update apps automatically” or “Update TV-Store automatically” is on. Whether a TV starts TV-Store by itself differs per model. ' + bootLine())) + '</div>' + browserNotice() + relayNotice() + installerNotice();
         if (confirmingAdult) h += '<div class="notice">These apps are meant for adults only. Turn them on only if you are 18 or older.</div>'
             + '<div class="btns" style="margin-top:16px"><button class="btn primary grow f" data-k="adultyes" data-act="adultyes" data-default>I am 18 or older</button><button class="btn f" data-k="adultno" data-act="adultno">Cancel</button></div>';
         var certList = (ready && ready.certificates ? ready.certificates.map(function (c) { return c.name + (c.level === 'partner' || c.level === 'public' ? ' (' + levelName(c.level) + ')' : ''); }) : (ready && ready.certNames) || []);
-        var certText = !armed() ? 'not yet' : ready.certCount > 1 ? ready.certCount + ' handed over: ' + certList.join(', ') : 'handed over' + (certList[0] ? ': ' + certList[0] : '');
+        var certText = !armed() ? 'not yet' : !ready.certReady ? 'none needed: ' + iplug().name + ' signs with its own (' + (iplug().levels || []).map(levelName).join(' and ') + ')' : ready.certCount > 1 ? ready.certCount + ' handed over: ' + certList.join(', ') : 'handed over' + (certList[0] ? ': ' + certList[0] : '');
         var certs = certsBlock();
         h += certs + sourcesBlock() + backupBlock() + '<div class="table kv f stop" tabindex="0" data-k="stop:info">' + (certs ? '' : '<div class="trow"><span class="k">Signing certificate' + (ready && ready.certCount > 1 ? 's' : '') + '</span><span class="v">' + esc(certText) + '</span></div>')
             + '<div class="trow"><span class="k">Catalog</span><span class="v">' + esc(catalogApps.length + ' apps, signature checked' + (catalogNewer ? ' · format version ' + catalogNewer + ', newer than this TV-Store knows: update TV-Store' : '')) + '</span></div>'
@@ -3380,6 +3461,7 @@
     // (the service installs nothing that is not in the plan). TV-Store itself has its own switch.
     function autoChosen(x) { return !settings.autoUpdateChosen || settings.autoUpdateOnly.indexOf(x.key) >= 0; }
     function autoUpdate() {
+        if (iplugAsks()) return;   // the installer asks on the TV per install: nothing goes by itself
         if (!settings.autoUpdateApps && !settings.autoUpdateSelf) return;
         if (!storeComplete || loading || problem || reviving || !armed() || sheet || (job && job.running) || queue.length || catalogChanged || document.hidden || typing() || tvAppsAsking) return;
         // First what the service did while TV-Store was closed (#157): an app it updated is not installed again.
@@ -3612,8 +3694,8 @@
                     if (m) { me.bytes = parseInt(m[1], 10); me.step = Math.max(me.step, 1); }
                     // Signed means the next step has started: a failure to reach the TV after it (#90)
                     // belongs on "Installing on the TV", not on "Checking and signing".
-                    if (/signed with|removing the old copy|pushing to|handing to wascmd|handing to the TV's 9013/.test(l)) me.step = Math.max(me.step, 2);
-                    if (/(vd_appinstall|wascmd|9013) reply/.test(l)) me.step = Math.max(me.step, 3);
+                    if (/signed with|removing the old copy|pushing to|handing to wascmd|handing to the TV's 9013|handing to .* on this TV|handing the signed package to/.test(l)) me.step = Math.max(me.step, 2);
+                    if (/(vd_appinstall|wascmd|9013|installer plugin) reply/.test(l)) me.step = Math.max(me.step, 3);
                 });
                 if (sheet && sheet.mode === 'job' && job === me && me.running) renderSheet();
             }
@@ -3765,7 +3847,7 @@
             case 'plugopen': sheet = { mode: 'plugins' }; plugSel = null; plugAsk = null; plugError = null; renderSheet(true); loadPlugins(true, function () { if (sheet && sheet.mode === 'plugins' && !plugBusy && !plugAsk) { var at = document.activeElement && document.activeElement.getAttribute('data-k'); renderSheet(); focusKey(at); } }); return;
             case 'plugtoggle': plugToggle(); return;
             case 'plugremove': if (plugSel) plugAction('/plugins/remove', { id: plugSel }, null); return;
-            case 'plugaskyes': if (plugAsk) plugAction('/plugins/enable', { id: plugAsk, enabled: true }, 'plugtoggle'); return;
+            case 'plugaskyes': if (plugAsk === IPLUG_KEY) return iplugSwitch(true); if (plugAsk) plugAction('/plugins/enable', { id: plugAsk, enabled: true }, 'plugtoggle'); return;
             case 'plugaskno': var pa = plugAsk; plugAsk = null; renderSheet(); focusKey('plugtoggle') || focusKey('plugrow:' + pa); return;
             case 'plugyes': answerPlugOffer(true); return;
             case 'plugno': answerPlugOffer(false); return;

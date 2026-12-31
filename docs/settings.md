@@ -24,7 +24,9 @@ Press **▲** at the top of the list to reach **Settings**. The switches are rem
 - **Show apps that need a PC or phone**: on by default, so nobody thinks an app is missing; turn
   it off to keep the greyed "PC / phone" apps out of the list.
 - **Plugins** (#206): OK opens the list of plugins this TV knows, each with a switch, where it
-  comes from, and whether it brings code of its own. See [Plugins](plugins.md).
+  comes from, and whether it brings code of its own. See [Plugins](plugins.md). A program on this TV
+  that answers as an installer (0.3.80) is listed there too, off until it is turned on: while it is
+  on, installs go to it. See [An installer on the TV](plugins.md#an-installer-on-the-tv).
 - **Verbose logging**: off by default. Adds much more detail to the log: the sdb traffic, HTTP
   requests, the TV's network addresses and how long each install step took. Turn it on for a bug
   report and off again afterwards.
