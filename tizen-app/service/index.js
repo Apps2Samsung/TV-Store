@@ -31,6 +31,7 @@ var selfupdate = require('./selfupdate.js');
 var repos = require('./repos.js');
 var pkgid = require('./pkgid.js');
 var plugins = require('./plugins.js');
+var langMod = require('./lang.js'), langBundled = require('./lang-bundled.js');
 var storePage = require('./storepage.js');
 var usersettings = require('./usersettings.js');
 var tvapps = require('./tvapps.js');
@@ -112,7 +113,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.83';
+var VERSION = '0.3.84';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -1889,6 +1890,11 @@ function withCatalog(cb, fresh) {
     });
 }
 
+// The texts in another language (docs/translations.md, lang.js): published next to the catalog and
+// signed with its key, kept on the TV, with the files this TV-Store was built with underneath.
+var LANG_URL = process.env.hasOwnProperty('A2S_LANG_URL') ? process.env.A2S_LANG_URL : 'https://apps2samsung.com/catalog/lang';
+var lang = langMod.create({ dir: DATA_DIR ? path.join(DATA_DIR, 'lang') : null, base: LANG_URL, key: CATALOG_KEY_PEM, get: get, bundled: langBundled, log: log, logv: logv });
+
 // App icons (#66): fetched like a package, kept only when they hash to what the signed catalog
 // says, cached in the data folder, served at GET /icon/<sha256>. See icons.js.
 var icons = iconsMod.create({ dir: DATA_DIR ? path.join(DATA_DIR, 'icons') : null, get: get, withCatalog: withIconIndex, log: log, logv: logv });
@@ -3296,6 +3302,8 @@ var SERVER = http.createServer(function (req, res) {
         json(res, 200, { ok: true, sources: SOURCES.map(publicSource) });
     });
     if (route === '/pkgids' && req.method === 'GET') return pkgIds(function (ids, removed) { json(res, 200, { ok: true, ids: ids, renames: renames(), removed: removed, told: toldIds() }); });
+    var langRoute = /^\/lang\/([a-z]{2,3})$/.exec(route);
+    if (langRoute && req.method === 'GET') return lang.texts(langRoute[1], function (t) { t.ok = true; json(res, 200, t); });
     if (route === '/catalog') return withCatalog(function (err, cat) { if (err) { log('catalog: failed: ' + err.message); return json(res, 502, { ok: false, error: err.message }); } cors(res, 200, 'application/json'); res.end(cat.payload); });
     if (route === '/cert' && req.method === 'POST') return body(req, function (err, b) {
         var incoming = err ? [] : certs.normalize(b);

@@ -69,210 +69,37 @@
 (function () {
     'use strict';
 
-    // Presentation only; never translate package IDs, actions, URLs or catalog data.
-    // Keep English as the fallback for unsupported locales and untranslated strings.
-    var language = String((window.navigator && (window.navigator.language || window.navigator.userLanguage)) || '').toLowerCase();
-    var spanish = /^es(?:[-_]|$)/.test(language);
-    var ES = {
-        "Cancel": "Cancelar",
-        "Remove": "Eliminar",
-        "Open": "Abrir",
-        "Address": "Dirección",
-        "Try again": "Reintentar",
-        "Back to the store": "Volver a la tienda",
-        "Back": "Atrás",
-        "New code": "Nuevo código",
-        "Selected": "Selección",
-        "Not now": "Ahora no",
-        "Installed": "Instalada",
-        "Uninstall": "Desinstalar",
-        "Install again": "Reinstalar",
-        "Variant": "Variante",
-        "Plugins": "Complementos",
-        "Installer on this TV": "Instalador de esta TV",
-        "Leave it off": "Dejar desactivado",
-        "Turn it on": "Activar",
-        "RETURN leaves it off.": "RETURN lo deja desactivado.",
-        "Don’t add": "No añadir",
-        "Close": "Cerrar",
-        "RETURN does not add it.": "RETURN no lo añade.",
-        "Signing certificates": "Certificados de firma",
-        "Sources": "Fuentes",
-        "Back up or restore": "Copia de seguridad o restauración",
-        "Nothing waiting": "Nada pendiente",
-        "Settings": "Ajustes",
-        "The TV-Store log": "Registro de TV-Store",
-        "All": "Todas",
-        "In the catalog": "En el catálogo",
-        "RETURN goes back.": "RETURN vuelve atrás.",
-        "Details": "Detalles",
-        "File": "Archivo",
-        "Discard": "Descartar",
-        "Choose the apps": "Elegir las aplicaciones",
-        "Installer": "Instalador",
-        "Where": "Dónde",
-        "While it is on, it will": "Mientras esté activo, hará lo siguiente",
-        "It does not change": "No cambia",
-        "It brings its own code. That code can": "Incluye código propio. Ese código puede",
-        "It cannot": "No puede",
-        "An installer on this TV": "Un instalador en esta TV",
-        "Plugin": "Complemento",
-        "No plugins yet": "Sin complementos",
-        "The catalog lists none, and none was added on this TV.": "No hay ninguno en el catálogo ni añadido a esta TV.",
-        "Add a plugin by address": "Añadir complemento por dirección",
-        "Reading the plugin…": "Leyendo el complemento…",
-        "Shows": "Muestra",
-        "Where to install": "Dónde instalar",
-        "OK picks a place": "OK elige el destino",
-        "Check USB installing on this TV": "Comprobar instalación por USB en esta TV",
-        "Connect from Apps2Samsung (sdb relay)": "Conectar desde Apps2Samsung (relé SDB)",
-        "Devices that may connect": "Dispositivos que pueden conectarse",
-        "Use as default": "Usar por defecto",
-        "Checking the source and its signature…": "Comprobando la fuente y su firma…",
-        "Maintainer": "Responsable",
-        "Apps": "Aplicaciones",
-        "Key fingerprint (SHA-256)": "Huella de la clave (SHA-256)",
-        "Backup": "Copia de seguridad",
-        "For after a reset or a firmware update": "Para después de un restablecimiento o actualización del firmware",
-        "Back to Settings": "Volver a Ajustes",
-        "TV-Store’s own data, as a file on your phone or PC": "Datos propios de TV-Store en un archivo para móvil u ordenador",
-        "Asking the service for a code…": "Solicitando un código al servicio…",
-        "Done": "Listo",
-        "The code ran out. A code is good for ten minutes and for one download.": "El código ha caducado. Es válido durante diez minutos y para una descarga.",
-        "Type this code on the backup page": "Introduce este código en la página de copia de seguridad",
-        "The code stops working when this screen closes.": "El código deja de funcionar al cerrar esta pantalla.",
-        "Restored": "Restaurado",
-        "TV-Store starts again to show it": "TV-Store se reinicia para mostrarlo",
-        "Start TV-Store again": "Reiniciar TV-Store",
-        "The backup is no longer on the TV.": "La copia ya no está en la TV.",
-        "Restore this backup?": "¿Restaurar esta copia?",
-        "Made on": "Creada el",
-        "Pinned apps": "Aplicaciones fijadas",
-        "Settings typed for apps": "Ajustes introducidos para las aplicaciones",
-        "Don’t restore": "No restaurar",
-        "RETURN does not restore it.": "RETURN no la restaura.",
-        "Pick an app": "Elige una aplicación",
-        "Press OK": "Pulsa OK",
-        "From": "Fuente",
-        "Show all ›": "Ver todas ›",
-        "Loading the catalog…": "Cargando el catálogo…",
-        "Fetching the signed catalog and checking its signature.": "Descargando el catálogo firmado y comprobando su firma.",
-        "Welcome. One thing to do first.": "Te damos la bienvenida. Primero, un paso.",
-        "Open Apps2Samsung": "Abre Apps2Samsung",
-        "Version 3.0 or newer, on your phone or PC: the one you installed TV-Store with.": "Versión 3.0 o posterior, en el móvil u ordenador con el que instalaste TV-Store.",
-        "Pick this TV, open TV-Store there": "Elige esta TV y abre TV-Store allí",
-        "Press Arm TV-Store": "Pulsa Configurar TV-Store (Arm TV-Store)",
-        "This screen turns green by itself. Nothing to type here.": "Esta pantalla se pondrá verde sola. No tienes que escribir nada aquí.",
-        "Waiting for your phone or PC… you can browse the catalog meanwhile.": "Esperando tu móvil u ordenador… Mientras tanto, puedes explorar el catálogo.",
-        "Developer Mode": "Modo desarrollador",
-        "Host PC IP: this TV": "Host PC IP: esta TV",
-        "‹ Back to TV-Store": "‹ Volver a TV-Store",
-        "Hubs": "Espacios",
-        "Other homes for apps, each in its own place": "Otros espacios de aplicaciones",
-        "Pinned": "Fijadas",
-        "Pin an app from its page, or from On the TV": "Fija una aplicación desde su ficha o desde En la TV",
-        "Search": "Buscar",
-        "No longer in the catalog": "Ya no está en el catálogo",
-        "No apps to show. The gear at the top has the Settings.": "No hay aplicaciones que mostrar. Usa el engranaje de arriba para abrir Ajustes.",
-        "Size": "Tamaño",
-        "On this TV since": "En esta TV desde",
-        "This takes a few seconds.": "Tarda unos segundos.",
-        "RETURN goes back without removing anything.": "RETURN vuelve atrás sin eliminar nada.",
-        "On the TV": "En la TV",
-        "Not in the TV’s list": "No aparece en la lista de la TV",
-        "Updates": "Actualizaciones",
-        "Up to date": "Al día",
-        "Removed from the catalog": "Retiradas del catálogo",
-        "Other apps": "Otras aplicaciones",
-        "Built into the TV": "Incluidas en la TV",
-        "Source": "Fuente",
-        "In the TV’s own list": "En la lista propia de la TV",
-        "Update": "Actualizar",
-        "Version": "Versión",
-        "Sign with": "Firmar con",
-        "Installed by": "Instalado mediante",
-        "The file is no longer on the TV.": "El archivo ya no está en la TV.",
-        "Application": "Aplicación",
-        "Asks for": "Requiere",
-        "Replace it": "Sustituirla",
-        "Remove the old copy and install again": "Eliminar la copia anterior y reinstalar",
-        "Keep the old copy": "Conservar la copia anterior",
-        "Keep browsing": "Seguir explorando",
-        "Took": "Duración",
-        "Signed with": "Firmada con",
-        "That was easy, right?": "Fácil, ¿verdad?",
-        "Scan the code to buy me a beer.": "Escanea el código para invitarme a una cerveza.",
-        "Updated by themselves": "Actualizaciones automáticas",
-        "None": "Ninguna",
-        "These apps are meant for adults only. Turn them on only if you are 18 or older.": "Estas aplicaciones son solo para adultos. Actívalas únicamente si tienes 18 años o más.",
-        "I am 18 or older": "Tengo 18 años o más",
-        "Catalog": "Catálogo",
-        "This TV": "Esta TV",
-        "Browse and install from your phone": "Explora e instala desde el móvil",
-        "Install your own app": "Instala tu propia aplicación",
-        "Install from a browser": "Instalar desde un navegador",
-        "Store": "Tienda",
-        "Search apps": "Buscar aplicaciones",
-        "move": "mover",
-        "open": "abrir",
-        "back": "volver",
-        "Starting": "Iniciando",
-        "Ready": "Lista",
-        "Not working": "No funciona",
-        "Waiting to be armed": "Pendiente de configuración",
-        "Installing ": "Instalando ",
-        "Good morning": "Buenos días",
-        "Good afternoon": "Buenas tardes",
-        "Good evening": "Buenas noches",
-        "Media servers & players": "Servidores y reproductores multimedia",
-        "IPTV & Live TV": "IPTV y TV en directo",
-        "Streaming": "Streaming",
-        "Games & emulators": "Juegos y emuladores",
-        "Casting & cameras": "Emisión y cámaras",
-        "Tools & system": "Herramientas y sistema",
-        "Other": "Otras",
-        "Paid": "De pago",
-        "Freemium": "Freemium",
-        "New": "Nueva",
-        "Phone or PC": "Móvil u ordenador",
-        "Partner certificate": "Certificado Partner",
-        "Other build on the TV": "Otra compilación en la TV",
-        "Partner": "Partner",
-        "Version not known": "Versión desconocida",
-        "Removed": "Retirada",
-        "Adults only (18+)": "Solo adultos (18+)",
-        "Gains root on the TV": "Obtiene acceso root en la TV",
-        "Android app": "Aplicación Android",
-        "Built in": "Integrada",
-        "on the TV": "en la TV",
-        "Update to v": "Actualizar a v",
-        "Update from v": "Actualizar desde v",
-        "Go back to v": "Volver a v",
-        "Installed · v": "Instalada · v",
-        "Needs Tizen ": "Requiere Tizen ",
-        "Reinstall": "Reinstalar",
-        "Install this variant": "Instalar esta variante",
-        "Install on this TV": "Instalar en esta TV",
-        "Unpin": "Desfijar",
-        "Pin": "Fijar",
-        "Another install is running": "Hay otra instalación en curso",
-        "Needs an installer for Android apps": "Requiere un instalador de aplicaciones Android",
-        "Install on the USB drive": "Instalar en unidad USB",
-        "Show adult (18+) apps": "Mostrar aplicaciones para adultos (18+)",
-        "Show beta versions": "Mostrar versiones beta",
-        "Show apps that need a phone or PC": "Mostrar aplicaciones que requieren móvil u ordenador",
-        "Install apps to a USB drive (experiment)": "Instalar en unidad USB (experimental)",
-        "Verbose logging": "Registro detallado",
-        "Update apps automatically": "Actualizar aplicaciones automáticamente",
-        "Update TV-Store automatically": "Actualizar TV-Store automáticamente",
-        "Update while TV-Store is closed (experiment)": "Actualizar con TV-Store cerrado (experimental)",
-        "Apps marked adult-only stay out of the store until this is on.": "Las aplicaciones marcadas para adultos no aparecen en la tienda hasta activar esta opción.",
-        "Some apps need Apps2Samsung on a phone or PC to install. Turn this off to keep them out of the store.": "Algunas aplicaciones requieren Apps2Samsung en un móvil u ordenador para instalarse. Desactiva esta opción para ocultarlas de la tienda.",
-        "Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.": "Añade muchos más detalles al registro de TV-Store. Actívalo cuando lo soliciten al informar de un error y desactívalo después.",
-        "Off: only the released version of every app. On: an app whose developer has a newer test version out says so on its card, and its page lets you pick Stable or Beta. A beta installs over the app; pick Stable and install again to go back. TV-Store offers its own beta as an update.": "Desactivado: solo versiones publicadas. Activado: la ficha indica si hay una versión de prueba más reciente y permite elegir Estable o Beta. La beta sustituye a la aplicación; elige Estable y reinstala para volver. TV-Store ofrece su propia beta como actualización."
-    };
-    function tr(s) { return spanish && Object.prototype.hasOwnProperty.call(ES, s) ? ES[s] : s; }
-    function tt(s) { return esc(tr(s)); }
+    // ---- the texts in another language (docs/translations.md) ------------------------------------
+    // English is here, in the code. A text goes through tr() with its English as the key, and comes
+    // back in the TV's language when the language file has it, in English when not. The file is
+    // lang/<code>.json in the repository; the service hands it over (published and signed, kept on
+    // the TV, or as bundled), and the page keeps the last one in its storage so the next start is
+    // in that language from the first screen. Only what is shown goes through here: never an id,
+    // an action, an address or what the catalog says.
+    //   tr('Cancel')                      a text
+    //   tr('Update to v{0}', version)     a text with a value: {0}, {1}, in any order in a language
+    //   tt(...)                           the same, escaped for HTML
+    // What tr() returns is plain text. It is escaped where it goes into HTML, as every other text.
+    var LANG_KEY = 'a2s.lang';
+    var LANG = '', TEXTS = {}, LANG_STAMP = '';
+    function langCode(tag) { var m = /^([a-z]{2,3})(?:[-_]|$)/.exec(String(tag || '').toLowerCase()); return m && m[1] !== 'en' ? m[1] : ''; }
+    function takeTexts(t) {
+        var out = {};
+        if (t && typeof t === 'object') Object.keys(t).forEach(function (k) { if (typeof t[k] === 'string' && t[k] && !/[<>]/.test(t[k])) out[k] = t[k]; });
+        return out;
+    }
+    LANG = langCode(window.navigator && (window.navigator.language || window.navigator.userLanguage));
+    (function () {
+        try {
+            var kept = JSON.parse(window.localStorage.getItem(LANG_KEY) || 'null');
+            if (kept && kept.language === LANG && LANG) { TEXTS = takeTexts(kept.texts); LANG_STAMP = String(kept.stamp || ''); }
+        } catch (e) {}
+    })();
+    function tr(s) {
+        var t = Object.prototype.hasOwnProperty.call(TEXTS, s) ? TEXTS[s] : s, a = arguments;
+        return a.length < 2 ? t : t.replace(/\{(\d)\}/g, function (m, i) { return +i + 1 < a.length ? String(a[+i + 1]) : m; });
+    }
+    function tt() { return esc(tr.apply(null, arguments)); }
 
     // Apps2Samsung writes this TV's own IP in here when it installs TV-Store: Tizen 10 may not route
     // a page's request to the service over loopback. When that address stops answering (the router
@@ -280,7 +107,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.83';
+    var VERSION = '0.3.84';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -306,7 +133,8 @@
 
     var $ = function (id) { return document.getElementById(id); };
     var appEl = $('app'), pageEl = $('page'), sheetEl = $('sheet'), popEl = $('pop'), searchEl = $('search');
-    if (spanish) {
+    // The texts that stand in index.html: put there again whenever the language changes.
+    function staticTexts() {
         $('navStoreLabel').textContent = tr('Store');
         $('navTvLabel').textContent = tr('On the TV');
         searchEl.setAttribute('placeholder', tr('Search apps'));
@@ -316,6 +144,7 @@
         $('footOpen').textContent = ' ' + tr('open');
         $('footBack').textContent = ' ' + tr('back');
     }
+    if (LANG) staticTexts();
 
     // ---- state ------------------------------------------------------------------------------------
     var catalogApps = [];      // every app in the catalog, before the Settings filters
@@ -1921,8 +1750,54 @@
         catalogNewer = newerFormat(cat);
         catalogDue = Date.now() + CATALOG_EVERY;
     }
+    // The texts in the TV's language, asked of the service: at the start, and with every catalog
+    // after that, so a corrected text shows without closing TV-Store. The service answers at once
+    // with what it has and says when it is still asking for the published file; then the page asks
+    // once more a little later. Nothing new, a service that does not know the question, or no
+    // language but English: the page stays as it is.
+    var langBusy = false, langAgain = false;
+    function showLang() {
+        staticTexts(); renderHeader(); renderFoot();
+        storeHtml = null; tvHtml = null;
+        if (!loading && !problem) catalogChanged = true;   // drawn by showCatalog, when no sheet is in the way
+        else renderPage();
+    }
+    function loadLang(cb) {
+        if (!LANG || langBusy) return cb && cb();
+        langBusy = true;
+        var asked = LANG;
+        xhr('GET', '/lang/' + asked, null, function (err, res) {
+            langBusy = false;
+            if (!err && res && res.ok && res.language === asked && asked === LANG) {
+                var stamp = String(res.stamp || '');
+                if (stamp !== LANG_STAMP) {
+                    TEXTS = takeTexts(res.texts); LANG_STAMP = stamp;
+                    try { window.localStorage.setItem(LANG_KEY, JSON.stringify({ language: LANG, stamp: stamp, texts: TEXTS })); } catch (e) {}
+                    showLang();
+                }
+                if (res.checking && !langAgain) { langAgain = true; setTimeout(function () { loadLang(); }, 20000); }
+            }
+            if (cb) cb();
+        }, null, 8000);
+    }
+    // The language of the TV's menus, which is what counts: the browser's own answer stood in for
+    // it until the TV said. Another language than the texts are in drops them and asks again.
+    function readLocale() {
+        try {
+            tizen.systeminfo.getPropertyValue('LOCALE', function (l) {
+                if (!l || typeof l.language !== 'string' || !l.language) return;
+                var code = langCode(l.language);
+                if (code === LANG) return;
+                LANG = code; TEXTS = {}; LANG_STAMP = '';
+                try { window.localStorage.removeItem(LANG_KEY); } catch (e) {}
+                showLang();
+                if (ready) loadLang();
+            }, function () {});
+        } catch (e) {}
+    }
     function refreshCatalog() {
         if (catalogBusy) return;
+        loadLang();
         catalogBusy = true;
         var before = catalogState();
         xhr('GET', '/catalog', null, function (err, cat) {
@@ -2528,7 +2403,7 @@
         else if (isNew(x)) b += badge('b-new', tr("New"));
         var bv = x.variants.map(betaOf).filter(Boolean)[0];
         if (bv) b += badge('b-beta', 'Beta ' + bv.version);
-        if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen ") + lowestTizen(x));
+        if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen {0}", lowestTizen(x)));
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
         b += priceBadge(x.price);
@@ -2538,11 +2413,11 @@
     }
     function pinBadges(x, i) {
         var vs = variantState(x, i), v = x.variants[i], b = srcBadge(x);
-        if (vs.installed) b += vs.update ? badge('b-warn', tr("Update to v") + vs.latest) : badge('b-ok', tr("Installed") + (haveText(vs) ? ' · ' + haveText(vs) : ''));
+        if (vs.installed) b += vs.update ? badge('b-warn', tr("Update to v{0}", vs.latest)) : badge('b-ok', tr("Installed") + (haveText(vs) ? ' · ' + haveText(vs) : ''));
         else if (vs.other) b += badge('b-mute', tr("Other build on the TV"));
         else if (verOf(v)) b += badge('b-mute', 'v' + verOf(v));
         if (vs.installed && vs.unknown) b += badge('b-mute', 'v' + vs.latest + ' in the catalog');
-        if (!fits(v)) b += badge('b-warn', tr("Needs Tizen ") + v.tizen);
+        if (!fits(v)) b += badge('b-warn', tr("Needs Tizen {0}", v.tizen));
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
         b += priceBadge(v.price);
@@ -2563,7 +2438,7 @@
         var st = $('state'), t = $('stateText');
         if (problem) { st.className = 'state bad'; t.textContent = problem.short || tr("Not working"); }
         else if (loading) { st.className = 'state mute'; t.textContent = tr("Starting"); }
-        else if (job && job.running) { st.className = 'state ok'; t.textContent = tr("Installing ") + job.app.name; }
+        else if (job && job.running) { st.className = 'state ok'; t.textContent = tr("Installing {0}", job.app.name); }
         else if (!armed()) { st.className = 'state warn'; t.textContent = tr("Waiting to be armed"); }
         else { st.className = 'state ok'; t.textContent = tr("Ready"); }
     }
@@ -2581,12 +2456,12 @@
     function selCard(x) {
         if (!x) return '<div class="selcard" id="selcard"><div class="selbody"><div class="eyebrow">' + tt("Selected") + '</div><div class="selname">' + tt("Pick an app") + '</div></div></div>';
         var st = state(x), b = srcBadge(x);
-        if (st.installed) b += st.update ? badge('b-warn', tr("Update to v") + st.latest) : badge('b-ok', tr("Installed") + (haveText(st) ? ' · ' + haveText(st) : ''));
+        if (st.installed) b += st.update ? badge('b-warn', tr("Update to v{0}", st.latest)) : badge('b-ok', tr("Installed") + (haveText(st) ? ' · ' + haveText(st) : ''));
         if (st.installed && st.unknown) b += badge('b-mute', 'v' + st.latest + ' in the catalog');
         if (!st.installed && isNew(x)) b += badge('b-new', tr("New"));
         if (x.variants.length > 1) b += badge('b-mute', x.variants.length + ' variants');
         else if (verOf(x.variants[0]) && !st.installed) b += badge('b-mute', 'v' + verOf(x.variants[0]));
-        if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen ") + lowestTizen(x));
+        if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen {0}", lowestTizen(x)));
         if (x.adult) b += badge('b-warn', '18+');
         b += priceBadge(x.price);
         if (x.needsHead) b += badge('b-mute', tr("Phone or PC"));
@@ -2749,7 +2624,7 @@
             pageEl.innerHTML = h; return;
         }
         if (loading) {
-            pageEl.innerHTML = '<div class="welcome"><div class="wmain"><h1>' + greeting() + '</h1><p>' + tt("Loading the catalog…") + '</p><div class="waiting"><span class="spin"></span>' + tt("Fetching the signed catalog and checking its signature.") + '</div></div></div>';
+            pageEl.innerHTML = '<div class="welcome"><div class="wmain"><h1>' + esc(greeting()) + '</h1><p>' + tt("Loading the catalog…") + '</p><div class="waiting"><span class="spin"></span>' + tt("Fetching the signed catalog and checking its signature.") + '</div></div></div>';
             return;
         }
         if (!armed()) {
@@ -3135,7 +3010,7 @@
         else h += '<button class="btn grow f" data-k="tvsheet" data-act="tvsheet">' + tt("Details") + '</button>';
         if (v.appId) h += '<button class="btn f" data-k="tvopen" data-act="tvopen">' + tt("Open") + '</button>';
         // Pin (#102): the build on the TV goes to the Pinned row on the home screen too.
-        h += '<button class="btn f" data-k="tvpin" data-act="tvpin">' + (isPinned(x, st.variant) ? tr("Unpin") : tr("Pin")) + '</button>';
+        h += '<button class="btn f" data-k="tvpin" data-act="tvpin">' + (isPinned(x, st.variant) ? tt("Unpin") : tt("Pin")) + '</button>';
         // Uninstall (#142). Not TV-Store itself: the service doing it would go with the app.
         if (!isSelf(x)) h += '<button class="btn danger f" data-k="tvremove" data-act="tvremove">' + tt("Uninstall") + '</button>';
         h += '</div>';
@@ -3209,7 +3084,7 @@
         if (x.description) h += '<div class="sdesc">' + esc(x.description) + '</div>';
         var b = '';
         if (st.installed) b += badge('b-ok', tr("Installed") + (haveText(st) ? ' · ' + haveText(st) : ''));
-        if (st.update) b += badge('b-warn', tr("Update to v") + st.latest);
+        if (st.update) b += badge('b-warn', tr("Update to v{0}", st.latest));
         else if (st.installed && st.unknown) b += badge('b-mute', 'v' + st.latest + ' in the catalog');
         if (x.adult) b += badge('b-warn', tr("Adults only (18+)"));
         if (x.root) b += badge('b-warn', tr("Gains root on the TV"));
@@ -3226,13 +3101,13 @@
                     var vv = x.variants[i], inst = st.installed && st.known && st.variant === i;
                     return '<div class="var f' + (i === sheet.v ? ' sel' : '') + '" tabindex="0" data-k="var:' + i + '" data-var="' + i + '"' + (i === sheet.v ? ' data-default' : '') + '>'
                         + '<span class="radio"></span><span class="vl">' + esc(vv.label) + '</span>'
-                        + (inst ? badge('b-ok', tr("on the TV")) : '') + (isPinned(x, i) ? badge('b-pin', tr("Pinned")) : '') + (vv.needsHead ? badge('b-mute', tr("Phone or PC")) : '') + (fits(vv) ? '' : badge('b-warn', tr("Needs Tizen ") + vv.tizen)) + (vv.certLevel === 'partner' ? badge('b-mute', tr("Partner")) : '')
+                        + (inst ? badge('b-ok', tr("on the TV")) : '') + (isPinned(x, i) ? badge('b-pin', tr("Pinned")) : '') + (vv.needsHead ? badge('b-mute', tr("Phone or PC")) : '') + (fits(vv) ? '' : badge('b-warn', tr("Needs Tizen {0}", vv.tizen))) + (vv.certLevel === 'partner' ? badge('b-mute', tr("Partner")) : '')
                         + '<span class="vv">' + esc(verOf(vv) ? 'v' + verOf(vv) : '') + '</span></div>';
                 }).join('') + '</div></div>';
             if (!sheet.all && x.variants.length > 4) h += '<span class="link f" tabindex="0" data-k="allvars" data-act="allvars">Show all ' + x.variants.length + ' variants ›</span>';
         }
 
-        var label = st.installed && st.known && st.variant === sheet.v ? (st.update ? tr("Update to v") + verOf(v) : tr("Reinstall")) : (st.installed ? tr("Install this variant") : tr("Install on this TV"));
+        var label = st.installed && st.known && st.variant === sheet.v ? (st.update ? tr("Update to v{0}", verOf(v)) : tr("Reinstall")) : (st.installed ? tr("Install this variant") : tr("Install on this TV"));
         // Version (#168): Stable or Beta, when this build has a beta and "Show beta versions" is on.
         // Stable is what is selected, unless the TV runs the beta. Left and right go between the two.
         var bt = betaOf(v);
@@ -3246,7 +3121,7 @@
                         + (here ? badge('b-ok', tr("on the TV")) : '') + '<span class="vv">' + esc(c[2] ? 'v' + c[2] : '') + '</span></div>';
                 }).join('') + '</div>';
             var target = sheet.beta ? bt.version : v.version;
-            if (have) label = newer(target, have) ? tr("Update to v") + target + (sheet.beta ? ' (beta)' : '') : newer(have, target) ? tr("Go back to v") + target : tr("Reinstall");
+            if (have) label = newer(target, have) ? tr("Update to v{0}", target) + (sheet.beta ? ' (beta)' : '') : newer(have, target) ? tr("Go back to v{0}", target) : tr("Reinstall");
             else if (sheet.beta) label = 'Install the beta, v' + target;
         }
         // The same package came from another source (#82): installing this copy moves the app here,
@@ -3278,7 +3153,7 @@
             + esc(me ? (st.update ? 'Update' : tr("Reinstall")) + ' from a phone or PC' : !fits(v) ? 'Needs Tizen ' + v.tizen + ' or newer' : v.needsHead ? 'Install from a phone or PC' : setBlock ? 'Fill in its settings first' : plan.missing ? 'Needs a ' + levelName(plan.level) + ' certificate' : job && job.running ? tr("Another install is running") : usbChosen ? tr("Install on the USB drive") : label) + '</button>';
         if (st.installed && x.variants[st.variant].appId) h += '<button class="btn f" data-k="open" data-act="open">' + tt("Open") + '</button>';
         // Pin this build to the top of the store (#29); for a one-build app the button pins the app.
-        h += '<button class="btn f" data-k="pin" data-act="pin">' + (isPinned(x, sheet.v) ? tr("Unpin") : tr("Pin")) + '</button>';
+        h += '<button class="btn f" data-k="pin" data-act="pin">' + (isPinned(x, sheet.v) ? tt("Unpin") : tt("Pin")) + '</button>';
         if (st.installed && !st.known && x.variants.length > 1) h = h.replace('<div class="sfoot">', '<div class="notice">' + esc('Your TV has ' + x.name + (st.version ? ' v' + st.version : '') + ', but TV-Store cannot tell which build. Pick yours above.') + '</div><div class="sfoot">');
         if (st.installed && st.unknown && !me) h = h.replace('<div class="sfoot">', '<div class="notice">' + esc(WEB_UNKNOWN) + '</div><div class="sfoot">');
         // Came from a phone or PC (TV-Store never installed this package): the TV keeps that device's
@@ -3343,7 +3218,7 @@
         var h = '<div class="shd">' + tile(x, 88) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc('Sent from ' + up.from + ' · ' + (up.size / 1048576).toFixed(1) + ' MB') + '</div></div></div>';
         h += '<div class="sdesc">A file arrived from a phone or PC in your network. It is not from the Apps2Samsung catalog, so TV-Store cannot check it. Install it only if you sent it yourself or know where it came from.</div>';
         var b = '';
-        if (have !== null) b += newer(ids.version, have) ? badge('b-warn', tr("Update from v") + have) : badge('b-ok', tr("Installed · v") + have);
+        if (have !== null) b += newer(ids.version, have) ? badge('b-warn', tr("Update from v{0}", have)) : badge('b-ok', tr("Installed · v{0}", have));
         if (ids.partner) b += badge(levelsHeld().partner ? 'b-mute' : 'b-warn', 'Asks for partner-level rights');
         // The TV has another app under this package id (#84): a file sent in has no catalog entry to
         // derive an id of its own from, so installing it replaces that app.
@@ -4618,7 +4493,7 @@
     window.addEventListener('appcontrol', function () { requestedHandled = null; openRequested(); });
 
     // ---- boot -------------------------------------------------------------------------------------
-    renderHeader(); renderFoot(); renderPage(); readDevice();
+    renderHeader(); renderFoot(); renderPage(); readDevice(); readLocale();
     withUploadToken(function () {});
     startService(function (err, ping) {
         if (err) { loading = false; problem = { title: 'The TV-Store service did not start', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; renderPage(); focusFirst(); return; }
@@ -4634,7 +4509,7 @@
                 if (so === 'landed') toast('TV-Store updated itself to v' + VERSION + '.');
             }
         }
-        readInstalled(function (map) {
+        loadLang(function () { readInstalled(function (map) {
             setInstalled(map);
             xhr('GET', '/catalog', null, function (err, cat) {
                 if (err) { loading = false; problem = { title: 'The catalog did not load', short: 'No catalog', text: err.message + '.' }; renderPage(); focusFirst(); return; }
@@ -4655,6 +4530,6 @@
                     if (requestedApp() && requestedApp() !== requestedHandled) openRequested();
                 });
             });
-        });
+        }); });
     });
 })();

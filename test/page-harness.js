@@ -7,7 +7,8 @@ var SRC = fs.readFileSync(path.join(__dirname, '..', 'tizen-app', 'js', 'app.js'
 function fail(m) { console.error('FAIL: ' + m); process.exit(1); }
 
 // One page: opts { catalog, installed: { pkg: version }, storage: { key: object }, tvApps: [the TV's own list],
-// icons: { pkg: the path of its icon on the TV },
+// icons: { pkg: the path of its icon on the TV }, language: what the browser says its language is,
+// locale: what the TV says its menus are in ("es_ES"),
 // uninstall: function (body) -> the service's answer }.
 function page(opts) {
     var store = {}, posts = [], asked = [], installs = [], uninstalls = [], acks = [], requests = [], intervals = [], onTv = opts.installed, reloads = { n: 0 };
@@ -36,6 +37,8 @@ function page(opts) {
         asked.push(p);
         if (opts.answer) { var own = opts.answer(method, p, body); if (own) return own; }
         if (p === '/ping') return { ok: true, certReady: true, certificates: [{ name: 'PC', level: 'public' }], browser: { enabled: true }, sourceOf: {}, remembered: {}, userSettings: {} };
+        // opts.lang(code): the service's answer for a language; without it no language has texts.
+        if (p.indexOf('/lang/') === 0) return opts.lang ? opts.lang(p.slice(6)) : { ok: true, language: p.slice(6), texts: {}, stamp: '', from: 'none', checking: false };
         if (p === '/catalog') return opts.catalogFails ? { ok: false, error: 'the catalog did not come' } : opts.catalog;
         if (p.indexOf('/sources/catalog') === 0) return { ok: true, sources: [] };
         if (p === '/pkgids') return { ok: true, ids: {}, removed: {} };
@@ -83,7 +86,7 @@ function page(opts) {
                 launch: function (id, ok) { if (ok) ok(); }, launchAppControl: function (c, id, ok) { if (opts.launched) opts.launched(id); if (ok) ok(); }
             },
             ApplicationControl: function () {},
-            systeminfo: { getCapability: function () { return opts.tizen || '6.5'; }, getPropertyValue: function () {} },
+            systeminfo: { getCapability: function () { return opts.tizen || '6.5'; }, getPropertyValue: function (what, ok) { if (what === 'LOCALE' && opts.locale) ok({ language: opts.locale, country: opts.locale }); } },
             filesystem: { resolve: function (n, ok) { ok({ resolve: function () { return { readAsText: function (got) { got('token'); } }; } }); } },
             tvinputdevice: { registerKey: function () {}, registerKeyBatch: function () {} }
         }

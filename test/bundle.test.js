@@ -4,7 +4,7 @@
  *   module  - require()d by a host that then calls the lifecycle hooks, as wrt-service does
  *   vm      - the Tizen 10 wrt-node wrapper found in libchromium-impl.so: the file read and run with
  *             vm.runInThisContext, require = createRequire(process.cwd()), no __dirname, no module
- * Each must answer /ping and /log.txt. The split sources under tizen-app/service/ fail the vm way
+ * Each must answer /ping, /log.txt and /lang/es (the language files go into the bundle). The split sources under tizen-app/service/ fail the vm way
  * (top-level `var crypto` against Node 20's global, and ./x.js resolved from the cwd). */
 'use strict';
 var fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), cp = require('child_process');
@@ -35,7 +35,8 @@ function get(p, cb) {
     if (i === names.length) { try { cp.execSync('rm -rf ' + JSON.stringify(root)); } catch (e) {} console.log('PASS: the bundled service answers when run ' + names.join(', ')); process.exit(0); }
     var name = names[i], args;
     if (hosts[name]) { var h = path.join(root, 'host-' + name + '.js'); fs.writeFileSync(h, hosts[name]); args = [h, bundle]; } else args = [bundle];
-    var child = cp.spawn(process.execPath, args, { cwd: cwd, stdio: ['ignore', 'ignore', 'pipe'] }), err = '';
+    var env = {}; Object.keys(process.env).forEach(function (k) { env[k] = process.env[k]; }); env.A2S_LANG_URL = '';   // nothing is asked of the network
+    var child = cp.spawn(process.execPath, args, { cwd: cwd, env: env, stdio: ['ignore', 'ignore', 'pipe'] }), err = '';
     child.stderr.on('data', function (d) { err += d; });
     var tries = 0;
     (function poll() {
@@ -48,8 +49,13 @@ function get(p, cb) {
             if (!ping.ok || ping.service !== 'tv-store') fail(name + ': odd /ping ' + body);
             get('/log.txt', function (e2, code2, log) {
                 if (e2 || code2 !== 200 || log.indexOf('TV-Store service on port 8077') < 0) fail(name + ': no log');
-                child.on('exit', function () { console.log('  ' + name + ': ok (node ' + ping.node + ')'); next(i + 1); });
-                child.kill();
+                // The language files are in the bundle itself: it has no folder to read them from.
+                get('/lang/es', function (e3, code3, said) {
+                    var l = null; try { l = JSON.parse(said); } catch (e4) {}
+                    if (e3 || code3 !== 200 || !l || l.from !== 'bundled' || l.texts.Cancel !== 'Cancelar' || l.texts['Don\u2019t add'] !== 'No a\u00f1adir') fail(name + ': no bundled language file: ' + String(said).slice(0, 200));
+                    child.on('exit', function () { console.log('  ' + name + ': ok (node ' + ping.node + ')'); next(i + 1); });
+                    child.kill();
+                });
             });
         });
     })();

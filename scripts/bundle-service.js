@@ -14,11 +14,29 @@ var DIR = path.join(__dirname, '..', 'tizen-app', 'service');
 var ENTRY = './index.js';
 var REQ = /require\('(\.\/[A-Za-z0-9_.-]+\.js)'\)/g;
 
+// The language files (lang/*.json, docs/translations.md) go into the bundle as they are today, in
+// the place of lang-bundled.js, which reads them from the repository when the service runs unbundled.
+// Each gets the build's time as its generatedAt, so a file kept on the TV from an older published
+// copy gives way to a newer bundle.
+var LANG_ID = './lang-bundled.js', LANG_DIR = path.join(__dirname, '..', 'lang');
+function langSource() {
+    var all = {}, at = new Date().toISOString();
+    fs.readdirSync(LANG_DIR).sort().forEach(function (f) {
+        var m = /^([a-z]{2,3})\.json$/.exec(f);
+        if (!m) return;
+        var o = JSON.parse(fs.readFileSync(path.join(LANG_DIR, f), 'utf8'));
+        if (o.language !== m[1]) throw new Error('lang/' + f + ' says it is "' + o.language + '"');
+        o.generatedAt = at; all[m[1]] = o;
+    });
+    // \u-escaped, so the bundle stays ASCII here whatever the languages are written in.
+    return '\'use strict\';\nmodule.exports = ' + JSON.stringify(all).replace(/[\u007f-\uffff]/g, function (c) { return '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4); }) + ';';
+}
+
 var order = [], seen = {};
 (function visit(id) {
     if (seen[id]) return;
     seen[id] = true;
-    var src = fs.readFileSync(path.join(DIR, id), 'utf8'), m;
+    var src = id === LANG_ID ? langSource() : fs.readFileSync(path.join(DIR, id), 'utf8'), m;
     REQ.lastIndex = 0;
     while ((m = REQ.exec(src)) !== null) visit(m[1]);
     order.push({ id: id, src: src });

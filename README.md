@@ -68,6 +68,9 @@ captured at 1920x1080 in a browser. The other three are the design they were bui
   Android apps (`.apk`) too; [a demo](demos/tizenforge-installer) does that with TizenForge.
 - **Other apps can open TV-Store** on an app's page:
   [Opening TV-Store from another app](docs/other-apps.md).
+- **In your language**: TV-Store follows the TV's menu language when somebody translated it, one
+  file per language that reaches every TV without a TV-Store update. Spanish is the first, and not
+  complete yet: [TV-Store in your language](docs/translations.md).
 
 Apps that need root, and files the catalog has no hash for, are greyed with a "Phone or PC" badge
 and install from Apps2Samsung on a phone or PC instead. An app that needs settings typed in (a
