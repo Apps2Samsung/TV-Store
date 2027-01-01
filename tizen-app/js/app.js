@@ -992,7 +992,7 @@
         return '<div class="opt f" tabindex="0" data-k="opt:installer" data-opt="installer"><div class="ot"><div class="ont">' + tt('Try the TV\'s own installer (wascmd)') + '</div><div class="oh">' + esc(hint) + '</div></div>'
             + '<span class="sw' + (on ? ' on' : '') + '"><i></i></span></div>';
     }
-    function installerNotice() { return installerError ? '<div class="notice bad">' + esc('Could not change the installer setting: ' + installerError) + '</div>' : ''; }
+    function installerNotice() { return installerError ? '<div class="notice bad">' + tt('Could not change the installer setting: {0}', installerError) + '</div>' : ''; }
     function toggleInstaller() {
         if (!ready || !ready.installer || installerBusy) return;
         var want = ready.installer.mode === 'sdb' ? 'auto' : 'sdb';
@@ -1000,7 +1000,7 @@
         xhr('POST', '/settings', { installer: { mode: want } }, function (err, res) {
             installerBusy = false;
             if (!err && res && res.ok && res.installer) { ready.installer = res.installer; installerError = null; }
-            else installerError = err ? err.message : (res && res.error) || 'no answer from the service';
+            else installerError = err ? err.message : (res && res.error) || tr('no answer from the service');
             renderSheet(); focusKey('opt:installer');
         });
     }
@@ -1013,52 +1013,54 @@
     var certSel = null, certConfirm = false, certBusy = false, certError = null;
     var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     var EXPIRES_SOON_DAYS = 30;
-    function dayOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
+    function dayOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.getUTCDate() + ' ' + tr(MONTHS[d.getUTCMonth()]) + ' ' + d.getUTCFullYear(); }
     function daysLeft(iso) { var t = new Date(iso).getTime(); return isNaN(t) ? null : Math.ceil((t - Date.now()) / 864e5); }
     function certName(c) { return c.name || c.id.slice(0, 12); }
     // How long a profile holds: the author certificate, and the distributor one when it runs out first.
     function certExpiry(c) {
-        var which = 'Valid until', iso = c.validUntil;
-        if (c.distributorValidUntil && (!iso || new Date(c.distributorValidUntil) < new Date(iso))) { which = 'Distributor certificate valid until'; iso = c.distributorValidUntil; }
+        var dist = false, iso = c.validUntil;
+        if (c.distributorValidUntil && (!iso || new Date(c.distributorValidUntil) < new Date(iso))) { dist = true; iso = c.distributorValidUntil; }
         var left = iso ? daysLeft(iso) : null;
-        if (left === null) return { cls: '', text: 'Expiry not known' };
-        if (left <= 0) return { cls: ' bad', text: (which === 'Valid until' ? 'Expired on ' : 'Distributor certificate expired on ') + dayOf(iso) + '; the TV may refuse apps signed with it' };
-        if (left <= EXPIRES_SOON_DAYS) return { cls: ' warn', text: which + ' ' + dayOf(iso) + ', ' + (left === 1 ? 'tomorrow' : 'in ' + left + ' days') + '. Create a new one in Apps2Samsung and arm TV-Store again' };
-        return { cls: '', text: which + ' ' + dayOf(iso) };
+        if (left === null) return { cls: '', text: tr('Expiry not known') };
+        if (left <= 0) return { cls: ' bad', text: tr(dist ? 'Distributor certificate expired on {0}; the TV may refuse apps signed with it' : 'Expired on {0}; the TV may refuse apps signed with it', dayOf(iso)) };
+        if (left <= EXPIRES_SOON_DAYS) return { cls: ' warn', text: tr(dist
+            ? (left === 1 ? 'Distributor certificate valid until {0}, tomorrow. Create a new one in Apps2Samsung and arm TV-Store again' : 'Distributor certificate valid until {0}, in {1} days. Create a new one in Apps2Samsung and arm TV-Store again')
+            : (left === 1 ? 'Valid until {0}, tomorrow. Create a new one in Apps2Samsung and arm TV-Store again' : 'Valid until {0}, in {1} days. Create a new one in Apps2Samsung and arm TV-Store again'), dayOf(iso), left) };
+        return { cls: '', text: tr(dist ? 'Distributor certificate valid until {0}' : 'Valid until {0}', dayOf(iso)) };
     }
     // Whether the distributor certificate lists this TV. A certificate without a device list (a Tizen
     // Studio one) says nothing either way.
     function certCoverage(c) {
         var list = c.deviceIds || [];
-        if (!list.length) return { cls: '', text: 'No device list in the certificate' };
+        if (!list.length) return { cls: '', text: tr('No device list in the certificate') };
         function has(id) { id = String(id || '').toUpperCase(); return !!id && list.some(function (d) { return String(d).toUpperCase() === id; }); }
         // The id sdbd gives is the one Samsung puts in a certificate (the service reads it once a
         // developer connection was open): held against the list, it says yes or no.
         var real = ready && ready.duid;
-        if (real) return has(real) ? { cls: '', text: 'Covers this TV' } : { cls: ' bad', text: 'Does not cover this TV (' + real + '), so it cannot install here' };
-        if (has(tvDuid)) return { cls: '', text: 'Covers this TV' };
+        if (real) return has(real) ? { cls: '', text: tr('Covers this TV') } : { cls: ' bad', text: tr('Does not cover this TV ({0}), so it cannot install here', real) };
+        if (has(tvDuid)) return { cls: '', text: tr('Covers this TV') };
         // No match says nothing: on many sets the id an app can read is not the one Samsung puts in
         // a certificate (this said "does not cover" on a TV the certificate installed on fine).
-        return { cls: '', text: 'Made for ' + (list.length === 1 ? 'the TV with id ' + list[0] : list.length + ' TVs: ' + list.slice(0, 3).join(', ') + (list.length > 3 ? ', \u2026' : '')) };
+        return { cls: '', text: list.length === 1 ? tr('Made for the TV with id {0}', list[0]) : tr('Made for {0} TVs: {1}', list.length, list.slice(0, 3).join(', ') + (list.length > 3 ? ', \u2026' : '')) };
     }
     function certsBlock() {
         var list = (ready && ready.certificates) || [];
         if (!armed() || !list.length || !list[0].id) return '';   // an older service sends no ids: the line in the table below says it
-        var h = '<div class="vhead"><span class="t">' + tt("Signing certificates") + '</span><span class="h">' + list.length + ' on this TV</span></div><div class="opts crts">';
+        var h = '<div class="vhead"><span class="t">' + tt("Signing certificates") + '</span><span class="h">' + tt('{0} on this TV', list.length) + '</span></div><div class="opts crts">';
         list.forEach(function (c) {
             var sel = c.id === certSel, exp = certExpiry(c), cov = certCoverage(c);
-            var lvl = c.level === 'partner' ? 'Partner' : c.level === 'public' ? 'Public' : 'Unknown level, used as Public';
+            var lvl = tr(c.level === 'partner' ? 'Partner' : c.level === 'public' ? 'Public' : 'Unknown level, used as Public');
             h += '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="certrow:' + c.id + '" data-certrow="' + c.id + '"><div class="ot">'
-                + '<div class="ont">' + esc(certName(c)) + (c.primary ? badge('b-ok', 'Default') : '') + '</div>'
-                + '<div class="oh">' + esc(lvl) + ' · author <span class="fp">' + esc(c.id.slice(0, 12)) + '</span>' + (c.primary && c.chosenOnTv ? esc(' · chosen on this TV') : '') + '</div>'
+                + '<div class="ont">' + esc(certName(c)) + (c.primary ? badge('b-ok', tr('Default')) : '') + '</div>'
+                + '<div class="oh">' + th(c.primary && c.chosenOnTv ? '{0} · author {1} · chosen on this TV' : '{0} · author {1}', esc(lvl), '<span class="fp">' + esc(c.id.slice(0, 12)) + '</span>') + '</div>'
                 + '<div class="oh' + exp.cls + '">' + esc(exp.text) + '</div>'
                 + '<div class="oh' + cov.cls + '">' + esc(cov.text) + '</div></div></div>';
             if (!sel) return;
             if (certConfirm) {
                 var last = list.length === 1;
-                h += '<div class="crtact"><div class="notice">' + esc('Remove \u2018' + certName(c) + '\u2019 from this TV? ' + (last
-                        ? 'It is the only one here: TV-Store cannot install anything until a phone or PC arms it again.'
-                        : 'Apps installed with it cannot be updated from TV-Store until a phone or PC arms this TV with it again.')) + '</div>'
+                h += '<div class="crtact"><div class="notice">' + tt(last
+                        ? 'Remove \u2018{0}\u2019 from this TV? It is the only one here: TV-Store cannot install anything until a phone or PC arms it again.'
+                        : 'Remove \u2018{0}\u2019 from this TV? Apps installed with it cannot be updated from TV-Store until a phone or PC arms this TV with it again.', certName(c)) + '</div>'
                     + '<div class="btns"><button class="btn danger grow f" data-k="certremoveyes" data-act="certremoveyes"' + (certBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button><button class="btn f" data-k="certremoveno" data-act="certremoveno">' + tt("Cancel") + '</button></div></div>';
             } else {
                 h += '<div class="crtact"><div class="btns">' + (c.primary ? '' : '<button class="btn primary grow f" data-k="certdefault" data-act="certdefault"' + (certBusy ? ' disabled' : '') + '>' + tt("Use as default") + '</button>')
@@ -1067,7 +1069,7 @@
         });
         h += '</div>';
         if (certError) h += '<div class="notice bad">' + esc(certError) + '</div>';
-        if (list.length > 1) h += '<div class="notice info">' + esc('An app is signed with the certificate it was installed with first, then with the default, then with the rest. An app that needs a Partner certificate only takes a Partner one.') + '</div>';
+        if (list.length > 1) h += '<div class="notice info">' + tt('An app is signed with the certificate it was installed with first, then with the default, then with the rest. An app that needs a Partner certificate only takes a Partner one.') + '</div>';
         return h;
     }
     function selectCert(id) { certSel = certSel === id ? null : id; certConfirm = false; certError = null; renderSheet(); focusKey('certrow:' + id); }
@@ -1077,7 +1079,7 @@
         certBusy = true; certError = null;
         xhr('POST', route, { id: id }, function (err, res) {
             certBusy = false;
-            if (err || !res || !res.ok) { certError = 'Could not change the certificates: ' + (err ? err.message : (res && res.error) || 'no answer from the service'); renderSheet(); focusKey('certrow:' + id); return; }
+            if (err || !res || !res.ok) { certError = tr('Could not change the certificates: {0}', (err ? err.message : (res && res.error) || tr('no answer from the service'))); renderSheet(); focusKey('certrow:' + id); return; }
             var next = {};
             for (var k in ready) if (ready.hasOwnProperty(k)) next[k] = ready[k];
             next.certificates = res.certificates || []; next.certCount = res.certCount || 0; next.certReady = !!res.certReady;
@@ -1093,37 +1095,38 @@
     // and Remove (which asks first). Adding one only happens through Send sources to TV.
     function whenOf(iso) {
         var d = new Date(iso); if (!iso || isNaN(d.getTime())) return '';
-        return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+        return d.getDate() + ' ' + tr(MONTHS[d.getMonth()]) + ' ' + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
     }
     function fpShort(fp) { return String(fp || '').slice(0, 16).replace(/(.{4})(?=.)/g, '$1 '); }
     function sourcesBlock() {
         var list = (ready && ready.sources) || [];
         var official = catalogApps.filter(function (x) { return x.source === 'official'; }).length;
-        var h = '<div class="vhead"><span class="t">' + tt("Sources") + '</span><span class="h">' + (list.length ? (list.length + 1) + ' on this TV' : 'Only the official catalog') + '</span></div><div class="opts crts">'
-            + '<div class="opt crt"><div class="ot"><div class="ont">Official' + badge('b-mute', 'Always on') + '</div><div class="oh">' + esc('The Apps2Samsung catalog, ' + official + ' apps, signature checked. It cannot be removed.') + '</div></div></div>';
+        var h = '<div class="vhead"><span class="t">' + tt("Sources") + '</span><span class="h">' + (list.length ? tt('{0} on this TV', list.length + 1) : tt('Only the official catalog')) + '</span></div><div class="opts crts">'
+            + '<div class="opt crt"><div class="ot"><div class="ont">' + tt('Official') + badge('b-mute', tr('Always on')) + '</div><div class="oh">' + tt('The Apps2Samsung catalog, {0} apps, signature checked. It cannot be removed.', official) + '</div></div></div>';
         list.forEach(function (s) {
             var sel = s.repositoryId === srcSel, full = null;
             sources.forEach(function (t) { if (t.repositoryId === s.repositoryId) full = t; });
             var err = full && full.error ? full.error : s.enabled !== false && !s.ok && s.lastError ? s.lastError : '';
-            var state = s.enabled === false ? { cls: '', text: 'Turned off: its apps are not shown, and nothing installs from it' }
-                : err ? { cls: ' bad', text: 'Not loading: ' + err + (s.lastOkAt ? ' (last good ' + whenOf(s.lastOkAt) + ')' : '') }
-                : { cls: '', text: 'Checked ' + whenOf(s.lastOkAt) + (s.apps != null ? ', ' + s.apps + (s.apps === 1 ? ' app' : ' apps') : '') + (s.lastGeneratedAt ? ', signed ' + whenOf(s.lastGeneratedAt) : '') };
+            // What it last said, as one line: each part that is known, in the order checked, apps, signed.
+            var state = s.enabled === false ? { cls: '', text: tr('Turned off: its apps are not shown, and nothing installs from it') }
+                : err ? { cls: ' bad', text: s.lastOkAt ? tr('Not loading: {0} (last good {1})', err, whenOf(s.lastOkAt)) : tr('Not loading: {0}', err) }
+                : { cls: '', text: tr('Checked {0}', whenOf(s.lastOkAt)) + (s.apps != null ? ', ' + tr(s.apps === 1 ? '{0} app' : '{0} apps', s.apps) : '') + (s.lastGeneratedAt ? ', ' + tr('signed {0}', whenOf(s.lastGeneratedAt)) : '') };
             h += '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="srcrow:' + esc(s.repositoryId) + '" data-srcrow="' + esc(s.repositoryId) + '"><div class="ot">'
-                + '<div class="ont">' + esc(s.name || s.repositoryId) + (s.enabled === false ? badge('b-mute', 'Off') : err ? badge('b-warn', 'Not loading') : '') + '</div>'
-                + '<div class="oh">' + esc((s.maintainer ? 'by ' + s.maintainer + ' · ' : '') + s.domain + ' · key ') + '<span class="fp">' + esc(fpShort(s.fingerprint)) + '</span></div>'
+                + '<div class="ont">' + esc(s.name || s.repositoryId) + (s.enabled === false ? badge('b-mute', tr('Off')) : err ? badge('b-warn', tr('Not loading')) : '') + '</div>'
+                + '<div class="oh">' + th(s.maintainer ? 'by {0} · {1} · key {2}' : '{1} · key {2}', esc(s.maintainer), esc(s.domain), '<span class="fp">' + esc(fpShort(s.fingerprint)) + '</span>') + '</div>'
                 + '<div class="oh' + state.cls + '">' + esc(state.text) + '</div></div></div>';
             if (!sel) return;
             if (srcConfirm) {
-                h += '<div class="crtact"><div class="notice">' + esc('Remove ‘' + (s.name || s.repositoryId) + '’ from this TV? Apps installed from it stay on the TV, but get no updates until Apps2Samsung sends this source again.') + '</div>'
+                h += '<div class="crtact"><div class="notice">' + tt('Remove ‘{0}’ from this TV? Apps installed from it stay on the TV, but get no updates until Apps2Samsung sends this source again.', s.name || s.repositoryId) + '</div>'
                     + '<div class="btns"><button class="btn danger grow f" data-k="srcremoveyes" data-act="srcremoveyes"' + (srcBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button><button class="btn f" data-k="srcremoveno" data-act="srcremoveno">' + tt("Cancel") + '</button></div></div>';
             } else {
-                h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="srctoggle" data-act="srctoggle"' + (srcBusy ? ' disabled' : '') + '>' + (s.enabled === false ? 'Turn on' : 'Turn off') + '</button>'
+                h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="srctoggle" data-act="srctoggle"' + (srcBusy ? ' disabled' : '') + '>' + tt(s.enabled === false ? 'Turn on' : 'Turn off') + '</button>'
                     + '<button class="btn grow f" data-k="srcremove" data-act="srcremove"' + (srcBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button></div></div>';
             }
         });
         h += '</div>';
         if (srcError) h += '<div class="notice bad">' + esc(srcError) + '</div>';
-        h += '<div class="notice info">' + esc('More sources come from Apps2Samsung on a phone or PC: add a signed repository there, then pick this TV there, open TV-Store and press Send sources to TV. TV-Store asks here before it adds one. Every app shows which source it comes from, and updates only from that source.') + '</div>';
+        h += '<div class="notice info">' + tt('More sources come from Apps2Samsung on a phone or PC: add a signed repository there, then pick this TV there, open TV-Store and press Send sources to TV. TV-Store asks here before it adds one. Every app shows which source it comes from, and updates only from that source.') + '</div>';
         return h;
     }
     function selectSource(id) { srcSel = srcSel === id ? null : id; srcConfirm = false; srcError = null; renderSheet(); focusKey('srcrow:' + id); }
@@ -1136,7 +1139,7 @@
             var b = { repositoryId: id, token: uploadToken };
             for (var k in extra) if (extra.hasOwnProperty(k)) b[k] = extra[k];
             xhr('POST', route, b, function (err, res) {
-                if (err || !res || !res.ok) { srcBusy = false; srcError = 'Could not change the sources: ' + (err ? err.message : (res && res.error) || 'no answer from the service'); renderSheet(); focusKey('srcrow:' + id); return; }
+                if (err || !res || !res.ok) { srcBusy = false; srcError = tr('Could not change the sources: {0}', (err ? err.message : (res && res.error) || tr('no answer from the service'))); renderSheet(); focusKey('srcrow:' + id); return; }
                 if (ready) ready.sources = res.sources || [];
                 loadSources(false, function () {
                     srcBusy = false; srcConfirm = false;
@@ -1158,29 +1161,29 @@
         openSheet({ mode: 'source' });
         xhr('POST', '/sources/check', offer.src, function (err, res) {
             if (!offer || !sheet || sheet.mode !== 'source') return;
-            if (err || !res || !res.ok) offer.error = err ? err.message : (res && res.error) || 'no answer from the service';
+            if (err || !res || !res.ok) offer.error = err ? err.message : (res && res.error) || tr('no answer from the service');
             else offer.check = res.source;
             renderSheet(true);
         }, null, 120000);
     }
     function sourceHtml() {
         var o = offer, src = (o && o.src) || {}, c = o && o.check;
-        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(c ? c.name : src.moved ? 'Where ' + (src.name || 'the app') + ' moved' : src.name || 'A new source') + '</div><div class="mt">' + esc((src.moved ? 'Named by the official catalog' : 'Sent from Apps2Samsung') + (c ? ' · ' + c.domain : '')) + '</div></div></div>';
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(c ? c.name : src.moved ? (src.name ? tr('Where {0} moved', src.name) : tr('Where the app moved')) : src.name || tr('A new source')) + '</div><div class="mt">' + esc(tr(src.moved ? 'Named by the official catalog' : 'Sent from Apps2Samsung') + (c ? ' · ' + c.domain : '')) + '</div></div></div>';
         if (!c && !o.error) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>' + tt("Checking the source and its signature…") + '</div>'
             + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="srcno" data-act="srcno" data-default>' + tt("Don’t add") + '</button></div></div>';
-        if (o.error) return h + '<div class="notice bad">' + esc('This source cannot be added: ' + o.error) + '</div>'
+        if (o.error) return h + '<div class="notice bad">' + tt('This source cannot be added: {0}', o.error) + '</div>'
             + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="srcno" data-act="srcno" data-default>' + tt("Close") + '</button></div></div>';
         if (c.description) h += '<div class="sdesc">' + esc(c.description) + '</div>';
         h += '<div class="table kv"><div class="trow"><span class="k">' + tt("Maintainer") + '</span><span class="v">' + esc(c.maintainer) + '</span></div>'
             + '<div class="trow"><span class="k">' + tt("Address") + '</span><span class="v">' + esc(c.domain) + '</span></div>'
-            + '<div class="trow"><span class="k">' + tt("Apps") + '</span><span class="v">' + esc(c.apps + (c.apps === 1 ? ' app' : ' apps') + ', signed ' + whenOf(c.generatedAt)) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Apps") + '</span><span class="v">' + tt(c.apps === 1 ? '{0} app, signed {1}' : '{0} apps, signed {1}', c.apps, whenOf(c.generatedAt)) + '</span></div>'
             + '<div class="trow fprow"><span class="k">' + tt("Key fingerprint (SHA-256)") + '</span><span class="fpbig">' + esc(c.fingerprint.slice(0, 32).replace(/(.{4})(?=.)/g, '$1 ')) + '<br>' + esc(c.fingerprint.slice(32).replace(/(.{4})(?=.)/g, '$1 ')) + '</span></div></div>';
-        if (c.keyChanged) h += '<div class="notice bad">' + esc('This source is on the TV already, with another key. The publisher changed keys: add it only if Apps2Samsung showed you the same new key.') + '</div>';
-        else if (c.known && !c.movedFrom) h += '<div class="notice info">' + esc('This source is on the TV already. Adding it again turns it on and keeps its apps where they are.') + '</div>';
-        if (c.movedFrom) h += '<div class="notice info">' + esc('The official catalog says ' + (c.movedFrom.length === 1 ? 'an app on its list moved' : c.movedFrom.length + ' apps on its list moved') + ' here, and names this key, so the key is vouched for by the signed catalog. Apps you have from there take their updates from this repository once it is added.') + '</div>'
-            + '<div class="notice">' + esc('A valid signature means the apps come from this publisher. Apps2Samsung does not review independent repositories.') + '</div>';
-        else h += '<div class="notice">' + esc('Check that the key matches the one Apps2Samsung showed. A valid signature means the apps come from this publisher. Apps2Samsung has not reviewed them.') + '</div>';
-        h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="srcyes" data-act="srcyes"' + (o.busy ? ' disabled' : '') + '>' + (o.busy ? 'Adding…' : c.known && c.movedFrom ? 'Take updates from there' : c.known ? 'Add again' : 'Add source') + '</button>'
+        if (c.keyChanged) h += '<div class="notice bad">' + tt('This source is on the TV already, with another key. The publisher changed keys: add it only if Apps2Samsung showed you the same new key.') + '</div>';
+        else if (c.known && !c.movedFrom) h += '<div class="notice info">' + tt('This source is on the TV already. Adding it again turns it on and keeps its apps where they are.') + '</div>';
+        if (c.movedFrom) h += '<div class="notice info">' + tt(c.movedFrom.length === 1 ? 'The official catalog says an app on its list moved here, and names this key, so the key is vouched for by the signed catalog. Apps you have from there take their updates from this repository once it is added.' : 'The official catalog says {0} apps on its list moved here, and names this key, so the key is vouched for by the signed catalog. Apps you have from there take their updates from this repository once it is added.', c.movedFrom.length) + '</div>'
+            + '<div class="notice">' + tt('A valid signature means the apps come from this publisher. Apps2Samsung does not review independent repositories.') + '</div>';
+        else h += '<div class="notice">' + tt('Check that the key matches the one Apps2Samsung showed. A valid signature means the apps come from this publisher. Apps2Samsung has not reviewed them.') + '</div>';
+        h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="srcyes" data-act="srcyes"' + (o.busy ? ' disabled' : '') + '>' + tt(o.busy ? 'Adding…' : c.known && c.movedFrom ? 'Take updates from there' : c.known ? 'Add again' : 'Add source') + '</button>'
             + '<button class="btn f" data-k="srcno" data-act="srcno" data-default>' + tt("Don’t add") + '</button></div><div class="hint">' + tt("RETURN does not add it.") + '</div></div>';
         return h;
     }
@@ -1197,7 +1200,7 @@
             var b = {}; for (var k in o.src) if (o.src.hasOwnProperty(k)) b[k] = o.src[k];
             b.token = uploadToken;
             xhr('POST', '/sources/add', b, function (err, res) {
-                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || 'no answer from the service'; renderSheet(true); return; }
+                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || tr('no answer from the service'); renderSheet(true); return; }
                 if (ready) { ready.sources = res.sources || []; if (res.sourceOf) ready.sourceOf = res.sourceOf; }
                 loadSources(false, function () { rebuild(); finish({ url: o.src.url, repositoryId: o.src.repositoryId, added: true, name: res.source && res.source.name }); });
             });
@@ -1233,17 +1236,17 @@
     function backupBlock() {
         return '<div class="vhead"><span class="t">' + tt("Backup") + '</span><span class="h">' + tt("For after a reset or a firmware update") + '</span></div><div class="opts">'
             + '<div class="opt f" tabindex="0" data-k="backupopen" data-act="backupopen"><div class="ot"><div class="ont">' + tt("Back up or restore") + '</div>'
-            + '<div class="oh">' + esc('Your pinned apps, these Settings, the sources, the signing certificates and the settings you typed for apps, as one file on your phone or PC. Send it back here when the TV was wiped.') + '</div></div>' + CHEV + '</div></div>';
+            + '<div class="oh">' + tt('Your pinned apps, these Settings, the sources, the signing certificates and the settings you typed for apps, as one file on your phone or PC. Send it back here when the TV was wiped.') + '</div></div>' + CHEV + '</div></div>';
     }
     function openBackup() {
         backupOffer = { busy: true };
         sheet = { mode: 'backup' }; renderSheet(true);
         withUploadToken(function () {
             if (!sheet || sheet.mode !== 'backup') return;
-            if (uploadTokenError) { backupOffer = { error: 'TV-Store could not read its key on this TV (' + uploadTokenError + '), so it cannot hand out a backup here.' }; renderSheet(true); return; }
+            if (uploadTokenError) { backupOffer = { error: tr('TV-Store could not read its key on this TV ({0}), so it cannot hand out a backup here.', uploadTokenError) }; renderSheet(true); return; }
             xhr('POST', '/backup/offer', { token: uploadToken, page: pageState(), app: backupMeta() }, function (err, res) {
                 if (!sheet || sheet.mode !== 'backup') return;
-                backupOffer = err || !res || !res.ok ? { error: 'Could not start a backup: ' + (err ? err.message : (res && res.error) || 'no answer from the service') } : { code: res.code, until: res.until, url: res.url };
+                backupOffer = err || !res || !res.ok ? { error: tr('Could not start a backup: {0}', (err ? err.message : (res && res.error) || tr('no answer from the service'))) } : { code: res.code, until: res.until, url: res.url };
                 renderSheet(true);
             });
         });
@@ -1260,49 +1263,49 @@
         var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + tt("Back up or restore") + '</div><div class="mt">' + tt("TV-Store’s own data, as a file on your phone or PC") + '</div></div></div>';
         if (o.busy) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>' + tt("Asking the service for a code…") + '</div><div class="sfoot"><div class="btns">' + close.replace('class="btn f"', 'class="btn grow f" data-default') + '</div></div>';
         if (o.error) return h + '<div class="notice bad">' + esc(o.error) + '</div><div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupnew" data-act="backupnew" data-default>' + tt("Try again") + '</button>' + close + '</div></div>';
-        if (o.taken) return h + '<div class="notice info">' + esc('The backup was downloaded by ' + o.taken.from + '. Keep the file somewhere safe: with the signing certificates in it, whoever has it can sign apps as you.') + '</div>'
+        if (o.taken) return h + '<div class="notice info">' + tt('The backup was downloaded by {0}. Keep the file somewhere safe: with the signing certificates in it, whoever has it can sign apps as you.', o.taken.from) + '</div>'
             + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupclose" data-act="backupclose" data-default>' + tt("Done") + '</button><button class="btn f" data-k="backupnew" data-act="backupnew">' + tt("New code") + '</button></div></div>';
         if (backupExpired()) return h + '<div class="notice">' + tt("The code ran out. A code is good for ten minutes and for one download.") + '</div>'
             + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupnew" data-act="backupnew" data-default>' + tt("New code") + '</button>' + close + '</div></div>';
         var u = o.url || (tvIp ? 'http://' + tvIp + ':8077/backup' : '');
         h += '<div class="qrrow">' + (u ? qr(u + '#code=' + o.code, 170) : '') + '<div><b>' + tt("Type this code on the backup page") + '</b><span class="bcode">' + esc(o.code.slice(0, 3) + ' ' + o.code.slice(3)) + '</span>'
-            + '<span>' + (u ? 'Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network. ' : '') + esc('Good for one download, until ' + whenOf(o.until).replace(/^.* /, '') + '.') + '</span></div></div>';
-        h += '<div class="notice info">' + esc('The file holds your pinned apps, the Settings, the sources, the signing certificates with their keys and the settings you typed for apps. The page can leave the certificates and the apps’ settings out.') + '</div>'
-            + '<div class="notice info">' + esc('To restore, send a backup file from that same page. TV-Store shows here what it holds and asks before it puts anything back.') + '</div>';
+            + '<span>' + (u ? th('Scan with your phone, or open {0} on a computer in the same network.', '<span class="mono">' + esc(u) + '</span>') + ' ' : '') + tt('Good for one download, until {0}.', whenOf(o.until).replace(/^.* /, '')) + '</span></div></div>';
+        h += '<div class="notice info">' + tt('The file holds your pinned apps, the Settings, the sources, the signing certificates with their keys and the settings you typed for apps. The page can leave the certificates and the apps’ settings out.') + '</div>'
+            + '<div class="notice info">' + tt('To restore, send a backup file from that same page. TV-Store shows here what it holds and asks before it puts anything back.') + '</div>';
         return h + '<div class="sfoot"><div class="btns">' + close.replace('class="btn f"', 'class="btn grow f" data-default') + '<button class="btn f" data-k="backupnew" data-act="backupnew">' + tt("New code") + '</button></div><div class="hint">' + tt("The code stops working when this screen closes.") + '</div></div>';
     }
     function restoreHtml() {
         var st = restoreState || {}, r = restore, m = r && r.summary;
         if (st.done) {
             var d = st.done, got = [];
-            if (d.certificates) got.push(d.certificates + (d.certificates === 1 ? ' signing certificate' : ' signing certificates'));
-            if (d.sources) got.push(d.sources + (d.sources === 1 ? ' source' : ' sources'));
-            if (d.userSettings) got.push('the settings of ' + d.userSettings + (d.userSettings === 1 ? ' app' : ' apps'));
-            got.push('your pinned apps and Settings');
+            if (d.certificates) got.push(tr(d.certificates === 1 ? '{0} signing certificate' : '{0} signing certificates', d.certificates));
+            if (d.sources) got.push(tr(d.sources === 1 ? '{0} source' : '{0} sources', d.sources));
+            if (d.userSettings) got.push(tr(d.userSettings === 1 ? 'the settings of {0} app' : 'the settings of {0} apps', d.userSettings));
+            got.push(tr('your pinned apps and Settings'));
             var again = d.sourcesReenter || [];
             return '<div class="shd"><div style="min-width:0"><div class="nm">' + tt("Restored") + '</div><div class="mt">' + tt("TV-Store starts again to show it") + '</div></div></div>'
-                + '<div class="notice info">' + esc('Back on this TV: ' + got.join(', ') + '.' + (armed() || d.certificates ? '' : ' The backup held no signing certificates: in Apps2Samsung, pick this TV, open TV-Store and press Arm TV-Store once.')) + '</div>'
-                + (again.length ? '<div class="notice">' + esc('Not added: ' + again.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') + '. The backup left out the key in ' + (again.length === 1 ? 'its address' : 'their addresses') + ', so send ' + (again.length === 1 ? 'it' : 'them') + ' to this TV again with Send sources to TV in Apps2Samsung.') + '</div>' : '')
+                + '<div class="notice info">' + tt(armed() || d.certificates ? 'Back on this TV: {0}.' : 'Back on this TV: {0}. The backup held no signing certificates: in Apps2Samsung, pick this TV, open TV-Store and press Arm TV-Store once.', got.join(', ')) + '</div>'
+                + (again.length ? '<div class="notice">' + tt(again.length === 1 ? 'Not added: {0}. The backup left out the key in its address, so send it to this TV again with Send sources to TV in Apps2Samsung.' : 'Not added: {0}. The backup left out the key in their addresses, so send them to this TV again with Send sources to TV in Apps2Samsung.', again.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ')) + '</div>' : '')
                 + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="restoredone" data-act="restoredone" data-default>' + tt("Start TV-Store again") + '</button></div></div>';
         }
         if (!r) return '<div class="shd"><div><div class="nm">' + tt("Nothing waiting") + '</div><div class="mt">' + tt("The backup is no longer on the TV.") + '</div></div></div>'
             + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="close" data-act="close" data-default>' + tt("Back to the store") + '</button></div></div>';
-        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + tt("Restore this backup?") + '</div><div class="mt">' + esc('Sent from ' + r.from + (m.madeAt ? ' · made ' + whenOf(m.madeAt) : '')) + '</div></div></div>';
-        var certText = !m.secrets ? 'left out of this backup' : m.certificates.length ? m.certificates.map(function (c) { return c.name + (c.level === 'partner' || c.level === 'public' ? ' (' + levelName(c.level) + ')' : ''); }).join(', ') : 'none';
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + tt("Restore this backup?") + '</div><div class="mt">' + esc(m.madeAt ? tr('Sent from {0} · made {1}', r.from, whenOf(m.madeAt)) : tr('Sent from {0}', r.from)) + '</div></div></div>';
+        var certText = !m.secrets ? tr('left out of this backup') : m.certificates.length ? m.certificates.map(function (c) { return c.name + (c.level === 'partner' || c.level === 'public' ? ' (' + levelName(c.level) + ')' : ''); }).join(', ') : tr('none');
         h += '<div class="table kv">'
-            + (m.tv || m.tvStore ? '<div class="trow"><span class="k">' + tt("Made on") + '</span><span class="v">' + esc((m.tv || 'a TV') + (m.tvStore ? ' · TV-Store v' + m.tvStore : '')) + '</span></div>' : '')
+            + (m.tv || m.tvStore ? '<div class="trow"><span class="k">' + tt("Made on") + '</span><span class="v">' + esc((m.tv || tr('a TV')) + (m.tvStore ? ' · TV-Store v' + m.tvStore : '')) + '</span></div>' : '')
             + '<div class="trow"><span class="k">' + tt("Pinned apps") + '</span><span class="v">' + m.pins + '</span></div>'
-            + '<div class="trow"><span class="k">' + tt("Settings") + '</span><span class="v">' + (m.settings ? 'the switches as they were' : 'none') + '</span></div>'
-            + '<div class="trow"><span class="k">' + tt("Sources") + '</span><span class="v">' + esc(m.sources.length ? m.sources.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') : 'none') + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Settings") + '</span><span class="v">' + tt(m.settings ? 'the switches as they were' : 'none') + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Sources") + '</span><span class="v">' + esc(m.sources.length ? m.sources.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') : tr('none')) + '</span></div>'
             + '<div class="trow"><span class="k">' + tt("Signing certificates") + '</span><span class="v">' + esc(certText) + '</span></div>'
-            + '<div class="trow"><span class="k">' + tt("Settings typed for apps") + '</span><span class="v">' + esc(!m.secrets ? 'left out of this backup' : m.userSettings ? m.userSettings + (m.userSettings === 1 ? ' app' : ' apps') : 'none') + '</span></div></div>';
+            + '<div class="trow"><span class="k">' + tt("Settings typed for apps") + '</span><span class="v">' + esc(!m.secrets ? tr('left out of this backup') : m.userSettings ? tr(m.userSettings === 1 ? '{0} app' : '{0} apps', m.userSettings) : tr('none')) + '</span></div></div>';
         var reenter = m.sourcesReenter || [];
-        if (reenter.length) h += '<div class="notice">' + esc((reenter.length === 1 ? 'One source is' : reenter.length + ' sources are') + ' not in this backup with a full address: ' + reenter.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') + '. The address held a key, which a backup made without anybody at the TV leaves out. After the restore, send ' + (reenter.length === 1 ? 'it' : 'them') + ' to this TV again with Send sources to TV in Apps2Samsung.') + '</div>';
-        if (st.error) h += '<div class="notice bad">' + esc('Could not restore it: ' + st.error) + '</div>';
-        if (r.otherTv && m.secrets && m.certificates.length) h += '<div class="notice">' + esc('This backup was made on another TV. A signing certificate only installs on the TVs it lists; Settings shows per certificate whether it covers this one.') + '</div>';
-        h += '<div class="notice">' + esc('Restore it only if the file is yours' + (m.sources.length || m.certificates.length ? ': its sources and certificates decide what TV-Store installs and signs, and are added without another question.' : '.')) + '</div>'
-            + '<div class="notice info">' + esc('What this TV has stays. Certificates, sources and pinned apps are added to those here; the Settings switches and the settings typed for apps become the backup’s.') + '</div>';
-        return h + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="restoreyes" data-act="restoreyes"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Restoring…' : 'Restore') + '</button>'
+        if (reenter.length) h += '<div class="notice">' + tt(reenter.length === 1 ? 'One source is not in this backup with a full address: {0}. The address held a key, which a backup made without anybody at the TV leaves out. After the restore, send it to this TV again with Send sources to TV in Apps2Samsung.' : '{1} sources are not in this backup with a full address: {0}. The address held a key, which a backup made without anybody at the TV leaves out. After the restore, send them to this TV again with Send sources to TV in Apps2Samsung.', reenter.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', '), reenter.length) + '</div>';
+        if (st.error) h += '<div class="notice bad">' + tt('Could not restore it: {0}', st.error) + '</div>';
+        if (r.otherTv && m.secrets && m.certificates.length) h += '<div class="notice">' + tt('This backup was made on another TV. A signing certificate only installs on the TVs it lists; Settings shows per certificate whether it covers this one.') + '</div>';
+        h += '<div class="notice">' + tt(m.sources.length || m.certificates.length ? 'Restore it only if the file is yours: its sources and certificates decide what TV-Store installs and signs, and are added without another question.' : 'Restore it only if the file is yours.') + '</div>'
+            + '<div class="notice info">' + tt('What this TV has stays. Certificates, sources and pinned apps are added to those here; the Settings switches and the settings typed for apps become the backup’s.') + '</div>';
+        return h + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="restoreyes" data-act="restoreyes"' + (st.busy ? ' disabled' : '') + '>' + tt(st.busy ? 'Restoring…' : 'Restore') + '</button>'
             + '<button class="btn f" data-k="restoreno" data-act="restoreno" data-default' + (st.busy ? ' disabled' : '') + '>' + tt("Don’t restore") + '</button></div><div class="hint">' + tt("RETURN does not restore it.") + '</div></div>';
     }
     // The screen's part of a backup, into its storage: added to what is here, the switches replaced.
@@ -1329,7 +1332,7 @@
         restoreState = { busy: true }; renderSheet();
         withUploadToken(function () {
             xhr('POST', '/backup/apply', { token: uploadToken, id: r.id, installed: Object.keys(installed) }, function (err, res) {
-                if (err || !res || !res.ok) { restoreState = { error: err ? err.message : (res && res.error) || 'no answer from the service' }; renderSheet(true); return; }
+                if (err || !res || !res.ok) { restoreState = { error: err ? err.message : (res && res.error) || tr('no answer from the service') }; renderSheet(true); return; }
                 storeRestored(res.page || {});
                 restoreState = { done: res.applied || {} }; restore = null;
                 restoreAnswered(r.id, { ok: true, restored: true, applied: res.applied || {} });
@@ -1388,14 +1391,14 @@
     function otherAddresses(path) {
         var ip = ownIpNow(), others = ((ready && ready.otherIps) || []).filter(function (a) { return a && a !== ip; }).slice(0, 3);
         if (!others.length) return '';
-        return ' Does not open? This TV has more than one address: try ' + others.map(function (a) { return '<span class="mono">' + esc('http://' + a + ':8077' + path) + '</span>'; }).join(' or ') + '.';
+        return ' ' + th('Does not open? This TV has more than one address: try {0}.', others.map(function (a) { return '<span class="mono">' + esc('http://' + a + ':8077' + path) + '</span>'; }).join(' ' + tt('or') + ' '));
     }
     function logUrl() { var ip = ownIpNow(); return ip ? 'http://' + ip + ':8077/log.txt' : ''; }
     // The log, for a bug report: scan it with a phone, or type the address on a PC in the same network.
     function logBlock() {
         var u = logUrl();
-        if (!u) return '<div class="qrrow"><div><b>' + tt("The TV-Store log") + '</b><span>This TV has no network address right now, so there is no code to scan. Connect the TV to your network and open Settings again.</span></div></div>';
-        return '<div class="qrrow">' + qr(u, 120) + '<div><b>' + tt("The TV-Store log") + '</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network. Attach it to a bug report.' + otherAddresses('/log.txt') + '</span></div></div>';
+        if (!u) return '<div class="qrrow"><div><b>' + tt("The TV-Store log") + '</b><span>' + tt('This TV has no network address right now, so there is no code to scan. Connect the TV to your network and open Settings again.') + '</span></div></div>';
+        return '<div class="qrrow">' + qr(u, 120) + '<div><b>' + tt("The TV-Store log") + '</b><span>' + th('Scan with your phone, or open {0} on a computer in the same network. Attach it to a bug report.', '<span class="mono">' + esc(u) + '</span>') + otherAddresses('/log.txt') + '</span></div></div>';
     }
 
     // ---- the service ------------------------------------------------------------------------------
@@ -1404,13 +1407,13 @@
         r.onreadystatechange = function () {
             if (r.readyState !== 4) return;
             var body = null; try { body = JSON.parse(r.responseText); } catch (e) {}
-            if (r.status === 200 || r.status === 400) return body ? cb(null, body) : cb(new Error('the service sent no JSON'));
-            if (r.status === 0) return cb(new Error('service unreachable'));
+            if (r.status === 200 || r.status === 400) return body ? cb(null, body) : cb(new Error(tr('the service sent no JSON')));
+            if (r.status === 0) return cb(new Error(tr('service unreachable')));
             var failed = new Error(body && body.error ? body.error : 'HTTP ' + r.status);
             failed.code = body && body.code;
             cb(failed);
         };
-        r.ontimeout = function () { cb(new Error('the service did not answer in time')); };
+        r.ontimeout = function () { cb(new Error(tr('the service did not answer in time'))); };
         if (bodyObj) { r.setRequestHeader('Content-Type', 'application/json'); r.send(JSON.stringify(bodyObj)); } else r.send();
     }
 
@@ -1494,8 +1497,8 @@
                     if (!leaving && !started) { started = true; withWrtService(go); }
                     if (tries === 33 && launch !== 'ok') go();
                     if (++tries > 100) {
-                        if (launch === 'ok') return cb(new Error('Launched, but nothing answers on port 8077.'));
-                        if (launch === 'pending') return cb(new Error('The TV never answered the request to start it.'));
+                        if (launch === 'ok') return cb(new Error(tr('Launched, but nothing answers on port 8077.')));
+                        if (launch === 'pending') return cb(new Error(tr('The TV never answered the request to start it.')));
                         return cb(new Error(launch));
                     }
                     setTimeout(poll, 300);
@@ -1508,8 +1511,8 @@
     // every start, and only TV-Store's own page can read that folder, so only this screen can
     // confirm an upload. Read fresh before each use: the service may have restarted since.
     function withUploadToken(cb) {
-        function got(t) { t = String(t || '').trim(); if (t) { uploadToken = t; uploadTokenError = null; } else uploadTokenError = 'empty token file'; cb(); }
-        function failed(e) { uploadTokenError = (e && e.message) || String(e || 'cannot read wgt-private'); cb(); }
+        function got(t) { t = String(t || '').trim(); if (t) { uploadToken = t; uploadTokenError = null; } else uploadTokenError = tr('empty token file'); cb(); }
+        function failed(e) { uploadTokenError = (e && e.message) || String(e || tr('cannot read wgt-private')); cb(); }
         try {
             tizen.filesystem.resolve('wgt-private', function (dir) {
                 try { dir.resolve('.a2s-upload-token').readAsText(got, failed, 'UTF-8'); } catch (e) { failed(e); }
@@ -1619,7 +1622,7 @@
             if (src) key = 'r:' + src.id + ':' + key;
             if (!byKey[key]) {
                 byKey[key] = { key: key, name: name, category: knownCategory(category), description: description || '', author: author || '',
-                               variants: [], needsHead: null, adult: false, root: false, partner: false, icon: '', source: sid, sourceName: src ? src.name : 'Official',
+                               variants: [], needsHead: null, adult: false, root: false, partner: false, icon: '', source: sid, sourceName: src ? src.name : tr('Official'),
                                added: '', dates: [] };
                 out.push(byKey[key]);
             }
@@ -1874,7 +1877,7 @@
     // Whether the TV has any source besides the official catalog: only then do cards say where an app comes from.
     function sourcesOn() { return !!(ready && ready.sources && ready.sources.some(function (s) { return s.enabled !== false; })); }
     function sourceName(id, strict) {
-        if (!id || id === 'official') return 'Official';
+        if (!id || id === 'official') return tr('Official');
         var list = (ready && ready.sources) || sources;
         for (var i = 0; i < list.length; i++) if (list[i].repositoryId === id) return list[i].name || id;
         return strict ? '' : id;
@@ -1924,7 +1927,7 @@
         'upstream-gone': 'Removed: the developer took the project down.'
     };
     var REMOVED_KEEPS = 'Your installed copy keeps working, but it won\u2019t get updates.';
-    function removedWhy(g) { return REMOVED_WHY.hasOwnProperty(g.reason) ? REMOVED_WHY[g.reason] : 'Removed from the catalog.'; }
+    function removedWhy(g) { return tr(REMOVED_WHY.hasOwnProperty(g.reason) ? REMOVED_WHY[g.reason] : 'Removed from the catalog.'); }
     function normName(n) { return String(n || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
     // A package under the entry's own id is that app only when the TV has one of the entry's
     // application ids, or its name for the package fits the entry's (a fork can share another app's
@@ -1974,7 +1977,7 @@
         var p = tvPkg(v);
         if (!p || !installed.hasOwnProperty(p)) return '';
         var from = sourceOfPkg(p);
-        return from === x.source ? '' : from === 'official' ? 'the official catalog' : sourceName(from, true) || from + ' (a source no longer on this TV)';
+        return from === x.source ? '' : from === 'official' ? tr('the official catalog') : sourceName(from, true) || tr('{0} (a source no longer on this TV)', from);
     }
 
     function visible(all) {
@@ -2110,7 +2113,7 @@
         return { version: installed[pkg], latest: v.version, update: newer(v.version, installed[pkg]), unknown: false };
     }
     // How the version on the TV reads: "v12.4.0", or that it is not known.
-    function haveText(st) { return st.unknown ? 'version not known' : st.version ? 'v' + st.version : ''; }
+    function haveText(st) { return st.unknown ? tr('version not known') : st.version ? 'v' + st.version : ''; }
     var WEB_UNKNOWN = 'TV-Store did not install this copy, so it cannot tell which version is on the TV and offers no update. Installing it from here once settles that; a copy built by Apps2Samsung on a PC with your server, sign-in or plugins would be replaced by the plain package.';
 
     // The state of one build of an app, for its pinned card (#29): installed when the TV has that
@@ -2212,18 +2215,21 @@
         if (news) selfAsked = news.latest;
         popReturn = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-k') : null;
         var n = popup.news, m = popup.mark, last = m && m.lines && m.lines.length ? m.lines[m.lines.length - 1].replace(/^\S+\s+/, '') : '';
-        var how = 'Update it from Apps2Samsung on a phone or PC (On the TV, Update).';
         popEl.innerHTML = popup.kind === 'failed'
-            ? popHtml(true, 'The update to v' + (m.to || '?') + ' did not land', 'This is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' ' + how, [['selflater', 'OK']])
-            : n.here ? popHtml(false, 'TV-Store v' + n.latest + (n.beta ? ' (beta)' : '') + ' is out', 'This TV has v' + n.own + '. TV-Store closes while it updates; open it again after a minute.', [['selfnow', 'Update now'], ['selflater', 'Later']])
-            : popHtml(false, 'TV-Store v' + n.latest + ' is out', 'This TV has v' + n.own + '. ' + (n.renamed ? 'This copy was installed under another package id by Apps2Samsung. ' : '') + how, [['selflater', 'OK']]);
+            ? popHtml(true, tr('The update to v{0} did not land', m.to || '?'), tr(last
+                ? 'This is still v{0}. Last log line before TV-Store closed: {1}. Update it from Apps2Samsung on a phone or PC (On the TV, Update).'
+                : 'This is still v{0}. Update it from Apps2Samsung on a phone or PC (On the TV, Update).', VERSION, last), [['selflater', 'OK']])
+            : n.here ? popHtml(false, tr(n.beta ? 'TV-Store v{0} (beta) is out' : 'TV-Store v{0} is out', n.latest), tr('This TV has v{0}. TV-Store closes while it updates; open it again after a minute.', n.own), [['selfnow', tr('Update now')], ['selflater', tr('Later')]])
+            : popHtml(false, tr('TV-Store v{0} is out', n.latest), tr(n.renamed
+                ? 'This TV has v{0}. This copy was installed under another package id by Apps2Samsung. Update it from Apps2Samsung on a phone or PC (On the TV, Update).'
+                : 'This TV has v{0}. Update it from Apps2Samsung on a phone or PC (On the TV, Update).', n.own), [['selflater', 'OK']]);
         popEl.className = 'pop on';
         var first = popEl.querySelector('.btn.f');
         if (first) focusOnly(first);
     }
     function popHtml(bad, title, text, btns) {
         return '<div class="popbox' + (bad ? ' bad' : '') + '"><div class="eyebrow">TV-Store</div><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="popbtns">'
-            + btns.map(function (b, i) { return '<button class="btn' + (i === 0 ? ' primary' : '') + ' f" data-k="' + b[0] + '" data-act="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div></div>';
+            + btns.map(function (b, i) { return '<button class="btn' + (i === 0 ? ' primary' : '') + ' f" data-k="' + b[0] + '" data-act="' + b[0] + '">' + esc(b[1]) + '</button>'; }).join('') + '</div></div>';
     }
     function closePop() { popup = null; popEl.className = 'pop'; popEl.innerHTML = ''; }
     // OK, Later and RETURN: an update that did not land is put away, and the version it was about
@@ -2407,13 +2413,13 @@
     // app with several files is paid when one of them is; a file's own row shows that file's.
     function priceOf(flags) { flags = Array.isArray(flags) ? flags : []; return flags.indexOf('paid') >= 0 ? 'paid' : flags.indexOf('freemium') >= 0 ? 'freemium' : ''; }
     function priceBadge(p) { return p === 'paid' ? badge('b-warn', tr("Paid")) : p === 'freemium' ? badge('b-mute', tr("Freemium")) : ''; }
-    function subline(x) { return x.variants.length > 1 ? x.variants.length + ' variants' : (verOf(x.variants[0]) ? 'v' + verOf(x.variants[0]) : x.variants[0].file); }
+    function subline(x) { return x.variants.length > 1 ? tr('{0} variants', x.variants.length) : (verOf(x.variants[0]) ? 'v' + verOf(x.variants[0]) : x.variants[0].file); }
     function cardBadges(x) {
         var st = state(x), b = srcBadge(x);
         if (st.installed) b += st.update ? badge('b-warn', tr("Update")) : badge('b-ok', tr("Installed"));
         else if (isNew(x)) b += badge('b-new', tr("New"));
         var bv = x.variants.map(betaOf).filter(Boolean)[0];
-        if (bv) b += badge('b-beta', 'Beta ' + bv.version);
+        if (bv) b += badge('b-beta', tr('Beta {0}', bv.version));
         if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen {0}", lowestTizen(x)));
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
@@ -2424,10 +2430,10 @@
     }
     function pinBadges(x, i) {
         var vs = variantState(x, i), v = x.variants[i], b = srcBadge(x);
-        if (vs.installed) b += vs.update ? badge('b-warn', tr("Update to v{0}", vs.latest)) : badge('b-ok', tr("Installed") + (haveText(vs) ? ' · ' + haveText(vs) : ''));
+        if (vs.installed) b += vs.update ? badge('b-warn', tr("Update to v{0}", vs.latest)) : badge('b-ok', haveText(vs) ? tr('Installed · {0}', haveText(vs)) : tr("Installed"));
         else if (vs.other) b += badge('b-mute', tr("Other build on the TV"));
         else if (verOf(v)) b += badge('b-mute', 'v' + verOf(v));
-        if (vs.installed && vs.unknown) b += badge('b-mute', 'v' + vs.latest + ' in the catalog');
+        if (vs.installed && vs.unknown) b += badge('b-mute', tr('v{0} in the catalog', vs.latest));
         if (!fits(v)) b += badge('b-warn', tr("Needs Tizen {0}", v.tizen));
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
@@ -2467,10 +2473,10 @@
     function selCard(x) {
         if (!x) return '<div class="selcard" id="selcard"><div class="selbody"><div class="eyebrow">' + tt("Selected") + '</div><div class="selname">' + tt("Pick an app") + '</div></div></div>';
         var st = state(x), b = srcBadge(x);
-        if (st.installed) b += st.update ? badge('b-warn', tr("Update to v{0}", st.latest)) : badge('b-ok', tr("Installed") + (haveText(st) ? ' · ' + haveText(st) : ''));
-        if (st.installed && st.unknown) b += badge('b-mute', 'v' + st.latest + ' in the catalog');
+        if (st.installed) b += st.update ? badge('b-warn', tr("Update to v{0}", st.latest)) : badge('b-ok', haveText(st) ? tr('Installed · {0}', haveText(st)) : tr("Installed"));
+        if (st.installed && st.unknown) b += badge('b-mute', tr('v{0} in the catalog', st.latest));
         if (!st.installed && isNew(x)) b += badge('b-new', tr("New"));
-        if (x.variants.length > 1) b += badge('b-mute', x.variants.length + ' variants');
+        if (x.variants.length > 1) b += badge('b-mute', tr('{0} variants', x.variants.length));
         else if (verOf(x.variants[0]) && !st.installed) b += badge('b-mute', 'v' + verOf(x.variants[0]));
         if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen {0}", lowestTizen(x)));
         if (x.adult) b += badge('b-warn', '18+');
@@ -2485,7 +2491,7 @@
     // From (#82): one chip per source, when the TV has more than the official catalog.
     function srcChips() {
         if (!sourcesOn()) return '';
-        var list = [['all', 'All sources'], ['official', 'Official']];
+        var list = [['all', tr('All sources')], ['official', tr('Official')]];
         sources.forEach(function (s) { if (s.manifest && s.enabled !== false) list.push([s.repositoryId, s.name || s.repositoryId]); });
         return '<div class="chips srcchips"><span class="clabel">' + tt("From") + '</span>' + list.map(function (o) {
             return '<span class="chip f' + (srcFilter === o[0] ? ' on' : '') + '" tabindex="0" data-k="src:' + esc(o[0]) + '" data-src="' + esc(o[0]) + '">' + esc(o[1]) + '</span>';
