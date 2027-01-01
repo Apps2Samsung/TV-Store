@@ -2622,6 +2622,24 @@ function uninstallUsual(b, want, own, cb) {
                 if (tvOwnId(appId) || tvOwnId(want)) { c.end(); return cb(coded('TV_OWN_APP', appId + ' belongs to the TV. TV-Store does not remove it.')); }
                 var ids = [appId, want, tvapps.packageOf(appId)].filter(function (x, i, all) { return tvapps.SAFE_ID.test(x) && all.indexOf(x) === i; });
                 log('uninstall: ' + appId + ' is not in the TV\'s list, but its package manager has it (' + (pm.place || 'no place given') + '); asking the TV to remove ' + ids.join(', then '));
+                // What the page is told once the TV has been asked every way there is.
+                var told = function (r) {
+                    var viaPm = r.pmAsked && r.pmAsked.length;
+                    if (r.gone === true) {
+                        forgetSource(tvapps.packageOf(appId));
+                        pkgs.forEach(forgetSource);
+                        log('uninstall: ' + appId + ' is off this TV: its package manager no longer has it (asked for ' + r.asked.join(', ') + (viaPm ? '; then the package manager itself for ' + r.pmAsked.join(', ') : '') + (r.pm2Asked ? '; then sdbd\'s app command service' : '') + ')');
+                        return cb(null, { id: want, gone: true, unlisted: true });
+                    }
+                    var why = r.gone === false ? tvapps.keptWhy(r.said) : '';
+                    var logged = tvLogAbout(appId);
+                    if (logged) log('uninstall: ' + logged);
+                    log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' + (viaPm ? ', also after the package manager itself was asked' : '') + (why ? '; ' + why : '') : ': the package manager could not be asked again'));
+                    var pmTold = viaPm ? ' The package manager itself was asked too' + (r.pmSaid ? ' and answered: ' + shortReply(r.pmSaid) : ', and gave no answer') + '.' : '';
+                    cb(coded('UNINSTALL_FAILED', r.gone === false
+                        ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.' + pmTold + (why ? ' ' + why : '')
+                        : 'The TV was asked to remove ' + appId + (r.said ? ' and answered: ' + shortReply(r.said) : '') + '.' + pmTold + ' Whether it is gone could not be read back.'));
+                };
                 // When the app service has no record of the app (132) its uninstall can do nothing:
                 // the package manager is then asked itself, by package id (tvapps.removeUnlistedBoth).
                 var pkgs = tvapps.packageIds(appId, pm.pkg, pm.place).filter(function (p) { return !tvapps.belongs(p, OWN_PKG) && !tvOwnId(p); });
@@ -2638,21 +2656,13 @@ function uninstallUsual(b, want, own, cb) {
                     }, UNINSTALL_WAIT);
                 }, function () { var p = platformApp(appId); return p.known ? p.has : null; }, function (r) {
                     c.end();
-                    var viaPm = r.pmAsked && r.pmAsked.length;
-                    if (r.gone === true) {
-                        forgetSource(tvapps.packageOf(appId));
-                        pkgs.forEach(forgetSource);
-                        log('uninstall: ' + appId + ' is off this TV: its package manager no longer has it (asked for ' + r.asked.join(', ') + (viaPm ? '; then the package manager itself for ' + r.pmAsked.join(', ') : '') + ')');
-                        return cb(null, { id: want, gone: true, unlisted: true });
-                    }
-                    var why = r.gone === false ? tvapps.keptWhy(r.said) : '';
-                    var logged = tvLogAbout(appId);
-                    if (logged) log('uninstall: ' + logged);
-                    log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' + (viaPm ? ', also after the package manager itself was asked' : '') + (why ? '; ' + why : '') : ': the package manager could not be asked again'));
-                    var pmTold = viaPm ? ' The package manager itself was asked too' + (r.pmSaid ? ' and answered: ' + shortReply(r.pmSaid) : ', and gave no answer') + '.' : '';
-                    cb(coded('UNINSTALL_FAILED', r.gone === false
-                        ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.' + pmTold + (why ? ' ' + why : '')
-                        : 'The TV was asked to remove ' + appId + (r.said ? ' and answered: ' + shortReply(r.said) : '') + '.' + pmTold + ' Whether it is gone could not be read back.'));
+                    told(r);
+                }, undefined, function (pkg, done) {
+                    log('uninstall: ' + appId + ' is still there; asking sdbd\'s own app command service to remove the package ' + pkg + ' (appcmd:uninstall)');
+                    c.appcmd('uninstall:' + pkg, function (err, out) {
+                        log('uninstall: appcmd:uninstall:' + pkg + ' reply: ' + (err ? err.message : String(out || '').replace(/\s+/g, ' ').trim().slice(0, 300) || 'nothing'));
+                        done(err, out);
+                    }, UNINSTALL_WAIT);
                 });
             }
             if (tvapps.belongs(app.id, OWN_PKG)) { c.end(); return cb(own); }

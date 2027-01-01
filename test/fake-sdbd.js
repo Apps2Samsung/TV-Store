@@ -58,6 +58,11 @@ function start(port, opts, onReady) {
                     // client will OKAY; then we close
                     chans[remoteId].closeAfterOkay = true;
                 }
+                // opts.appcmd(command): sdbd's app command service, answered and closed like a shell.
+                if (service.indexOf('appcmd:') === 0 && opts.appcmd) {
+                    send(CMD.WRTE, remoteId, clientId, Buf.from(String(opts.appcmd(service.slice(7)) || '')));
+                    chans[remoteId].closeAfterOkay = true;
+                }
                 return;
             }
             // Inbound frames address the destination (us) in arg1; arg0 is the sender's (client) id.

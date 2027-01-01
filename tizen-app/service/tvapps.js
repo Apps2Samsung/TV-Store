@@ -117,12 +117,23 @@ function packageIds(appId, platformPkg, place) {
 // the TV keeps the app; an answer nobody knows) is left as it is: the package manager is not asked
 // behind the app service's back. cb gets removeUnlisted's result with pmAsked and pmSaid added when
 // the package manager was asked; said stays the app service's answer.
-function removeUnlistedBoth(ids, pkgs, ask, askPm, has, cb, opts) {
+//
+// askPm2 (optional) is a second way to the package manager, tried for each of pkgs when the first
+// left the app there: sdbd's own app command service, `appcmd:uninstall:<package>`, which runs
+// `pkgcmd -u -q -n <package>`. Read in the sdbd (3.0.48) of a 2018, a 2019 and a 2020 image; the
+// plugin of each leaves it to sdbd (it takes debugwebapp alone). It is the one way the 2019 image
+// has. Not seen on a TV either. pm2Asked is set when it was tried, and pmSaid is then its answer.
+function removeUnlistedBoth(ids, pkgs, ask, askPm, has, cb, opts, askPm2) {
     removeUnlisted(ids, ask, has, function (r) {
         var c = codes.parse(r.said);
         if (r.gone !== false || !pkgs || !pkgs.length || !c || c.verb !== 'uninstall' || c.service !== codes.NOT_INSTALLED) return cb(r);
         removeUnlisted(pkgs, askPm, has, function (r2) {
-            cb({ gone: r2.gone, said: r.said, asked: r.asked, pmAsked: r2.asked, pmSaid: r2.said });
+            var first = { gone: r2.gone, said: r.said, asked: r.asked, pmAsked: r2.asked, pmSaid: r2.said };
+            if (r2.gone !== false || typeof askPm2 !== 'function') return cb(first);
+            removeUnlisted(pkgs, askPm2, has, function (r3) {
+                first.gone = r3.gone; first.pm2Asked = r3.asked; first.pmSaid = r3.said || r2.said;
+                cb(first);
+            }, opts);
         }, opts);
     }, opts);
 }
