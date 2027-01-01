@@ -141,6 +141,8 @@
         // Settings and the pages under it
         'settings': scene({}, ['click:#gear']),
         'settings-everything': scene(FULL, ['click:#gear']),
+        // a language picked in Settings: its name stands in the row
+        'settings-language': scene({ settings: { language: 'es', hideSelfNotice: '9.9.9' } }, ['click:#gear']),
         'settings-adult': scene({}, ['click:#gear', 'click:[data-opt="showAdult"]']),
         'settings-certificate': scene(FULL, ['click:#gear', 'click:[data-certrow]']),
         'settings-certificate-remove': scene(FULL, ['click:#gear', 'click:[data-certrow]', 'click:[data-act="certremove"]']),

@@ -113,7 +113,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.86';
+var VERSION = '0.3.87';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -3302,6 +3302,7 @@ var SERVER = http.createServer(function (req, res) {
         json(res, 200, { ok: true, sources: SOURCES.map(publicSource) });
     });
     if (route === '/pkgids' && req.method === 'GET') return pkgIds(function (ids, removed) { json(res, 200, { ok: true, ids: ids, renames: renames(), removed: removed, told: toldIds() }); });
+    if (route === '/langs' && req.method === 'GET') return json(res, 200, { ok: true, languages: lang.list() });
     var langRoute = /^\/lang\/([a-z]{2,3})$/.exec(route);
     if (langRoute && req.method === 'GET') return lang.texts(langRoute[1], function (t) { t.ok = true; json(res, 200, t); });
     if (route === '/catalog') return withCatalog(function (err, cat) { if (err) { log('catalog: failed: ' + err.message); return json(res, 502, { ok: false, error: err.message }); } cors(res, 200, 'application/json'); res.end(cat.payload); });

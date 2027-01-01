@@ -73,6 +73,7 @@
     function answer(method, path, body) {
         var p = path.replace(/\?.*$/, '');
         if (p === '/ping') return ping();
+        if (p === '/langs') return { ok: true, languages: [{ code: 'es', name: 'Espa\u00f1ol' }] };
         if (p.indexOf('/lang/') === 0) return { ok: true, language: p.slice(6), texts: p.slice(6) === lang.language ? lang.texts : {}, stamp: 'layout', from: 'bundled', checking: false };
         if (p === '/catalog') return fix.catalog(cfg);
         if (p === '/sources/catalog') return { ok: true, sources: cfg.sources ? [fix.source()] : [] };

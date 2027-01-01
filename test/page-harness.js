@@ -38,6 +38,8 @@ function page(opts) {
         if (opts.answer) { var own = opts.answer(method, p, body); if (own) return own; }
         if (p === '/ping') return { ok: true, certReady: true, certificates: [{ name: 'PC', level: 'public' }], browser: { enabled: true }, sourceOf: {}, remembered: {}, userSettings: {} };
         // opts.lang(code): the service's answer for a language; without it no language has texts.
+        // opts.langs: the languages the service has a file for, [{ code, name }].
+        if (p === '/langs') return { ok: true, languages: opts.langs || [] };
         if (p.indexOf('/lang/') === 0) return opts.lang ? opts.lang(p.slice(6)) : { ok: true, language: p.slice(6), texts: {}, stamp: '', from: 'none', checking: false };
         if (p === '/catalog') return opts.catalogFails ? { ok: false, error: 'the catalog did not come' } : opts.catalog;
         if (p.indexOf('/sources/catalog') === 0) return { ok: true, sources: [] };
