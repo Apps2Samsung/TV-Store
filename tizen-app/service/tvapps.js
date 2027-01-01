@@ -96,12 +96,16 @@ function removeUnlisted(ids, ask, has, cb, opts) {
 }
 
 // The package ids to hand the package manager for appId, most trusted first and each once: the one
-// the package manager itself gives, the folder its shared path sits in (/opt/usr/apps/<package>/shared/),
-// and the one read off the app id. A native app's package id can be the whole app id
-// (NuvioTV002.Nuvio lives in /opt/usr/apps/NuvioTV002.Nuvio/), which only the first two tell.
+// the package manager itself gives and the folder its shared path sits in
+// (/opt/usr/apps/<package>/shared/). Only when neither is there, the one read off the app id: a
+// native app's package id can be the whole app id (NuvioTV002.Nuvio lives in
+// /opt/usr/apps/NuvioTV002.Nuvio/), and the id read off it (NuvioTV002) may then be another package.
 function packageIds(appId, platformPkg, place) {
     var m = /\/apps\/([^\/]+)\/shared\/?$/.exec(String(place || ''));
-    return [String(platformPkg || ''), m ? m[1] : '', packageOf(String(appId || ''))].filter(function (x, i, all) { return SAFE_ID.test(x) && all.indexOf(x) === i; });
+    var sure = [String(platformPkg || ''), m ? m[1] : ''].filter(function (x, i, all) { return SAFE_ID.test(x) && all.indexOf(x) === i; });
+    if (sure.length) return sure;
+    var guess = packageOf(String(appId || ''));
+    return SAFE_ID.test(guess) ? [guess] : [];
 }
 
 // removeUnlisted, and when the app service answers that it has no record of the app (132) the

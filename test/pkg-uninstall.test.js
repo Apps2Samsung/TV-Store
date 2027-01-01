@@ -8,11 +8,12 @@ function fail(m) { console.error('FAIL: ' + m); process.exit(1); }
 function eq(a, b, what) { if (JSON.stringify(a) !== JSON.stringify(b)) fail(what + ': ' + JSON.stringify(a) + ' is not ' + JSON.stringify(b)); }
 
 // 1. The package ids, most trusted first, each once, unsafe ones left out.
-eq(tvapps.packageIds('NuvioTV002.Nuvio', '', '/opt/usr/apps/NuvioTV002.Nuvio/shared/'), ['NuvioTV002.Nuvio', 'NuvioTV002'], 'a native app whose package id is its whole app id');
+eq(tvapps.packageIds('NuvioTV002.Nuvio', '', '/opt/usr/apps/NuvioTV002.Nuvio/shared/'), ['NuvioTV002.Nuvio'], 'a native app whose package id is its whole app id: the id read off it is not tried');
 eq(tvapps.packageIds('BtrOrigin1.StremioOrigin', 'BtrOrigin1', '/opt/usr/apps/BtrOrigin1/shared/'), ['BtrOrigin1'], 'all three agree');
 eq(tvapps.packageIds('BtrOrigin1.StremioOrigin', '', ''), ['BtrOrigin1'], 'only the app id to go by');
 eq(tvapps.packageIds('io.github.viren070.aiostreams', 'io.github.viren070.aiostreams', '/opt/usr/apps/io.github.viren070.aiostreams/shared'), ['io.github.viren070.aiostreams'], 'a dotted package id');
-eq(tvapps.packageIds('A.b', 'x; reboot', '/opt/usr/apps/a b/shared/'), ['A.b'], 'ids that are not plain are left out');
+eq(tvapps.packageIds('Abcdefghij.App', 'x; reboot', '/opt/usr/apps/a b/shared/'), ['Abcdefghij'], 'ids that are not plain are left out');
+eq(tvapps.packageIds('Abcdefghij.App', '', '/opt/usr/apps/Other00001/shared/'), ['Other00001'], 'the folder wins over the id read off the app id');
 eq(tvapps.packageIds('', '', ''), [], 'nothing to go by');
 
 var FAIL132 = 'uninstall X app_id[X] uninstall start app_id[X] uninstall failed[132] spend time for wascmd is [26]ms cmd_ret:0';

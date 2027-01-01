@@ -2641,6 +2641,7 @@ function uninstallUsual(b, want, own, cb) {
                     var viaPm = r.pmAsked && r.pmAsked.length;
                     if (r.gone === true) {
                         forgetSource(tvapps.packageOf(appId));
+                        pkgs.forEach(forgetSource);
                         log('uninstall: ' + appId + ' is off this TV: its package manager no longer has it (asked for ' + r.asked.join(', ') + (viaPm ? '; then the package manager itself for ' + r.pmAsked.join(', ') : '') + ')');
                         return cb(null, { id: want, gone: true, unlisted: true });
                     }

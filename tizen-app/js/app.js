@@ -3703,7 +3703,9 @@
                     if (queue.length) setTimeout(function () { var nx = queue.shift(); startInstall(nx, pickVariant(nx)); }, 2500);
                 });
             });
-        }, null, 15 * 60 * 1000);
+        // Longer than the service's longest wait for a drive install (was9013.js: 12 minutes while
+        // the TV's installer is at work) with the download and the signing before it.
+        }, null, 20 * 60 * 1000);
     }
 
     // The service's log tells how far an install is (index.js writes one line per stage).

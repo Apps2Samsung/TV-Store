@@ -76,9 +76,10 @@ var CONFIRM_MS = parseInt(process.env.A2S_WAS9013_CONFIRM_MS || '90000', 10);
 var CONFIRM_EVERY_MS = parseInt(process.env.A2S_WAS9013_CONFIRM_EVERY_MS || '3000', 10);
 // When the wait is over and the app is not there, the TV's installer is asked what it is busy with
 // (getInstallingApps). While it names anything, the wait goes on in steps of BUSY_STEP_MS, for at
-// most BUSY_MAX_MS counted from the first wait's start.
+// most BUSY_MAX_MS counted from the first wait's start. The page gives an install 20 minutes in all
+// (app.js), and the download and the signing come out of that too, so this stays well under it.
 var BUSY_STEP_MS = parseInt(process.env.A2S_WAS9013_BUSY_STEP_MS || '60000', 10);
-var BUSY_MAX_MS = parseInt(process.env.A2S_WAS9013_BUSY_MAX_MS || String(15 * 60 * 1000), 10);
+var BUSY_MAX_MS = parseInt(process.env.A2S_WAS9013_BUSY_MAX_MS || String(12 * 60 * 1000), 10);
 
 // A GET to the daemon with the caller id header. cb(err, { status, body }).
 function call(query, callerId, timeoutMs, cb) {
