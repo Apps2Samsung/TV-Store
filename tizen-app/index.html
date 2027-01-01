@@ -420,6 +420,8 @@
      and with the focus the row wraps so that all of them show */
   .var .vl{flex:1 1 auto}
   .var .badge,.var .vv{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  /* Stable and Beta side by side: each keeps to its half, whatever stands in it */
+  .chans .var{min-width:0}
   .var:focus{flex-wrap:wrap}
   .var:focus .vl{white-space:normal}
   .var:focus .badge,.var:focus .vv{flex:none;white-space:normal}
