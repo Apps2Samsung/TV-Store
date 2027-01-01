@@ -366,18 +366,77 @@
   /* Settings: one line per option; the one that has the focus shows all of it. */
   .oh{font-size:19px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
   .opt:focus .oh{display:block}
-  /* The store without a greeting: the selected app is one strip across, and the room that frees
-     goes to the cards, which say what an app is in two lines. */
+  /* The store without a greeting: the selected app is one strip across. It says what the app under
+     the focus is, in up to three lines; a card keeps to the name and one line (a tester on #226:
+     with two lines of description the cards were 250 px high, and one row of them was all that
+     showed at the start as soon as the From chips stood above them). */
   .hero.slim .greet{display:none}
-  .hero.slim .selcard{width:auto;flex:1;height:132px;padding:0 26px}
+  .hero.slim .selcard{width:auto;flex:1;height:176px;padding:0 26px}
   .hero.slim .selcard .tile{width:76px !important;height:76px !important;font-size:34px !important}
   .hero.slim .selcard .eyebrow{display:none}
   .hero.slim .selname{font-size:28px;margin-top:0;line-height:34px;height:34px}
-  .hero.slim .seldesc{height:26px;-webkit-line-clamp:1;margin-top:2px}
+  .hero.slim .seldesc{height:78px;-webkit-line-clamp:3;margin-top:2px}
   .hero.slim .selcard .badges{margin-top:6px}
   .hero.slim{margin-bottom:22px}
-  .card{height:250px}
-  .card .mt{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3;height:47px}
+  /* "Descriptions on the cards" in Settings: the store of 0.3.82. Every card says what its app is
+     in two lines, and the strip keeps to one. */
+  .carddesc .card{height:250px}
+  .carddesc .card .mt{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3;height:47px}
+  .hero.slim.short .selcard{height:132px}
+  .hero.slim.short .seldesc{height:26px;-webkit-line-clamp:1}
+
+  /* Long translations (#231). The screen is 1920x1080 whatever the language, and a remote resizes
+     nothing, so every text that grows with a language gives way by itself: a button wraps, a pill,
+     a chip, a badge and a value shrink and end in an ellipsis, and what ends in an ellipsis opens
+     up with the focus on it, as the Settings hints above do. test/layout.test.js holds every screen
+     against a language that is longer than English. Flexbox, ellipsis and line clamps only. */
+  /* header: the search box gives way first, then the pills and the state. The box takes the room
+     the others leave, between 200 and 400 px: shrinking together with them, each lost a little
+     and all of them ended in an ellipsis. */
+  .brand{flex:none}
+  .hright{flex:1 1 auto;min-width:0;justify-content:flex-end;margin-left:24px}
+  .hright > *{flex:0 1 auto;min-width:0}
+  .hright > .search{flex:1 0 200px;max-width:400px}
+  .pillbtn > span,.state > span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .pillbtn.icon,.pillbtn > svg,.pillbtn > .count,.state > i{flex:none}
+  .pillbtn > .count{overflow:visible}
+  /* chips: the row shares its width, and the chip with the focus takes what it needs */
+  .chip{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .chip:first-child,.chip:focus{flex-shrink:0}
+  .chips .clabel{flex:none}
+  /* headings: the name and the count stay, the line after them gives way */
+  .shead .t,.shead .n,.shead .link{flex:none;white-space:nowrap}
+  .shead .hintline{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .vhead .t{flex:none;margin-right:16px}
+  .vhead .h{min-width:0;text-align:right}
+  .eyebrow{text-overflow:ellipsis}
+  /* badges: never wider than their row. On a card they stay one row, like its name and its line;
+     the Selected strip above the rows and the app's own page say them in full. */
+  .badge{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .lrow .badge{flex:none}
+  /* a row of On the TV: its line opens up with the focus */
+  .lrow:focus .mt{white-space:normal}
+  /* a variant, a version, a place to install: the label, the badges and the value share the row,
+     and with the focus the row wraps so that all of them show */
+  .var .vl{flex:1 1 auto}
+  .var .badge,.var .vv{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .var:focus{flex-wrap:wrap}
+  .var:focus .vl{white-space:normal}
+  .var:focus .badge,.var:focus .vv{flex:none;white-space:normal}
+  /* buttons: two lines when one is not enough */
+  .btn{min-width:0;white-space:normal;text-align:center;line-height:1.2;padding:8px 28px}
+  .btns > .btn:not(.grow){max-width:50%}
+  .tvtop > div{min-width:0;margin-right:24px}
+  .tvtop .btn{padding:8px 28px;max-width:640px}
+  .notice.row > span{min-width:0}
+  .notice.row .btn{max-width:260px}
+  /* Settings: a row that takes no focus has no way to open its hint, so it shows all of it */
+  .opt:not(.f) .oh{display:block}
+  .waitrow span{min-width:0}
+  .waitrow b{flex:none}
+  /* footer: the hints keep their width; app.js drops one when the row does not fit (fitFoot) */
+  .foot span{flex:none}
+  .foot .dev{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 </style>
 <style id="plugstyle"></style>
 </head>
