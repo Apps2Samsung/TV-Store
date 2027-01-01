@@ -50,8 +50,9 @@
  * What the daemon answers is not documented, so its words alone do not decide: interpret() reads the
  * answers that are known (a refusal, an outright success) and calls the rest 'unknown'. An unknown
  * answer is checked against the daemon's own app list: an app that was not there before and shows up
- * within CONFIRM_MS is installed; one that never shows up is not, and the install path in index.js then
- * falls back to the TV's own storage. The app list is the app service's own; the TV's package manager
+ * within CONFIRM_MS is installed; one that never shows up is not, unless the TV's installer says it is
+ * still at work (installing()), in which case the wait goes on. The install path in index.js then
+ * reports the drive install as failed. The app list is the app service's own; the TV's package manager
  * keeps another, and a native app has been seen in that one alone (a 2018 set, three .tpk that open by
  * id while no list of the TV shows them). So where the caller can ask the package manager
  * (opts.platform), an app that was not there before and is there after counts as installed too.
@@ -73,6 +74,12 @@ var PLATFORM_GRACE_MS = parseInt(process.env.A2S_WAS9013_PLATFORM_GRACE_MS || '2
 // How long an answer nobody can read is given to show up in the app list, and how often that is asked.
 var CONFIRM_MS = parseInt(process.env.A2S_WAS9013_CONFIRM_MS || '90000', 10);
 var CONFIRM_EVERY_MS = parseInt(process.env.A2S_WAS9013_CONFIRM_EVERY_MS || '3000', 10);
+// When the wait is over and the app is not there, the TV's installer is asked what it is busy with
+// (getInstallingApps). While it names anything, the wait goes on in steps of BUSY_STEP_MS, for at
+// most BUSY_MAX_MS counted from the first wait's start. The page gives an install 20 minutes in all
+// (app.js), and the download and the signing come out of that too, so this stays well under it.
+var BUSY_STEP_MS = parseInt(process.env.A2S_WAS9013_BUSY_STEP_MS || '60000', 10);
+var BUSY_MAX_MS = parseInt(process.env.A2S_WAS9013_BUSY_MAX_MS || String(12 * 60 * 1000), 10);
 
 // A GET to the daemon with the caller id header. cb(err, { status, body }).
 function call(query, callerId, timeoutMs, cb) {
@@ -123,6 +130,31 @@ function listed(appId, cb) {
         var t = String(body || '');
         if (err || status !== 200 || !t.replace(/\s+/g, '')) return cb({ known: false, has: false });
         cb({ known: true, has: t.indexOf(String(appId)) >= 0 });
+    });
+}
+
+// What the TV's installer says it is working on right now. cb({ known, ids }): known is false when
+// it could not be asked or answered something else than a list or 0, and then ids says nothing.
+//
+// Read in a 2018 set's firmware (T-KTM2LAKUC, libseal-app-fwk.so, m_GetInstallingApps; the 2019 and
+// 2020 images have the same function): no parameters; the answer's rsp is a list of
+// { app_id, app_title, is_premium_game } for the installs the app service has queued or running, 0
+// when there are none, and the error code when the app service could not be asked. The app service
+// installs one app at a time (CAppInstallerMgr keeps a list and starts the next when one ends), so
+// an install asked for here waits behind whatever the TV is installing or updating by itself. Not
+// seen on a TV yet: whether an install to a drive is in this list for as long as it runs is what the
+// first logs show, which is why this only ever makes the wait longer, never shorter.
+function installing(cb) {
+    call(query({ module: 'Was', func: 'getInstallingApps' }), CALLER, 8000, function (err, res) {
+        if (err || !res || res.status !== 200) return cb({ known: false, ids: [] });
+        var r;
+        try { var j = JSON.parse(String(res.body || '')); r = j ? j.rsp : undefined; } catch (e) { return cb({ known: false, ids: [] }); }
+        if (r === 0) return cb({ known: true, ids: [] });
+        if (!r || typeof r !== 'object' || typeof r.length !== 'number') return cb({ known: false, ids: [] });
+        var ids = [];
+        for (var i = 0; i < r.length; i++) if (r[i] && r[i].app_id !== undefined && r[i].app_id !== null && String(r[i].app_id)) ids.push(String(r[i].app_id));
+        // A list that names no app is not a list this code can read.
+        cb(ids.length ? { known: true, ids: ids } : { known: r.length === 0, ids: [] });
     });
 }
 
@@ -210,9 +242,23 @@ function installApp(appId, outFile, installPath, cb, opts) {
                         if (later && later.unref) later.unref();
                         return cb(null, 'ok', res.body, false, plan);
                     }
-                    var until = Date.now() + wait, seenAt = 0;
-                    if (typeof opts.onWait === 'function') opts.onWait(wait, plan);
-                    (function look() {
+                    var until = 0, seenAt = 0, hardUntil = 0;
+                    // The wait is over and the app is not there. An installer that is still working
+                    // gets more time: a TV that is installing or updating other apps runs this one
+                    // after them, and on a tester's 2018 set a 1.5 MB app landed 7 minutes after it
+                    // was asked for, 5 of them after it had been called failed here.
+                    function overdue(giveUp) {
+                        if (Date.now() >= hardUntil) return giveUp();
+                        installing(function (busy) {
+                            if (!busy.known || !busy.ids.length) return giveUp();
+                            var more = Math.min(BUSY_STEP_MS, hardUntil - Date.now());
+                            if (more <= 0) return giveUp();
+                            until = Date.now() + more;
+                            if (typeof opts.onWait === 'function') opts.onWait(more, plan, busy.ids);
+                            setTimeout(look, CONFIRM_EVERY_MS);
+                        });
+                    }
+                    function look() {
                         listed(appId, function (now) {
                             if (now.known && now.has) return give(null, 'ok', res.body, true, plan);
                             // The package manager has it now and did not before: it is installed. The
@@ -222,10 +268,18 @@ function installApp(appId, outFile, installPath, cb, opts) {
                                 if (!seenAt) seenAt = Date.now();
                                 if (Date.now() - seenAt >= PLATFORM_GRACE_MS || Date.now() >= until) { plan.platform = true; plan.place = p.place; return give(null, 'ok', res.body, false, plan); }
                             }
-                            if (Date.now() >= until) { last.verdict = 'unusable'; return next('the app did not show up in the TV\'s list'); }
+                            if (Date.now() >= until) return overdue(function () { last.verdict = 'unusable'; next('the app did not show up in the TV\'s list'); });
                             setTimeout(look, CONFIRM_EVERY_MS);
                         });
-                    })();
+                    }
+                    // What the installer names at the start goes in the log before the wait's own
+                    // line: it is what shows, in a tester's log, whether this list can be gone by.
+                    installing(function (first) {
+                        say('as the wait starts the TV\'s installer ' + (!first.known ? 'does not say what it is working on' : first.ids.length ? 'is working on: ' + first.ids.slice(0, 6).join(', ') : 'names no app it is working on'));
+                        until = Date.now() + wait; hardUntil = Date.now() + Math.max(wait, BUSY_MAX_MS);
+                        if (typeof opts.onWait === 'function') opts.onWait(wait, plan);
+                        look();
+                    });
                 });
             });
         })(0);
@@ -315,4 +369,4 @@ function waitFor(size) {
     return Math.min(10 * 60 * 1000, 90 * 1000 + mbs * 6000);
 }
 
-module.exports = { waitFor: waitFor, installApp: installApp, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, appIds: appIds, places: places, sweep: sweep, under: under, host: HOST, port: PORT, caller: CALLER };
+module.exports = { waitFor: waitFor, installApp: installApp, installing: installing, getAppList: getAppList, listed: listed, interpret: interpret, appTypes: appTypes, appIds: appIds, places: places, sweep: sweep, under: under, host: HOST, port: PORT, caller: CALLER };

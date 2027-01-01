@@ -74,7 +74,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.82';
+    var VERSION = '0.3.83';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -3703,7 +3703,9 @@
                     if (queue.length) setTimeout(function () { var nx = queue.shift(); startInstall(nx, pickVariant(nx)); }, 2500);
                 });
             });
-        }, null, 15 * 60 * 1000);
+        // Longer than the service's longest wait for a drive install (was9013.js: 12 minutes while
+        // the TV's installer is at work) with the download and the signing before it.
+        }, null, 20 * 60 * 1000);
     }
 
     // The service's log tells how far an install is (index.js writes one line per stage).

@@ -142,6 +142,21 @@ SdbClient.prototype.shell = function (command, cb, timeoutMs) {
     }, function (err) { if (err) fin(err); });
 };
 
+// appcmd:<command>: sdbd's own service for app commands ("uninstall:<package id>"), beside the shell.
+// Same collecting and the same timeout as shell(). What it answers is not gone by anywhere.
+SdbClient.prototype.appcmd = function (command, cb, timeoutMs) {
+    var out = [], finished = false, timer = null;
+    function fin(err) { if (finished) return; finished = true; if (timer) clearTimeout(timer); cb(err, Buffer.concat(out).toString('utf8')); }
+    if (timeoutMs > 0) timer = setTimeout(function () {
+        var e = new Error('the TV did not finish its answer to "appcmd:' + command + '" within ' + Math.round(timeoutMs / 1000) + ' s');
+        e.code = 'SDB_TIMEOUT'; fin(e);
+    }, timeoutMs);
+    this.open('appcmd:' + command + '\u0000', {
+        onData: function (d) { out.push(d); },
+        onClose: function (err) { fin(err || null); },
+    }, function (err) { if (err) fin(err); });
+};
+
 // sync: push to a remote path (mode 0644). Mirrors tizen-sdb PushAsync. data is a Buffer or
 // { size, read(offset, length) -> Buffer }, so a package can go straight from a file.
 SdbClient.prototype.push = function (remotePath, data, cb) {

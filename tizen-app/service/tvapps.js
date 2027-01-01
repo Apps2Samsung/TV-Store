@@ -95,6 +95,49 @@ function removeUnlisted(ids, ask, has, cb, opts) {
     })(0);
 }
 
+// The package ids to hand the package manager for appId, most trusted first and each once: the one
+// the package manager itself gives and the folder its shared path sits in
+// (/opt/usr/apps/<package>/shared/). Only when neither is there, the one read off the app id: a
+// native app's package id can be the whole app id (NuvioTV002.Nuvio lives in
+// /opt/usr/apps/NuvioTV002.Nuvio/), and the id read off it (NuvioTV002) may then be another package.
+function packageIds(appId, platformPkg, place) {
+    var m = /\/apps\/([^\/]+)\/shared\/?$/.exec(String(place || ''));
+    var sure = [String(platformPkg || ''), m ? m[1] : ''].filter(function (x, i, all) { return SAFE_ID.test(x) && all.indexOf(x) === i; });
+    if (sure.length) return sure;
+    var guess = packageOf(String(appId || ''));
+    return SAFE_ID.test(guess) ? [guess] : [];
+}
+
+// removeUnlisted, and when the app service answers that it has no record of the app (132) the
+// package manager is asked itself: askPm(pkg, cb(err, out)) for each of pkgs in order. sdbd has a verb
+// for that, `0 appuninstall <package>`, which runs `pkgcmd -u -n <package>`: read in the sdbd plugin
+// of a 2018 set (3.4.1) and of a 2020 set (3.8.0); the 2019 plugin read (3.7.1) lacks it. A 2018
+// image's own policy gives the sdb shell the package manager's admin privilege. Not seen on a TV
+// yet, so has() decides here too, never the words of the answer. Any other answer than 132 (131,
+// the TV keeps the app; an answer nobody knows) is left as it is: the package manager is not asked
+// behind the app service's back. cb gets removeUnlisted's result with pmAsked and pmSaid added when
+// the package manager was asked; said stays the app service's answer.
+//
+// askPm2 (optional) is a second way to the package manager, tried for each of pkgs when the first
+// left the app there: sdbd's own app command service, `appcmd:uninstall:<package>`, which runs
+// `pkgcmd -u -q -n <package>`. Read in the sdbd (3.0.48) of a 2018, a 2019 and a 2020 image; the
+// plugin of each leaves it to sdbd (it takes debugwebapp alone). It is the one way the 2019 image
+// has. Not seen on a TV either. pm2Asked is set when it was tried, and pmSaid is then its answer.
+function removeUnlistedBoth(ids, pkgs, ask, askPm, has, cb, opts, askPm2) {
+    removeUnlisted(ids, ask, has, function (r) {
+        var c = codes.parse(r.said);
+        if (r.gone !== false || !pkgs || !pkgs.length || !c || c.verb !== 'uninstall' || c.service !== codes.NOT_INSTALLED) return cb(r);
+        removeUnlisted(pkgs, askPm, has, function (r2) {
+            var first = { gone: r2.gone, said: r.said, asked: r.asked, pmAsked: r2.asked, pmSaid: r2.said };
+            if (r2.gone !== false || typeof askPm2 !== 'function') return cb(first);
+            removeUnlisted(pkgs, askPm2, has, function (r3) {
+                first.gone = r3.gone; first.pm2Asked = r3.asked; first.pmSaid = r3.said || r2.said;
+                cb(first);
+            }, opts);
+        }, opts);
+    }, opts);
+}
+
 // Why the TV kept an app its list does not have, from the code in its answer; '' when the answer
 // names none that is known. A TV's firmware (codes.js) says what the two codes of an uninstall mean:
 // 132 is an app the app service has no record of, so its uninstall has nothing to act on, and the
@@ -111,4 +154,4 @@ function keptWhy(said) {
     return '';
 }
 
-module.exports = { keptWhy: keptWhy, removeUnlisted: removeUnlisted, parse: parse, isListing: isListing, belongs: belongs, find: find, packageOf: packageOf, verdict: verdict, SAFE_ID: SAFE_ID };
+module.exports = { keptWhy: keptWhy, removeUnlisted: removeUnlisted, removeUnlistedBoth: removeUnlistedBoth, packageIds: packageIds, parse: parse, isListing: isListing, belongs: belongs, find: find, packageOf: packageOf, verdict: verdict, SAFE_ID: SAFE_ID };
