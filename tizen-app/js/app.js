@@ -68,13 +68,54 @@
  */
 (function () {
     'use strict';
+
+    // ---- the texts in another language (docs/translations.md) ------------------------------------
+    // English is here, in the code. A text goes through tr() with its English as the key, and comes
+    // back in the TV's language when the language file has it, in English when not. The file is
+    // lang/<code>.json in the repository; the service hands it over (published and signed, kept on
+    // the TV, or as bundled), and the page keeps the last one in its storage so the next start is
+    // in that language from the first screen. Only what is shown goes through here: never an id,
+    // an action, an address or what the catalog says.
+    //   tr('Cancel')                      a text
+    //   tr('Update to v{0}', version)     a text with a value: {0}, {1}, in any order in a language
+    //   tt(...)                           the same, escaped for HTML
+    //   th('Open {0} on a PC', html)      the same, with values that are HTML already
+    // What tr() returns is plain text. It is escaped where it goes into HTML, as every other text.
+    var LANG_KEY = 'a2s.lang';
+    var LANG = '', TEXTS = {}, LANG_STAMP = '';
+    function langCode(tag) { var m = /^([a-z]{2,3})(?:[-_]|$)/.exec(String(tag || '').toLowerCase()); return m && m[1] !== 'en' ? m[1] : ''; }
+    function takeTexts(t) {
+        var out = {};
+        if (t && typeof t === 'object') Object.keys(t).forEach(function (k) { if (typeof t[k] === 'string' && t[k] && !/[<>]/.test(t[k])) out[k] = t[k]; });
+        return out;
+    }
+    LANG = langCode(window.navigator && (window.navigator.language || window.navigator.userLanguage));
+    (function () {
+        try {
+            var kept = JSON.parse(window.localStorage.getItem(LANG_KEY) || 'null');
+            if (kept && kept.language === LANG && LANG) { TEXTS = takeTexts(kept.texts); LANG_STAMP = String(kept.stamp || ''); }
+        } catch (e) {}
+    })();
+    function tr(s) {
+        var t = Object.prototype.hasOwnProperty.call(TEXTS, s) ? TEXTS[s] : s, a = arguments;
+        return a.length < 2 ? t : t.replace(/\{(\d)\}/g, function (m, i) { return +i + 1 < a.length ? String(a[+i + 1]) : m; });
+    }
+    function tt() { return esc(tr.apply(null, arguments)); }
+    // A text with markup inside it: the text is translated and escaped, and each value is HTML that
+    // the caller made (a link, an address in its own type), put in as it is.
+    //   th('Scan with your phone, or open {0} on a computer in the same network.', '<span class="mono">' + esc(u) + '</span>')
+    function th(s) {
+        var a = arguments;
+        return esc(tr(s)).replace(/\{(\d)\}/g, function (m, i) { return +i + 1 < a.length ? String(a[+i + 1]) : m; });
+    }
+
     // Apps2Samsung writes this TV's own IP in here when it installs TV-Store: Tizen 10 may not route
     // a page's request to the service over loopback. When that address stops answering (the router
     // gave the TV another one, or TV-Store was updated without Apps2Samsung), startService tries the
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.83';
+    var VERSION = '0.3.84';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -100,6 +141,18 @@
 
     var $ = function (id) { return document.getElementById(id); };
     var appEl = $('app'), pageEl = $('page'), sheetEl = $('sheet'), popEl = $('pop'), searchEl = $('search');
+    // The texts that stand in index.html: put there again whenever the language changes.
+    function staticTexts() {
+        $('navStoreLabel').textContent = tr('Store');
+        $('navTvLabel').textContent = tr('On the TV');
+        searchEl.setAttribute('placeholder', tr('Search apps'));
+        searchEl.setAttribute('aria-label', tr('Search apps'));
+        $('gear').setAttribute('aria-label', tr('Settings'));
+        $('footMove').textContent = ' ' + tr('move');
+        $('footOpen').textContent = ' ' + tr('open');
+        $('footBack').textContent = ' ' + tr('back');
+    }
+    if (LANG) staticTexts();
 
     // ---- state ------------------------------------------------------------------------------------
     var catalogApps = [];      // every app in the catalog, before the Settings filters
@@ -231,7 +284,7 @@
     function vetroCard() {
         return '<div class="card f vetro" tabindex="0" data-k="card:vetro" data-act="vetro">'
             + '<div class="tile s68" style="background:#7C3AED"><span class="lt">V</span></div>'
-            + '<div class="nm">Vetro</div><div class="mt">Opens Vetro</div><div class="badges">' + badge('b-root', 'Needs root') + '</div></div>';
+            + '<div class="nm">Vetro</div><div class="mt">' + tt('Opens Vetro') + '</div><div class="badges">' + badge('b-root', tr('Needs root')) + '</div></div>';
     }
 
     // ---- plugins (#206) ------------------------------------------------------------------------
@@ -259,7 +312,7 @@
             var d = e.plugin, ok = d && typeof d === 'object' && d.id === e.id && PLUG_ID.test(String(d.category)) && typeof d.name === 'string' && d.name && d.colors
                 && PLUG_COLORS.every(function (k) { return PLUG_COLOR.test(String(d.colors[k])); });
             return { id: e.id, url: String(e.url || ''), domain: String(e.domain || ''), from: e.from === 'catalog' ? 'catalog' : 'user', on: e.on === true, plugin: ok ? d : null,
-                     script: ok && typeof e.script === 'string' ? e.script : null, hasScript: e.hasScript === true, error: e.error ? String(e.error) : ok || !d ? null : 'its file does not have the form of a plugin' };
+                     script: ok && typeof e.script === 'string' ? e.script : null, hasScript: e.hasScript === true, error: e.error ? String(e.error) : ok || !d ? null : tr('its file does not have the form of a plugin') };
         });
     }
     // The last list is kept (without the scripts), so the store opens with its plugins in place
@@ -321,16 +374,16 @@
         var d = e.plugin;
         return '<div class="card f plug plug-' + e.id + '" tabindex="0" data-k="hub:' + e.id + '" data-chip="' + esc(d.category) + '">'
             + plugMark(e)
-            + '<div class="nm">' + esc(d.name) + '</div><div class="mt">' + esc((d.tagline ? d.tagline + ' \u00b7 ' : '') + n + (n === 1 ? ' app' : ' apps')) + '</div><div class="badges">'
-            + (d.badge ? badge('b-plug', d.badge) : '') + (e.from === 'user' ? badge('b-warn', 'Added by you') : '') + '</div></div>';
+            + '<div class="nm">' + esc(d.name) + '</div><div class="mt">' + esc((d.tagline ? d.tagline + ' \u00b7 ' : '') + tr(n === 1 ? '{0} app' : '{0} apps', n)) + '</div><div class="badges">'
+            + (d.badge ? badge('b-plug', d.badge) : '') + (e.from === 'user' ? badge('b-warn', tr('Added by you')) : '') + '</div></div>';
     }
     // What the space says in place of the greeting: whose it is, in the maker's words, and whether
     // the package its apps need (the plugin's "runtime") is on this TV.
     function plugGreet(e) {
         var d = e.plugin, rt = d.runtime, has = rt && installed.hasOwnProperty(rt.packageId);
-        return '<div class="plugtag">in Apps2Samsung TV-Store</div><h1>' + esc(d.name) + '</h1>'
+        return '<div class="plugtag">' + tt('in Apps2Samsung TV-Store') + '</div><h1>' + esc(d.name) + '</h1>'
             + (d.description ? '<p>' + esc(d.description) + '</p>' : '')
-            + (rt ? '<p class="plugrt">' + esc(rt.name + ': ' + (has ? 'on this TV' + (installed[rt.packageId] ? ', version ' + installed[rt.packageId] : '') : rt.missing || 'not on this TV yet.')) + '</p>' : '');
+            + (rt ? '<p class="plugrt">' + esc(rt.name + ': ' + (has ? (installed[rt.packageId] ? tr('on this TV, version {0}', installed[rt.packageId]) : tr('on this TV')) : rt.missing || tr('not on this TV yet.'))) + '</p>' : '');
     }
     // ---- a plugin's own code -------------------------------------------------------------------
     // The frame's whole document. The script is the plugin's; the rest is TV-Store's:
@@ -401,8 +454,8 @@
     // for its switch. One that is not from the catalog is asked about before it is turned on.
     function plugRow() {
         var on = plugsOn().length, n = plugs.length;
-        return '<div class="opt f" tabindex="0" data-k="plugopen" data-act="plugopen"><div class="ot"><div class="ont">Plugins</div><div class="oh">'
-            + esc('A plugin adds a space of its own to the store, looked after by its maker. ' + (n ? on + ' of ' + n + ' on.' : 'None on this TV yet.') + (iplug() ? ' An installer on this TV, ' + iplug().name + ', is ' + (iplugOn() ? 'on.' : 'off.') : '') + ' OK opens the list.') + '</div></div></div>';
+        return '<div class="opt f" tabindex="0" data-k="plugopen" data-act="plugopen"><div class="ot"><div class="ont">' + tt("Plugins") + '</div><div class="oh">'
+            + esc(tr('A plugin adds a space of its own to the store, looked after by its maker.') + ' ' + (n ? tr('{0} of {1} on.', on, n) : tr('None on this TV yet.')) + (iplug() ? ' ' + tr(iplugOn() ? 'An installer on this TV, {0}, is on.' : 'An installer on this TV, {0}, is off.', iplug().name) : '') + ' ' + tr('OK opens the list.')) + '</div></div></div>';
     }
     // ---- an installer on this TV (#215): the second kind of plugin -------------------------------
     // A program on the TV itself that answers the service on a socket (the service's
@@ -410,13 +463,13 @@
     // on here, and asked about first: while it is on, installs go to it.
     var IPLUG_KEY = '@installer';   // its row's key among the plugins; no plugin id has an @
     // The hint of an "update automatically" switch: its own, or why it waits while an installer that asks is on.
-    function iplugWaits(hint) { return iplugAsks() ? 'Waits while ' + iplug().name + ' is on: it asks here before every install, so nothing is installed by itself. The switch keeps its setting for when that installer is off.' : hint; }
+    function iplugWaits(hint) { return iplugAsks() ? tr('Waits while {0} is on: it asks here before every install, so nothing is installed by itself. The switch keeps its setting for when that installer is off.', iplug().name) : hint; }
     function iplugDoes(i) {
-        var m = i.methods || [], out = ['install the apps you pick in TV-Store' + (m.indexOf('uninstall') >= 0 ? ', and remove the ones you remove' : '')];
-        out.push(i.signs ? 'sign them with its own certificate (' + (i.levels || []).map(levelName).join(' and ') + '), so this TV needs none from Apps2Samsung' : 'take them signed by TV-Store, with the certificates this TV was armed with');
-        if ((i.types || []).indexOf('apk') >= 0) out.push('install Android apps (.apk) that you send to this TV');
-        if (i.prompts) out.push('ask on this TV before every install, so automatic updates wait');
-        if (m.indexOf('list') >= 0) out.push('say which apps are on this TV, for the On the TV page');
+        var m = i.methods || [], out = [tr(m.indexOf('uninstall') >= 0 ? 'install the apps you pick in TV-Store, and remove the ones you remove' : 'install the apps you pick in TV-Store')], lv = (i.levels || []).map(levelName);
+        out.push(i.signs ? tr('sign them with its own certificate ({0}), so this TV needs none from Apps2Samsung', lv.length === 2 ? tr('{0} and {1}', lv[0], lv[1]) : lv.join(' and ')) : tr('take them signed by TV-Store, with the certificates this TV was armed with'));
+        if ((i.types || []).indexOf('apk') >= 0) out.push(tr('install Android apps (.apk) that you send to this TV'));
+        if (i.prompts) out.push(tr('ask on this TV before every install, so automatic updates wait'));
+        if (m.indexOf('list') >= 0) out.push(tr('say which apps are on this TV, for the On the TV page'));
         return out;
     }
     var IPLUG_KEEPS = ['what the store shows and where its apps come from', 'the check of every download against the signed catalog', 'your other settings and plugins'];
@@ -425,28 +478,28 @@
         if (!i) {
             // Something listens there that TV-Store cannot use: said, for whoever is making one.
             if (!st || !st.error) return '';
-            return '<div class="vhead"><span class="t">Installer on this TV</span></div><div class="opts crts"><div class="opt crt"><div class="ot"><div class="ont">Not usable' + badge('b-warn', 'Not loading') + '</div><div class="oh bad">' + esc(st.error) + '</div></div></div></div>';
+            return '<div class="vhead"><span class="t">' + tt("Installer on this TV") + '</span></div><div class="opts crts"><div class="opt crt"><div class="ot"><div class="ont">' + tt('Not usable') + badge('b-warn', tr('Not loading')) + '</div><div class="oh bad">' + esc(st.error) + '</div></div></div></div>';
         }
         var sel = plugSel === IPLUG_KEY;
-        var h = '<div class="vhead"><span class="t">Installer on this TV</span></div><div class="opts crts">'
+        var h = '<div class="vhead"><span class="t">' + tt("Installer on this TV") + '</span></div><div class="opts crts">'
             + '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="plugrow:' + IPLUG_KEY + '" data-plugrow="' + IPLUG_KEY + '"><div class="ot">'
-            + '<div class="ont">' + esc(i.name) + badge('b-root', 'A program on this TV') + '</div>'
-            + '<div class="oh">' + esc((i.by ? 'by ' + i.by + ' \u00b7 ' : '') + (i.version ? 'version ' + i.version + ' \u00b7 ' : '') + 'not from the catalog') + '</div>'
-            + '<div class="oh">' + esc(i.about || (i.signs ? 'Signs and installs apps itself.' : 'Installs the apps TV-Store signs.')) + '</div></div>'
+            + '<div class="ont">' + esc(i.name) + badge('b-root', tr('A program on this TV')) + '</div>'
+            + '<div class="oh">' + esc((i.by ? tr('by {0}', i.by) + ' \u00b7 ' : '') + (i.version ? tr('version {0}', i.version) + ' \u00b7 ' : '') + tr('not from the catalog')) + '</div>'
+            + '<div class="oh">' + esc(i.about || tr(i.signs ? 'Signs and installs apps itself.' : 'Installs the apps TV-Store signs.')) + '</div></div>'
             + '<span class="sw' + (i.on ? ' on' : '') + '"><i></i></span></div>';
-        if (sel) h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy ? ' disabled' : '') + '>' + (i.on ? 'Turn off' : 'Turn on') + '</button></div></div>';
+        if (sel) h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy ? ' disabled' : '') + '>' + (i.on ? tt('Turn off') : tt('Turn on')) + '</button></div></div>';
         return h + '</div>';
     }
     function iplugAskHtml() {
         var i = iplug();
         function ul(l) { return '<div class="sdesc all">' + l.map(function (t) { return '\u2022 ' + esc(t); }).join('<br>') + '</div>'; }
-        return '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">Installer</span><span class="v">' + esc(i.name + (i.by ? ', by ' + i.by : '') + (i.version ? ' \u00b7 version ' + i.version : '')) + '</span></div>'
-            + '<div class="trow"><span class="k">Where</span><span class="v mono">' + esc(i.socket || 'on this TV') + '</span></div></div>'
-            + '<div class="notice">' + esc('This is a program that runs on this TV itself. It is not part of TV-Store and not from the TV-Store catalog, and nobody at TV-Store has looked at it. Only turn it on when you put it on this TV yourself.') + '</div>'
-            + '<div class="vhead"><span class="t">While it is on, it will</span></div>' + ul(iplugDoes(i))
-            + '<div class="vhead"><span class="t">It does not change</span></div>' + ul(IPLUG_KEEPS) + '</div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugaskno" data-act="plugaskno" data-default>Leave it off</button>'
-            + '<button class="btn primary f" data-k="plugaskyes" data-act="plugaskyes"' + (plugBusy ? ' disabled' : '') + '>Turn it on</button></div><div class="hint">RETURN leaves it off.</div></div>';
+        return '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">' + tt("Installer") + '</span><span class="v">' + esc(i.name + (i.by ? ', ' + tr('by {0}', i.by) : '') + (i.version ? ' \u00b7 ' + tr('version {0}', i.version) : '')) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Where") + '</span><span class="v mono">' + esc(i.socket || tr('on this TV')) + '</span></div></div>'
+            + '<div class="notice">' + tt('This is a program that runs on this TV itself. It is not part of TV-Store and not from the TV-Store catalog, and nobody at TV-Store has looked at it. Only turn it on when you put it on this TV yourself.') + '</div>'
+            + '<div class="vhead"><span class="t">' + tt("While it is on, it will") + '</span></div>' + ul(iplugDoes(i))
+            + '<div class="vhead"><span class="t">' + tt("It does not change") + '</span></div>' + ul(IPLUG_KEEPS.map(function (t) { return tr(t); })) + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugaskno" data-act="plugaskno" data-default>' + tt("Leave it off") + '</button>'
+            + '<button class="btn primary f" data-k="plugaskyes" data-act="plugaskyes"' + (plugBusy ? ' disabled' : '') + '>' + tt("Turn it on") + '</button></div><div class="hint">' + tt("RETURN leaves it off.") + '</div></div>';
     }
     // Its switch, with the page's token. The answer is the service's new word on it, and with it
     // whether this TV is armed: the store is drawn again when that changed.
@@ -458,7 +511,7 @@
                 plugBusy = false; plugAsk = null;
                 var was = armed();
                 if (res && res.installerPlugin && ready) ready.installerPlugin = res.installerPlugin;
-                if (err || !res || !res.ok) plugError = 'Could not turn the installer ' + (on ? 'on' : 'off') + ': ' + (err ? err.message : (res && res.error) || 'no answer from the service');
+                if (err || !res || !res.ok) plugError = tr(on ? 'Could not turn the installer on: {0}' : 'Could not turn the installer off: {0}', err ? err.message : (res && res.error) || tr('no answer from the service'));
                 if (armed() !== was) { storeHtml = null; if (!loading) renderPage(); renderFoot(); renderHeader(); }
                 if (sheet && sheet.mode === 'plugins') { renderSheet(); focusKey('plugtoggle') || focusKey('plugrow:' + IPLUG_KEY) || focusFirst(); }
             }, null, 30000);
@@ -468,43 +521,43 @@
     var PLUG_CODE_CANNOT = ['install or remove anything', 'read your certificates, your settings or the other apps', 'reach the network or change the rest of TV-Store'];
     function plugCodeHtml() {
         function ul(l) { return '<div class="sdesc">' + l.map(function (t) { return '\u2022 ' + esc(t); }).join('<br>') + '</div>'; }
-        return '<div class="vhead"><span class="t">It brings its own code. That code can</span></div>' + ul(PLUG_CODE_CAN)
-            + '<div class="vhead"><span class="t">It cannot</span></div>' + ul(PLUG_CODE_CANNOT);
+        return '<div class="vhead"><span class="t">' + tt("It brings its own code. That code can") + '</span></div>' + ul(PLUG_CODE_CAN.map(function (t) { return tr(t); }))
+            + '<div class="vhead"><span class="t">' + tt("It cannot") + '</span></div>' + ul(PLUG_CODE_CANNOT.map(function (t) { return tr(t); }));
     }
     function pluginsHtml() {
-        var h = '<div class="shd"><div><div class="nm">Plugins</div><div class="mt">' + esc(plugs.length ? plugsOn().length + ' of ' + plugs.length + ' on' : 'None on this TV') + '</div></div></div>';
-        if (plugAsk === IPLUG_KEY && iplug()) return '<div class="shd"><div><div class="nm">' + esc(iplug().name) + '</div><div class="mt">An installer on this TV</div></div></div>' + iplugAskHtml();
+        var h = '<div class="shd"><div><div class="nm">' + tt("Plugins") + '</div><div class="mt">' + esc(plugs.length ? tr('{0} of {1} on', plugsOn().length, plugs.length) : tr('None on this TV')) + '</div></div></div>';
+        if (plugAsk === IPLUG_KEY && iplug()) return '<div class="shd"><div><div class="nm">' + esc(iplug().name) + '</div><div class="mt">' + tt("An installer on this TV") + '</div></div></div>' + iplugAskHtml();
         var ask = plugAsk && plugs.filter(function (e) { return e.id === plugAsk; })[0];
         if (ask && ask.plugin) {
             // Turning on a plugin that the catalog does not list: what it is, read first.
-            h += '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">Plugin</span><span class="v">' + esc(ask.plugin.name + (ask.plugin.by ? ', by ' + ask.plugin.by : '')) + '</span></div>'
-                + '<div class="trow"><span class="k">Address</span><span class="v mono">' + esc(ask.url) + '</span></div></div>'
-                + '<div class="notice">' + esc('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only turn it on when you trust who made it.') + '</div>'
-                + (ask.hasScript ? plugCodeHtml() : '<div class="notice info">' + esc('It brings no code of its own: only its name, its texts and its colours.') + '</div>') + '</div>'
-                + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugaskno" data-act="plugaskno" data-default>Leave it off</button>'
-                + '<button class="btn primary f" data-k="plugaskyes" data-act="plugaskyes"' + (plugBusy ? ' disabled' : '') + '>Turn it on</button></div><div class="hint">RETURN leaves it off.</div></div>';
+            h += '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">' + tt("Plugin") + '</span><span class="v">' + esc(ask.plugin.name + (ask.plugin.by ? ', ' + tr('by {0}', ask.plugin.by) : '')) + '</span></div>'
+                + '<div class="trow"><span class="k">' + tt("Address") + '</span><span class="v mono">' + esc(ask.url) + '</span></div></div>'
+                + '<div class="notice">' + tt('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only turn it on when you trust who made it.') + '</div>'
+                + (ask.hasScript ? plugCodeHtml() : '<div class="notice info">' + tt('It brings no code of its own: only its name, its texts and its colours.') + '</div>') + '</div>'
+                + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugaskno" data-act="plugaskno" data-default>' + tt("Leave it off") + '</button>'
+                + '<button class="btn primary f" data-k="plugaskyes" data-act="plugaskyes"' + (plugBusy ? ' disabled' : '') + '>' + tt("Turn it on") + '</button></div><div class="hint">' + tt("RETURN leaves it off.") + '</div></div>';
             return h;
         }
-        h += '<div class="sbody vscroll"><div class="notice info" style="margin-top:0">' + esc('A plugin adds a space of its own to TV-Store. Its maker looks after it, not TV-Store. Turn one from the catalog off and its card, its space and its apps are gone from the store.') + '</div><div class="opts crts">';
-        if (!plugs.length) h += '<div class="opt crt"><div class="ot"><div class="ont">No plugins yet</div><div class="oh">The catalog lists none, and none was added on this TV.</div></div></div>';
+        h += '<div class="sbody vscroll"><div class="notice info" style="margin-top:0">' + tt('A plugin adds a space of its own to TV-Store. Its maker looks after it, not TV-Store. Turn one from the catalog off and its card, its space and its apps are gone from the store.') + '</div><div class="opts crts">';
+        if (!plugs.length) h += '<div class="opt crt"><div class="ot"><div class="ont">' + tt("No plugins yet") + '</div><div class="oh">' + tt("The catalog lists none, and none was added on this TV.") + '</div></div></div>';
         plugs.forEach(function (e) {
             var d = e.plugin, sel = plugSel === e.id;
             h += '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="plugrow:' + e.id + '" data-plugrow="' + e.id + '"><div class="ot">'
-                + '<div class="ont">' + esc(d ? d.name : e.id) + badge(e.from === 'catalog' ? 'b-ok' : 'b-warn', e.from === 'catalog' ? 'From the catalog' : 'Added by you') + (e.hasScript ? badge('b-root', 'Runs its own code') : '') + (!d ? badge('b-warn', 'Not loading') : '') + '</div>'
-                + '<div class="oh">' + esc(d ? (d.by ? 'by ' + d.by + ' \u00b7 ' : '') + e.domain : e.url) + '</div>'
-                + '<div class="oh' + (d ? '' : ' bad') + '">' + esc(d ? d.tagline || d.description || '' : 'Not loading: ' + (e.error || 'no answer from its address') + '. The store is as if this plugin were not there.') + '</div></div>'
+                + '<div class="ont">' + esc(d ? d.name : e.id) + badge(e.from === 'catalog' ? 'b-ok' : 'b-warn', tr(e.from === 'catalog' ? 'From the catalog' : 'Added by you')) + (e.hasScript ? badge('b-root', tr('Runs its own code')) : '') + (!d ? badge('b-warn', tr('Not loading')) : '') + '</div>'
+                + '<div class="oh">' + esc(d ? (d.by ? tr('by {0}', d.by) + ' \u00b7 ' : '') + e.domain : e.url) + '</div>'
+                + '<div class="oh' + (d ? '' : ' bad') + '">' + esc(d ? d.tagline || d.description || '' : tr('Not loading: {0}. The store is as if this plugin were not there.', e.error || tr('no answer from its address'))) + '</div></div>'
                 + '<span class="sw' + (e.on ? ' on' : '') + '"><i></i></span></div>';
             if (!sel) return;
-            h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy || !d && !e.on ? ' disabled' : '') + '>' + (e.on ? 'Turn off' : 'Turn on') + '</button>'
-                + (e.from === 'user' ? '<button class="btn grow f" data-k="plugremove" data-act="plugremove"' + (plugBusy ? ' disabled' : '') + '>Remove</button>' : '') + '</div></div>';
+            h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy || !d && !e.on ? ' disabled' : '') + '>' + (e.on ? tt('Turn off') : tt('Turn on')) + '</button>'
+                + (e.from === 'user' ? '<button class="btn grow f" data-k="plugremove" data-act="plugremove"' + (plugBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button>' : '') + '</div></div>';
         });
         h += '</div>' + iplugRowHtml();
         if (plugError) h += '<div class="notice bad">' + esc(plugError) + '</div>';
         // Add by address: a phone types it, the TV asks. Apps2Samsung on a phone or PC sends its own list.
         if (ownIpNow()) {
             var u = 'http://' + ownIpNow() + ':8077/plugins/new';
-            h += '<div class="qrrow f stop" tabindex="0" data-k="stop:plugqr">' + qr(u, 120) + '<div><b>Add a plugin by address</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network, and paste the address of the plugin file. TV-Store then asks here before it adds it. Apps2Samsung on a phone or PC can send its plugins too.' + otherAddresses('/plugins/new') + '</span></div></div>';
-        } else h += '<div class="notice info">' + esc('To add a plugin by address this TV needs to be on the network: the address is typed on a phone or PC, or sent from Apps2Samsung.') + '</div>';
+            h += '<div class="qrrow f stop" tabindex="0" data-k="stop:plugqr">' + qr(u, 120) + '<div><b>' + tt("Add a plugin by address") + '</b><span>' + th('Scan with your phone, or open {0} on a computer in the same network, and paste the address of the plugin file. TV-Store then asks here before it adds it. Apps2Samsung on a phone or PC can send its plugins too.', '<span class="mono">' + esc(u) + '</span>') + otherAddresses('/plugins/new') + '</span></div></div>';
+        } else h += '<div class="notice info">' + tt('To add a plugin by address this TV needs to be on the network: the address is typed on a phone or PC, or sent from Apps2Samsung.') + '</div>';
         return h + '</div>';
     }
     function selectPlug(id) { plugSel = plugSel === id ? null : id; plugError = null; renderSheet(); focusKey('plugrow:' + id); }
@@ -518,7 +571,7 @@
             b.token = uploadToken;
             xhr('POST', route, b, function (err, res) {
                 plugBusy = false;
-                if (err || !res || !res.ok) plugError = 'Could not change the plugins: ' + (err ? err.message : (res && res.error) || 'no answer from the service');
+                if (err || !res || !res.ok) plugError = tr('Could not change the plugins: {0}', err ? err.message : (res && res.error) || tr('no answer from the service'));
                 else { plugsChanged(res.plugins); if (route === '/plugins/remove') plugSel = null; }
                 plugAsk = null;
                 if (sheet && sheet.mode === 'plugins') { renderSheet(); focusKey(back) || focusKey('plugrow:' + b.id) || focusFirst(); }
@@ -549,27 +602,27 @@
         openSheet({ mode: 'plugin' });
         xhr('POST', '/plugins/check', { url: plugOffer.url }, function (err, res) {
             if (!plugOffer || !sheet || sheet.mode !== 'plugin') return;
-            if (err || !res || !res.ok) plugOffer.error = err ? err.message : (res && res.error) || 'no answer from the service';
-            else if (res.check.listed) plugOffer.error = res.check.plugin.name + ' is in the catalog already: its switch is under Settings, Plugins';
+            if (err || !res || !res.ok) plugOffer.error = err ? err.message : (res && res.error) || tr('no answer from the service');
+            else if (res.check.listed) plugOffer.error = tr('{0} is in the catalog already: its switch is under Settings, Plugins', res.check.plugin.name);
             else plugOffer.check = res.check;
             renderSheet(true);
         }, null, 90000);
     }
     function pluginOfferHtml() {
         var o = plugOffer || {}, c = o.check, d = c && c.plugin;
-        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(d ? d.name : 'A plugin') + '</div><div class="mt">' + esc('Sent by its address' + (d && d.by ? ' \u00b7 by ' + d.by : '')) + '</div></div></div>';
-        if (!c && !o.error) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>Reading the plugin\u2026</div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugno" data-act="plugno" data-default>Don\u2019t add</button></div></div>';
-        if (o.error) return h + '<div class="notice bad">' + esc('This plugin cannot be added: ' + o.error) + '</div><div class="table kv"><div class="trow"><span class="k">Address</span><span class="v mono">' + esc(o.url) + '</span></div></div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugno" data-act="plugno" data-default>Close</button></div></div>';
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(d ? d.name : tr('A plugin')) + '</div><div class="mt">' + esc(tr('Sent by its address') + (d && d.by ? ' \u00b7 ' + tr('by {0}', d.by) : '')) + '</div></div></div>';
+        if (!c && !o.error) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>' + tt("Reading the plugin…") + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugno" data-act="plugno" data-default>' + tt("Don’t add") + '</button></div></div>';
+        if (o.error) return h + '<div class="notice bad">' + tt('This plugin cannot be added: {0}', o.error) + '</div><div class="table kv"><div class="trow"><span class="k">' + tt("Address") + '</span><span class="v mono">' + esc(o.url) + '</span></div></div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugno" data-act="plugno" data-default>' + tt("Close") + '</button></div></div>';
         h += '<div class="sbody vscroll">' + (d.description ? '<div class="sdesc">' + esc(d.description) + '</div>' : '')
-            + '<div class="table kv"><div class="trow"><span class="k">Address</span><span class="v mono">' + esc(c.url) + '</span></div>'
-            + '<div class="trow"><span class="k">Shows</span><span class="v">' + esc('the catalog\u2019s apps in the category \u2018' + catName(d.category) + '\u2019, in a space of its own') + '</span></div></div>'
-            + '<div class="notice">' + esc('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only add it when you trust who made it.') + '</div>'
-            + (c.hasScript ? plugCodeHtml() : '<div class="notice info">' + esc('It brings no code of its own: only its name, its texts and its colours.') + '</div>')
-            + (c.known ? '<div class="notice info">' + esc('This plugin is on the TV already. Adding it again takes its file from this address.') + '</div>' : '') + '</div>';
-        return h + '<div class="sfoot"><div class="btns"><button class="btn f" data-k="plugno" data-act="plugno" data-default>Don\u2019t add</button>'
-            + '<button class="btn primary grow f" data-k="plugyes" data-act="plugyes"' + (o.busy ? ' disabled' : '') + '>' + (o.busy ? 'Adding\u2026' : 'Add and turn on') + '</button></div><div class="hint">RETURN does not add it.</div></div>';
+            + '<div class="table kv"><div class="trow"><span class="k">' + tt("Address") + '</span><span class="v mono">' + esc(c.url) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Shows") + '</span><span class="v">' + tt('the catalog\u2019s apps in the category \u2018{0}\u2019, in a space of its own', catName(d.category)) + '</span></div></div>'
+            + '<div class="notice">' + tt('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only add it when you trust who made it.') + '</div>'
+            + (c.hasScript ? plugCodeHtml() : '<div class="notice info">' + tt('It brings no code of its own: only its name, its texts and its colours.') + '</div>')
+            + (c.known ? '<div class="notice info">' + tt('This plugin is on the TV already. Adding it again takes its file from this address.') + '</div>' : '') + '</div>';
+        return h + '<div class="sfoot"><div class="btns"><button class="btn f" data-k="plugno" data-act="plugno" data-default>' + tt("Don’t add") + '</button>'
+            + '<button class="btn primary grow f" data-k="plugyes" data-act="plugyes"' + (o.busy ? ' disabled' : '') + '>' + (o.busy ? tt('Adding\u2026') : tt('Add and turn on')) + '</button></div><div class="hint">' + tt("RETURN does not add it.") + '</div></div>';
     }
     function answerPlugOffer(yes) {
         var o = plugOffer;
@@ -582,7 +635,7 @@
         o.busy = true; renderSheet();
         withUploadToken(function () {
             xhr('POST', '/plugins/add', { url: o.url, enable: true, token: uploadToken }, function (err, res) {
-                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || 'no answer from the service'; renderSheet(true); return; }
+                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || tr('no answer from the service'); renderSheet(true); return; }
                 plugsChanged(res.plugins);
                 finish({ url: o.url, added: true, id: res.check.plugin.id, name: res.check.plugin.name });
             }, null, 90000);
@@ -748,10 +801,10 @@
     // when the drive is plugged in or the TV starts with it in).
     function usbLogWords(t) {
         if (!t) return '';
-        if (t.files) return ' The TV\u2019s own install log was on the drive and is now in the TV-Store log (' + t.lines + ' lines).';
+        if (t.files) return ' ' + tr('The TV\u2019s own install log was on the drive and is now in the TV-Store log ({0} lines).', t.lines);
         if (!tpkDriveOk()) return '';
-        if (t.made && t.made.length) return ' A folder named Log is now on the drive: pull the drive and plug it in again, or restart the TV, and the TV copies its own install log there. Then run this check once more.';
-        if (t.have && t.have.length) return ' The folder Log on the drive is still empty: pull the drive and plug it in again, or restart the TV, then run this check once more.';
+        if (t.made && t.made.length) return ' ' + tr('A folder named Log is now on the drive: pull the drive and plug it in again, or restart the TV, and the TV copies its own install log there. Then run this check once more.');
+        if (t.have && t.have.length) return ' ' + tr('The folder Log on the drive is still empty: pull the drive and plug it in again, or restart the TV, then run this check once more.');
         return '';
     }
     // One row of the "Where to install" picker, in the same shape as the Variant and Version rows.
@@ -774,16 +827,16 @@
         if (usbPickedFor !== x.key) { installTarget = 'internal'; usbPickedFor = x.key; usbWishFor = wish ? x.key : null; }
         if (installTarget !== 'internal' && !usbDriveByPath(installTarget)) installTarget = 'internal';
         if (can && settings.usbInstall && usbDrives.length && isTpk(v) && !tpkDriveOk() && !usbOffered(x, v))
-            return '<div class="notice info">' + esc('Installs on the TV\u2019s storage: a TV with Tizen ' + tvTizen + ' cannot put a .tpk on a USB drive.') + '</div>';
+            return '<div class="notice info">' + tt('Installs on the TV\u2019s storage: a TV with Tizen {0} cannot put a .tpk on a USB drive.', tvTizen) + '</div>';
         if (!can || !usbOffered(x, v)) return '';
         if (usbWishFor === x.key) { installTarget = usbDrives[0].path; usbWishFor = null; }
-        var h = '<div class="vhead"><span class="t">Where to install</span><span class="h">OK picks a place</span></div><div class="vbox">'
-            + storeRow('internal', 'TV storage', 'The TV\u2019s own internal storage', installTarget === 'internal')
-            + usbDrives.map(function (d) { return storeRow(d.path, 'USB drive', d.label, installTarget === d.path); }).join('')
+        var h = '<div class="vhead"><span class="t">' + tt("Where to install") + '</span><span class="h">' + tt("OK picks a place") + '</span></div><div class="vbox">'
+            + storeRow('internal', tr('TV storage'), tr('The TV\u2019s own internal storage'), installTarget === 'internal')
+            + usbDrives.map(function (d) { return storeRow(d.path, tr('USB drive'), d.label, installTarget === d.path); }).join('')
             + '</div>';
-        if (installTarget !== 'internal') h += '<div class="notice info">' + esc('Apps on a USB drive stop working while it is unplugged, and come back when you plug it in again. This is new and only tried on some models.'
-            + ' Everything goes on the drive: the download, the signed copy and the app itself. Nothing is put on the TV\u2019s storage, so it also works when that is full. If the TV does not take the app on the drive, it is not installed.'
-            + (/\.tpk$/i.test(String(v.file || '')) ? ' This app is a .tpk, which the TV installs on a drive in a slower way than other apps: a large one can take several minutes.' : '')) + '</div>';
+        if (installTarget !== 'internal') h += '<div class="notice info">' + esc(tr('Apps on a USB drive stop working while it is unplugged, and come back when you plug it in again. This is new and only tried on some models.')
+            + ' ' + tr('Everything goes on the drive: the download, the signed copy and the app itself. Nothing is put on the TV\u2019s storage, so it also works when that is full. If the TV does not take the app on the drive, it is not installed.')
+            + (/\.tpk$/i.test(String(v.file || '')) ? ' ' + tr('This app is a .tpk, which the TV installs on a drive in a slower way than other apps: a large one can take several minutes.') : '')) + '</div>';
         return h;
     }
     // The drive x's install goes to, as picked on its sheet; null for the TV's own storage.
@@ -792,8 +845,8 @@
     // drives are there. Nothing is installed; what it found is in the log for a report.
     function usbCheckRow() {
         if (!settings.usbInstall) return '';
-        var hint = usbCheckBusy ? 'Asking the TV\u2026' : usbCheck || 'Asks the TV\u2019s own installer for its list of apps, to see whether it answers TV-Store on this model, and looks for plugged-in drives. Nothing is installed. What it finds goes into the TV-Store log.';
-        return '<div class="opt f" tabindex="0" data-k="usbcheck" data-act="usbcheck"><div class="ot"><div class="ont">Check USB installing on this TV</div><div class="oh">' + esc(hint) + '</div></div>' + CHEV + '</div>';
+        var hint = usbCheckBusy ? tr('Asking the TV\u2026') : usbCheck || tr('Asks the TV\u2019s own installer for its list of apps, to see whether it answers TV-Store on this model, and looks for plugged-in drives. Nothing is installed. What it finds goes into the TV-Store log.');
+        return '<div class="opt f" tabindex="0" data-k="usbcheck" data-act="usbcheck"><div class="ot"><div class="ont">' + tt("Check USB installing on this TV") + '</div><div class="oh">' + esc(hint) + '</div></div>' + CHEV + '</div>';
     }
     function runUsbCheck() {
         if (usbCheckBusy) return;
@@ -803,11 +856,11 @@
             usbCheckBusy = false;
             var drives = !err && res && res.drives ? res.drives : [], names = drives.map(function (d) { return d.label; }).join(', ');
             if (!err && res && res.drives) usbDrives = drives;
-            usbCheck = err ? 'The check did not run: ' + err.message + '.'
-                : (res.ok ? 'The TV\u2019s installer answered TV-Store.' : 'The TV\u2019s installer did not answer TV-Store' + (res.error ? ' (' + res.error + ')' : res.status ? ' (status ' + res.status + ')' : '') + ', so on this model an app cannot be put on a USB drive.')
-                    + ' ' + (drives.length ? 'Drives found: ' + names + '.' : 'No drive found; plug one in and check again.')
-                    + (res.ok && drives.length ? ' Pick the drive on an app\u2019s page to try an install.' : '')
-                    + usbLogWords(res.tvLog) + ' The TV-Store log has the details for a report.';
+            usbCheck = err ? tr('The check did not run: {0}.', err.message)
+                : (res.ok ? tr('The TV\u2019s installer answered TV-Store.') : tr('The TV\u2019s installer did not answer TV-Store{0}, so on this model an app cannot be put on a USB drive.', res.error ? ' (' + res.error + ')' : res.status ? ' (' + tr('status {0}', res.status) + ')' : ''))
+                    + ' ' + (drives.length ? tr('Drives found: {0}.', names) : tr('No drive found; plug one in and check again.'))
+                    + (res.ok && drives.length ? ' ' + tr('Pick the drive on an app\u2019s page to try an install.') : '')
+                    + usbLogWords(res.tvLog) + ' ' + tr('The TV-Store log has the details for a report.');
             if (sheet && sheet.mode === 'settings') { renderSheet(); focusKey('usbcheck'); }
         }, null, 45000);
     }
@@ -818,16 +871,16 @@
     // phone and PC out; the relay hands their connections to sdbd over loopback, so Apps2Samsung
     // (3.2 or newer) reaches this TV from any address without anyone typing one into Developer Mode.
     var relayBusy = false, relayError = null;   // relayError: why the last switch flip failed, shown under the row
-    function relayAddress() { var r = ready && ready.relay; return (ready && ready.ownIp ? ready.ownIp : 'this TV') + ':' + (r && (r.port || r.configuredPort) || 26201); }
+    function relayAddress() { var r = ready && ready.relay; return (ready && ready.ownIp ? ready.ownIp : tr('this TV')) + ':' + (r && (r.port || r.configuredPort) || 26201); }
     function relayRow() {
         var r = ready && ready.relay;
         if (!r) return '';
         // r.auto: on by itself, since this TV's Host PC IP is 127.0.0.1 and the switch was never used (0.3.28).
         var hint = r.enabled
-            ? (r.listening ? (r.auto ? 'On by default, because Host PC IP is 127.0.0.1: ' : 'On: ') + 'Apps2Samsung connects through ' + relayAddress() + '. ' : 'On, but not running. ') + (r.allow && r.allow.length ? 'Only the devices picked below can install apps through this port.' : 'Any device in your network can install apps through this port while it is on.')
-            : 'Lets Apps2Samsung on a phone or PC reach this TV while Developer Mode\'s Host PC IP is 127.0.0.1, so you never type an address into Developer Mode again.'
-                + (r.chosen === false ? ' Turns on by itself when Host PC IP is 127.0.0.1.' : '');
-        return '<div class="opt f" tabindex="0" data-k="opt:relay" data-opt="relay"><div class="ot"><div class="ont">Connect from Apps2Samsung (sdb relay)</div><div class="oh">' + esc(hint) + '</div></div>'
+            ? (r.listening ? tr(r.auto ? 'On by default, because Host PC IP is 127.0.0.1: Apps2Samsung connects through {0}.' : 'On: Apps2Samsung connects through {0}.', relayAddress()) : tr('On, but not running.')) + ' ' + tr(r.allow && r.allow.length ? 'Only the devices picked below can install apps through this port.' : 'Any device in your network can install apps through this port while it is on.')
+            : tr('Lets Apps2Samsung on a phone or PC reach this TV while Developer Mode\'s Host PC IP is 127.0.0.1, so you never type an address into Developer Mode again.')
+                + (r.chosen === false ? ' ' + tr('Turns on by itself when Host PC IP is 127.0.0.1.') : '');
+        return '<div class="opt f" tabindex="0" data-k="opt:relay" data-opt="relay"><div class="ot"><div class="ont">' + tt("Connect from Apps2Samsung (sdb relay)") + '</div><div class="oh">' + esc(hint) + '</div></div>'
             + '<span class="sw' + (r.enabled ? ' on' : '') + '"><i></i></span></div>';
     }
     // Who may connect (the relay's allow list, which holds for the store in a browser too): the phones
@@ -839,16 +892,19 @@
         var allow = r.allow || [], seen = r.seen || [], rows = [];
         seen.forEach(function (d) { rows.push(d); });
         allow.forEach(function (ip) { if (!seen.some(function (d) { return d.ip === ip; })) rows.push({ ip: ip }); });
-        var h = '<div class="opt"><div class="ot"><div class="ont">Devices that may connect</div><div class="oh">'
-            + esc(allow.length ? 'Only the ' + (allow.length === 1 ? 'device' : allow.length + ' devices') + ' switched on here, from Apps2Samsung or a browser. Switch all off to let any device in your network in again.'
-                : rows.length ? 'Any device in your network, from Apps2Samsung or a browser. Switch one on and only the devices you picked can connect.'
-                : 'Any device in your network, from Apps2Samsung or a browser. Once a phone or PC has connected it is listed here, and you can pick the ones that may.') + '</div></div></div>';
+        var h = '<div class="opt"><div class="ot"><div class="ont">' + tt("Devices that may connect") + '</div><div class="oh">'
+            + esc(allow.length ? tr(allow.length === 1 ? 'Only the device switched on here, from Apps2Samsung or a browser. Switch all off to let any device in your network in again.' : 'Only the {0} devices switched on here, from Apps2Samsung or a browser. Switch all off to let any device in your network in again.', allow.length)
+                : rows.length ? tr('Any device in your network, from Apps2Samsung or a browser. Switch one on and only the devices you picked can connect.')
+                : tr('Any device in your network, from Apps2Samsung or a browser. Once a phone or PC has connected it is listed here, and you can pick the ones that may.')) + '</div></div></div>';
         rows.forEach(function (d) {
-            var on = allow.indexOf(d.ip) >= 0, when = '';
-            try { if (d.at) { var t = new Date(d.at); when = ' at ' + t.getHours() + ':' + (t.getMinutes() < 10 ? '0' : '') + t.getMinutes(); } } catch (e) {}
-            var how = d.via === 'browser' ? 'a browser' : 'Apps2Samsung';
+            var on = allow.indexOf(d.ip) >= 0, when = '';   // the time of day, '' when it cannot be read
+            try { if (d.at) { var t = new Date(d.at); when = t.getHours() + ':' + (t.getMinutes() < 10 ? '0' : '') + t.getMinutes(); } } catch (e) {}
+            var how = d.via === 'browser' ? tr('a browser') : 'Apps2Samsung';
             var out = d.refused && allow.length > 0;   // kept out, and still would be
-            var hint = !d.at ? 'Not seen since TV-Store started.' : d.refused && !out ? 'Last tried' + when + ' from ' + how + '.' : out ? 'Kept out' + when + ' (' + how + '): not one of the devices you picked.' : 'Connected' + when + ' from ' + how + '.';
+            var hint = !d.at ? tr('Not seen since TV-Store started.')
+                : d.refused && !out ? tr(when ? 'Last tried at {0} from {1}.' : 'Last tried from {1}.', when, how)
+                : out ? tr(when ? 'Kept out at {0} ({1}): not one of the devices you picked.' : 'Kept out ({1}): not one of the devices you picked.', when, how)
+                : tr(when ? 'Connected at {0} from {1}.' : 'Connected from {1}.', when, how);
             h += '<div class="opt f" tabindex="0" data-k="opt:allow:' + esc(d.ip) + '" data-opt="allow:' + esc(d.ip) + '"><div class="ot"><div class="ont mono">' + esc(d.ip) + '</div><div class="oh' + (out && !on ? ' warn' : '') + '">' + esc(hint) + '</div></div>'
                 + '<span class="sw' + (on ? ' on' : '') + '"><i></i></span></div>';
         });
@@ -862,7 +918,7 @@
         xhr('POST', '/settings', { relay: { allow: allow } }, function (err, res) {
             relayBusy = false;
             if (!err && res && res.ok) { ready.relay = res.relay; relayError = null; }
-            else relayError = { want: 'change who may connect to', why: err ? err.message : (res && res.error) || 'no answer from the service' };
+            else relayError = { want: 'change who may connect to', why: err ? err.message : (res && res.error) || tr('no answer from the service') };
             renderSheet(); focusKey('opt:allow:' + ip);
         });
     }
@@ -871,15 +927,14 @@
         if (!r) return '';
         // A flip that the service refused or that got no answer: said here, since this sheet has no
         // hint line for flash() and a re-render would wipe one anyway.
-        var flip = relayError ? '<div class="notice bad">' + esc('Could not ' + relayError.want + ' the relay: ' + relayError.why) + '</div>' : '';
+        var flip = relayError ? '<div class="notice bad">' + tt(relayError.want === 'turn on' ? 'Could not turn on the relay: {0}' : relayError.want === 'turn off' ? 'Could not turn off the relay: {0}' : 'Could not change who may connect to the relay: {0}', relayError.why) + '</div>' : '';
         if (!r.enabled) return flip;
         // Another app has the port (#90): Vetro's sdb tunnel sits on 26201 too, and turning it off and on
         // will not free it. Installs from this TV go through that app's tunnel instead.
-        if (r.error && /EADDRINUSE/.test(r.error)) return flip + '<div class="notice bad">' + esc('Another app on this TV already uses port ' + (r.configuredPort || 26201) + ' (Vetro\u2019s sdb tunnel does), so the relay cannot start. TV-Store still installs through that app\u2019s tunnel, once Vetro\u2019s \u201cAllow SDB from the local network\u201d is on (the TV keeps apps out of each other\u2019s ports otherwise). That app runs in the background even when it is closed, so the port stays taken; the same switch lets Apps2Samsung on a phone or PC in.') + '</div>';
-        if (r.error) return flip + '<div class="notice bad">' + esc('The relay could not start: ' + r.error + '. Turn it off and on again; if that does not help, restart TV-Store.') + '</div>';
-        if (!r.listening) return flip + '<div class="notice">' + esc('The relay is starting…') + '</div>';
-        return flip + '<div class="notice info">' + esc('Once: on the TV open Apps, type 1 2 3 4 5, set Host PC IP to 127.0.0.1 and restart the TV. From then on Apps2Samsung 3.2 or newer finds ' + relayAddress() + ' by itself'
-+ '. This TV keeps installing from TV-Store either way.') + '</div>'
+        if (r.error && /EADDRINUSE/.test(r.error)) return flip + '<div class="notice bad">' + tt('Another app on this TV already uses port {0} (Vetro\u2019s sdb tunnel does), so the relay cannot start. TV-Store still installs through that app\u2019s tunnel, once Vetro\u2019s \u201cAllow SDB from the local network\u201d is on (the TV keeps apps out of each other\u2019s ports otherwise). That app runs in the background even when it is closed, so the port stays taken; the same switch lets Apps2Samsung on a phone or PC in.', r.configuredPort || 26201) + '</div>';
+        if (r.error) return flip + '<div class="notice bad">' + tt('The relay could not start: {0}. Turn it off and on again; if that does not help, restart TV-Store.', r.error) + '</div>';
+        if (!r.listening) return flip + '<div class="notice">' + tt('The relay is starting…') + '</div>';
+        return flip + '<div class="notice info">' + tt('Once: on the TV open Apps, type 1 2 3 4 5, set Host PC IP to 127.0.0.1 and restart the TV. From then on Apps2Samsung 3.2 or newer finds {0} by itself. This TV keeps installing from TV-Store either way.', relayAddress()) + '</div>'
             + relayFailureNotice(r);
     }
     // The last connection through the relay that failed, with why (#58): the sdb protocol cannot tell
@@ -887,10 +942,10 @@
     function relayFailureNotice(r) {
         var f = r.lastFailure;
         if (!f) return '';
-        var when = '';
-        try { var d = new Date(f.at); when = ' at ' + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); } catch (e) {}
-        return '<div class="notice bad">' + esc('The last connection' + (f.client ? ' from ' + f.client : '') + when + ' failed: ' + f.reason + '.'
-            + (r.served ? ' ' + r.served + ' connection' + (r.served === 1 ? '' : 's') + ' went through since TV-Store started.' : '')) + '</div>';
+        var when = '';   // the time of day, '' when it cannot be read
+        try { var d = new Date(f.at); when = d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); } catch (e) {}
+        return '<div class="notice bad">' + esc(tr(f.client ? (when ? 'The last connection from {0} at {1} failed: {2}.' : 'The last connection from {0} failed: {2}.') : (when ? 'The last connection at {1} failed: {2}.' : 'The last connection failed: {2}.'), f.client, when, f.reason)
+            + (r.served ? ' ' + tr(r.served === 1 ? '{0} connection went through since TV-Store started.' : '{0} connections went through since TV-Store started.', r.served) : '')) + '</div>';
     }
     // While Settings is open with the relay on, keep its state fresh: a failed connection shows up here
     // within a few seconds, which is when the person at the TV is looking for it.
@@ -910,7 +965,7 @@
         xhr('POST', '/settings', { relay: { enabled: want } }, function (err, res) {
             relayBusy = false;
             if (!err && res && res.ok) { ready.relay = res.relay; relayError = null; }
-            else relayError = { want: want ? 'turn on' : 'turn off', why: err ? err.message : (res && res.error) || 'no answer from the service' };
+            else relayError = { want: want ? 'turn on' : 'turn off', why: err ? err.message : (res && res.error) || tr('no answer from the service') };
             renderSheet(); focusKey('opt:relay');
         });
     }
@@ -923,20 +978,21 @@
     function installerRow() {
         if (iplugOn()) {
             var ip = iplug();
-            return '<div class="opt"><div class="ot"><div class="ont">Installer: ' + esc(ip.name) + '</div><div class="oh">'
-                + esc('Installs go to ' + ip.name + ', a program on this TV' + (ip.signs ? ' that signs them itself' : '') + (ip.prompts ? ' and asks here before each one' : '') + '. Its switch is under Plugins.') + '</div></div>' + badge('b-ok', 'On') + '</div>';
+            return '<div class="opt"><div class="ot"><div class="ont">' + tt('Installer: {0}', ip.name) + '</div><div class="oh">'
+                + esc(tr(ip.signs ? (ip.prompts ? 'Installs go to {0}, a program on this TV that signs them itself and asks here before each one. Its switch is under Plugins.' : 'Installs go to {0}, a program on this TV that signs them itself. Its switch is under Plugins.')
+                    : (ip.prompts ? 'Installs go to {0}, a program on this TV and asks here before each one. Its switch is under Plugins.' : 'Installs go to {0}, a program on this TV. Its switch is under Plugins.'), ip.name)) + '</div></div>' + badge('b-ok', tr('On')) + '</div>';
         }
         var i = ready && ready.installer;
         if (!i) return '';
         var on = i.mode === 'auto', w = i.wascmd || {};
-        var hint = !on ? 'Off: installs go through the TV\'s developer connection (sdbd). On, TV-Store hands an install to the TV\'s own installer first; on every TV tried so far (Tizen 5 and 9) that took the service down, so leave this off unless you want to report what your TV does.'
-            : i.off ? 'On, but TV-Store keeps to sdbd on this TV anyway: ' + i.off.why + '. Turn this off and on again to let it try the TV\'s own installer once more.'
-            : w.available ? 'On: TV-Store hands an install to the TV\'s own installer first and uses sdbd when that does not work. If the service stops during an install, turn this off.'
-            : 'On, but this TV lets TV-Store install through sdbd only anyway' + (w.denied ? ' (it may not run ' + w.path + ': ' + w.denied + ')' : '') + '.';
-        return '<div class="opt f" tabindex="0" data-k="opt:installer" data-opt="installer"><div class="ot"><div class="ont">Try the TV\'s own installer (wascmd)</div><div class="oh">' + esc(hint) + '</div></div>'
+        var hint = !on ? tr('Off: installs go through the TV\'s developer connection (sdbd). On, TV-Store hands an install to the TV\'s own installer first; on every TV tried so far (Tizen 5 and 9) that took the service down, so leave this off unless you want to report what your TV does.')
+            : i.off ? tr('On, but TV-Store keeps to sdbd on this TV anyway: {0}. Turn this off and on again to let it try the TV\'s own installer once more.', i.off.why)
+            : w.available ? tr('On: TV-Store hands an install to the TV\'s own installer first and uses sdbd when that does not work. If the service stops during an install, turn this off.')
+            : tr(w.denied ? 'On, but this TV lets TV-Store install through sdbd only anyway (it may not run {0}: {1}).' : 'On, but this TV lets TV-Store install through sdbd only anyway.', w.path, w.denied);
+        return '<div class="opt f" tabindex="0" data-k="opt:installer" data-opt="installer"><div class="ot"><div class="ont">' + tt('Try the TV\'s own installer (wascmd)') + '</div><div class="oh">' + esc(hint) + '</div></div>'
             + '<span class="sw' + (on ? ' on' : '') + '"><i></i></span></div>';
     }
-    function installerNotice() { return installerError ? '<div class="notice bad">' + esc('Could not change the installer setting: ' + installerError) + '</div>' : ''; }
+    function installerNotice() { return installerError ? '<div class="notice bad">' + tt('Could not change the installer setting: {0}', installerError) + '</div>' : ''; }
     function toggleInstaller() {
         if (!ready || !ready.installer || installerBusy) return;
         var want = ready.installer.mode === 'sdb' ? 'auto' : 'sdb';
@@ -944,7 +1000,7 @@
         xhr('POST', '/settings', { installer: { mode: want } }, function (err, res) {
             installerBusy = false;
             if (!err && res && res.ok && res.installer) { ready.installer = res.installer; installerError = null; }
-            else installerError = err ? err.message : (res && res.error) || 'no answer from the service';
+            else installerError = err ? err.message : (res && res.error) || tr('no answer from the service');
             renderSheet(); focusKey('opt:installer');
         });
     }
@@ -957,61 +1013,63 @@
     var certSel = null, certConfirm = false, certBusy = false, certError = null;
     var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     var EXPIRES_SOON_DAYS = 30;
-    function dayOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
+    function dayOf(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.getUTCDate() + ' ' + tr(MONTHS[d.getUTCMonth()]) + ' ' + d.getUTCFullYear(); }
     function daysLeft(iso) { var t = new Date(iso).getTime(); return isNaN(t) ? null : Math.ceil((t - Date.now()) / 864e5); }
     function certName(c) { return c.name || c.id.slice(0, 12); }
     // How long a profile holds: the author certificate, and the distributor one when it runs out first.
     function certExpiry(c) {
-        var which = 'Valid until', iso = c.validUntil;
-        if (c.distributorValidUntil && (!iso || new Date(c.distributorValidUntil) < new Date(iso))) { which = 'Distributor certificate valid until'; iso = c.distributorValidUntil; }
+        var dist = false, iso = c.validUntil;
+        if (c.distributorValidUntil && (!iso || new Date(c.distributorValidUntil) < new Date(iso))) { dist = true; iso = c.distributorValidUntil; }
         var left = iso ? daysLeft(iso) : null;
-        if (left === null) return { cls: '', text: 'Expiry not known' };
-        if (left <= 0) return { cls: ' bad', text: (which === 'Valid until' ? 'Expired on ' : 'Distributor certificate expired on ') + dayOf(iso) + '; the TV may refuse apps signed with it' };
-        if (left <= EXPIRES_SOON_DAYS) return { cls: ' warn', text: which + ' ' + dayOf(iso) + ', ' + (left === 1 ? 'tomorrow' : 'in ' + left + ' days') + '. Create a new one in Apps2Samsung and arm TV-Store again' };
-        return { cls: '', text: which + ' ' + dayOf(iso) };
+        if (left === null) return { cls: '', text: tr('Expiry not known') };
+        if (left <= 0) return { cls: ' bad', text: tr(dist ? 'Distributor certificate expired on {0}; the TV may refuse apps signed with it' : 'Expired on {0}; the TV may refuse apps signed with it', dayOf(iso)) };
+        if (left <= EXPIRES_SOON_DAYS) return { cls: ' warn', text: tr(dist
+            ? (left === 1 ? 'Distributor certificate valid until {0}, tomorrow. Create a new one in Apps2Samsung and arm TV-Store again' : 'Distributor certificate valid until {0}, in {1} days. Create a new one in Apps2Samsung and arm TV-Store again')
+            : (left === 1 ? 'Valid until {0}, tomorrow. Create a new one in Apps2Samsung and arm TV-Store again' : 'Valid until {0}, in {1} days. Create a new one in Apps2Samsung and arm TV-Store again'), dayOf(iso), left) };
+        return { cls: '', text: tr(dist ? 'Distributor certificate valid until {0}' : 'Valid until {0}', dayOf(iso)) };
     }
     // Whether the distributor certificate lists this TV. A certificate without a device list (a Tizen
     // Studio one) says nothing either way.
     function certCoverage(c) {
         var list = c.deviceIds || [];
-        if (!list.length) return { cls: '', text: 'No device list in the certificate' };
+        if (!list.length) return { cls: '', text: tr('No device list in the certificate') };
         function has(id) { id = String(id || '').toUpperCase(); return !!id && list.some(function (d) { return String(d).toUpperCase() === id; }); }
         // The id sdbd gives is the one Samsung puts in a certificate (the service reads it once a
         // developer connection was open): held against the list, it says yes or no.
         var real = ready && ready.duid;
-        if (real) return has(real) ? { cls: '', text: 'Covers this TV' } : { cls: ' bad', text: 'Does not cover this TV (' + real + '), so it cannot install here' };
-        if (has(tvDuid)) return { cls: '', text: 'Covers this TV' };
+        if (real) return has(real) ? { cls: '', text: tr('Covers this TV') } : { cls: ' bad', text: tr('Does not cover this TV ({0}), so it cannot install here', real) };
+        if (has(tvDuid)) return { cls: '', text: tr('Covers this TV') };
         // No match says nothing: on many sets the id an app can read is not the one Samsung puts in
         // a certificate (this said "does not cover" on a TV the certificate installed on fine).
-        return { cls: '', text: 'Made for ' + (list.length === 1 ? 'the TV with id ' + list[0] : list.length + ' TVs: ' + list.slice(0, 3).join(', ') + (list.length > 3 ? ', \u2026' : '')) };
+        return { cls: '', text: list.length === 1 ? tr('Made for the TV with id {0}', list[0]) : tr('Made for {0} TVs: {1}', list.length, list.slice(0, 3).join(', ') + (list.length > 3 ? ', \u2026' : '')) };
     }
     function certsBlock() {
         var list = (ready && ready.certificates) || [];
         if (!armed() || !list.length || !list[0].id) return '';   // an older service sends no ids: the line in the table below says it
-        var h = '<div class="vhead"><span class="t">Signing certificates</span><span class="h">' + list.length + ' on this TV</span></div><div class="opts crts">';
+        var h = '<div class="vhead"><span class="t">' + tt("Signing certificates") + '</span><span class="h">' + tt('{0} on this TV', list.length) + '</span></div><div class="opts crts">';
         list.forEach(function (c) {
             var sel = c.id === certSel, exp = certExpiry(c), cov = certCoverage(c);
-            var lvl = c.level === 'partner' ? 'Partner' : c.level === 'public' ? 'Public' : 'Unknown level, used as Public';
+            var lvl = tr(c.level === 'partner' ? 'Partner' : c.level === 'public' ? 'Public' : 'Unknown level, used as Public');
             h += '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="certrow:' + c.id + '" data-certrow="' + c.id + '"><div class="ot">'
-                + '<div class="ont">' + esc(certName(c)) + (c.primary ? badge('b-ok', 'Default') : '') + '</div>'
-                + '<div class="oh">' + esc(lvl) + ' · author <span class="fp">' + esc(c.id.slice(0, 12)) + '</span>' + (c.primary && c.chosenOnTv ? esc(' · chosen on this TV') : '') + '</div>'
+                + '<div class="ont">' + esc(certName(c)) + (c.primary ? badge('b-ok', tr('Default')) : '') + '</div>'
+                + '<div class="oh">' + th(c.primary && c.chosenOnTv ? '{0} · author {1} · chosen on this TV' : '{0} · author {1}', esc(lvl), '<span class="fp">' + esc(c.id.slice(0, 12)) + '</span>') + '</div>'
                 + '<div class="oh' + exp.cls + '">' + esc(exp.text) + '</div>'
                 + '<div class="oh' + cov.cls + '">' + esc(cov.text) + '</div></div></div>';
             if (!sel) return;
             if (certConfirm) {
                 var last = list.length === 1;
-                h += '<div class="crtact"><div class="notice">' + esc('Remove \u2018' + certName(c) + '\u2019 from this TV? ' + (last
-                        ? 'It is the only one here: TV-Store cannot install anything until a phone or PC arms it again.'
-                        : 'Apps installed with it cannot be updated from TV-Store until a phone or PC arms this TV with it again.')) + '</div>'
-                    + '<div class="btns"><button class="btn danger grow f" data-k="certremoveyes" data-act="certremoveyes"' + (certBusy ? ' disabled' : '') + '>Remove</button><button class="btn f" data-k="certremoveno" data-act="certremoveno">Cancel</button></div></div>';
+                h += '<div class="crtact"><div class="notice">' + tt(last
+                        ? 'Remove \u2018{0}\u2019 from this TV? It is the only one here: TV-Store cannot install anything until a phone or PC arms it again.'
+                        : 'Remove \u2018{0}\u2019 from this TV? Apps installed with it cannot be updated from TV-Store until a phone or PC arms this TV with it again.', certName(c)) + '</div>'
+                    + '<div class="btns"><button class="btn danger grow f" data-k="certremoveyes" data-act="certremoveyes"' + (certBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button><button class="btn f" data-k="certremoveno" data-act="certremoveno">' + tt("Cancel") + '</button></div></div>';
             } else {
-                h += '<div class="crtact"><div class="btns">' + (c.primary ? '' : '<button class="btn primary grow f" data-k="certdefault" data-act="certdefault"' + (certBusy ? ' disabled' : '') + '>Use as default</button>')
-                    + '<button class="btn grow f" data-k="certremove" data-act="certremove"' + (certBusy ? ' disabled' : '') + '>Remove</button></div></div>';
+                h += '<div class="crtact"><div class="btns">' + (c.primary ? '' : '<button class="btn primary grow f" data-k="certdefault" data-act="certdefault"' + (certBusy ? ' disabled' : '') + '>' + tt("Use as default") + '</button>')
+                    + '<button class="btn grow f" data-k="certremove" data-act="certremove"' + (certBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button></div></div>';
             }
         });
         h += '</div>';
         if (certError) h += '<div class="notice bad">' + esc(certError) + '</div>';
-        if (list.length > 1) h += '<div class="notice info">' + esc('An app is signed with the certificate it was installed with first, then with the default, then with the rest. An app that needs a Partner certificate only takes a Partner one.') + '</div>';
+        if (list.length > 1) h += '<div class="notice info">' + tt('An app is signed with the certificate it was installed with first, then with the default, then with the rest. An app that needs a Partner certificate only takes a Partner one.') + '</div>';
         return h;
     }
     function selectCert(id) { certSel = certSel === id ? null : id; certConfirm = false; certError = null; renderSheet(); focusKey('certrow:' + id); }
@@ -1021,7 +1079,7 @@
         certBusy = true; certError = null;
         xhr('POST', route, { id: id }, function (err, res) {
             certBusy = false;
-            if (err || !res || !res.ok) { certError = 'Could not change the certificates: ' + (err ? err.message : (res && res.error) || 'no answer from the service'); renderSheet(); focusKey('certrow:' + id); return; }
+            if (err || !res || !res.ok) { certError = tr('Could not change the certificates: {0}', (err ? err.message : (res && res.error) || tr('no answer from the service'))); renderSheet(); focusKey('certrow:' + id); return; }
             var next = {};
             for (var k in ready) if (ready.hasOwnProperty(k)) next[k] = ready[k];
             next.certificates = res.certificates || []; next.certCount = res.certCount || 0; next.certReady = !!res.certReady;
@@ -1037,37 +1095,38 @@
     // and Remove (which asks first). Adding one only happens through Send sources to TV.
     function whenOf(iso) {
         var d = new Date(iso); if (!iso || isNaN(d.getTime())) return '';
-        return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+        return d.getDate() + ' ' + tr(MONTHS[d.getMonth()]) + ' ' + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
     }
     function fpShort(fp) { return String(fp || '').slice(0, 16).replace(/(.{4})(?=.)/g, '$1 '); }
     function sourcesBlock() {
         var list = (ready && ready.sources) || [];
         var official = catalogApps.filter(function (x) { return x.source === 'official'; }).length;
-        var h = '<div class="vhead"><span class="t">Sources</span><span class="h">' + (list.length ? (list.length + 1) + ' on this TV' : 'Only the official catalog') + '</span></div><div class="opts crts">'
-            + '<div class="opt crt"><div class="ot"><div class="ont">Official' + badge('b-mute', 'Always on') + '</div><div class="oh">' + esc('The Apps2Samsung catalog, ' + official + ' apps, signature checked. It cannot be removed.') + '</div></div></div>';
+        var h = '<div class="vhead"><span class="t">' + tt("Sources") + '</span><span class="h">' + (list.length ? tt('{0} on this TV', list.length + 1) : tt('Only the official catalog')) + '</span></div><div class="opts crts">'
+            + '<div class="opt crt"><div class="ot"><div class="ont">' + tt('Official') + badge('b-mute', tr('Always on')) + '</div><div class="oh">' + tt('The Apps2Samsung catalog, {0} apps, signature checked. It cannot be removed.', official) + '</div></div></div>';
         list.forEach(function (s) {
             var sel = s.repositoryId === srcSel, full = null;
             sources.forEach(function (t) { if (t.repositoryId === s.repositoryId) full = t; });
             var err = full && full.error ? full.error : s.enabled !== false && !s.ok && s.lastError ? s.lastError : '';
-            var state = s.enabled === false ? { cls: '', text: 'Turned off: its apps are not shown, and nothing installs from it' }
-                : err ? { cls: ' bad', text: 'Not loading: ' + err + (s.lastOkAt ? ' (last good ' + whenOf(s.lastOkAt) + ')' : '') }
-                : { cls: '', text: 'Checked ' + whenOf(s.lastOkAt) + (s.apps != null ? ', ' + s.apps + (s.apps === 1 ? ' app' : ' apps') : '') + (s.lastGeneratedAt ? ', signed ' + whenOf(s.lastGeneratedAt) : '') };
+            // What it last said, as one line: each part that is known, in the order checked, apps, signed.
+            var state = s.enabled === false ? { cls: '', text: tr('Turned off: its apps are not shown, and nothing installs from it') }
+                : err ? { cls: ' bad', text: s.lastOkAt ? tr('Not loading: {0} (last good {1})', err, whenOf(s.lastOkAt)) : tr('Not loading: {0}', err) }
+                : { cls: '', text: tr('Checked {0}', whenOf(s.lastOkAt)) + (s.apps != null ? ', ' + tr(s.apps === 1 ? '{0} app' : '{0} apps', s.apps) : '') + (s.lastGeneratedAt ? ', ' + tr('signed {0}', whenOf(s.lastGeneratedAt)) : '') };
             h += '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="srcrow:' + esc(s.repositoryId) + '" data-srcrow="' + esc(s.repositoryId) + '"><div class="ot">'
-                + '<div class="ont">' + esc(s.name || s.repositoryId) + (s.enabled === false ? badge('b-mute', 'Off') : err ? badge('b-warn', 'Not loading') : '') + '</div>'
-                + '<div class="oh">' + esc((s.maintainer ? 'by ' + s.maintainer + ' · ' : '') + s.domain + ' · key ') + '<span class="fp">' + esc(fpShort(s.fingerprint)) + '</span></div>'
+                + '<div class="ont">' + esc(s.name || s.repositoryId) + (s.enabled === false ? badge('b-mute', tr('Off')) : err ? badge('b-warn', tr('Not loading')) : '') + '</div>'
+                + '<div class="oh">' + th(s.maintainer ? 'by {0} · {1} · key {2}' : '{1} · key {2}', esc(s.maintainer), esc(s.domain), '<span class="fp">' + esc(fpShort(s.fingerprint)) + '</span>') + '</div>'
                 + '<div class="oh' + state.cls + '">' + esc(state.text) + '</div></div></div>';
             if (!sel) return;
             if (srcConfirm) {
-                h += '<div class="crtact"><div class="notice">' + esc('Remove ‘' + (s.name || s.repositoryId) + '’ from this TV? Apps installed from it stay on the TV, but get no updates until Apps2Samsung sends this source again.') + '</div>'
-                    + '<div class="btns"><button class="btn danger grow f" data-k="srcremoveyes" data-act="srcremoveyes"' + (srcBusy ? ' disabled' : '') + '>Remove</button><button class="btn f" data-k="srcremoveno" data-act="srcremoveno">Cancel</button></div></div>';
+                h += '<div class="crtact"><div class="notice">' + tt('Remove ‘{0}’ from this TV? Apps installed from it stay on the TV, but get no updates until Apps2Samsung sends this source again.', s.name || s.repositoryId) + '</div>'
+                    + '<div class="btns"><button class="btn danger grow f" data-k="srcremoveyes" data-act="srcremoveyes"' + (srcBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button><button class="btn f" data-k="srcremoveno" data-act="srcremoveno">' + tt("Cancel") + '</button></div></div>';
             } else {
-                h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="srctoggle" data-act="srctoggle"' + (srcBusy ? ' disabled' : '') + '>' + (s.enabled === false ? 'Turn on' : 'Turn off') + '</button>'
-                    + '<button class="btn grow f" data-k="srcremove" data-act="srcremove"' + (srcBusy ? ' disabled' : '') + '>Remove</button></div></div>';
+                h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="srctoggle" data-act="srctoggle"' + (srcBusy ? ' disabled' : '') + '>' + tt(s.enabled === false ? 'Turn on' : 'Turn off') + '</button>'
+                    + '<button class="btn grow f" data-k="srcremove" data-act="srcremove"' + (srcBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button></div></div>';
             }
         });
         h += '</div>';
         if (srcError) h += '<div class="notice bad">' + esc(srcError) + '</div>';
-        h += '<div class="notice info">' + esc('More sources come from Apps2Samsung on a phone or PC: add a signed repository there, then pick this TV there, open TV-Store and press Send sources to TV. TV-Store asks here before it adds one. Every app shows which source it comes from, and updates only from that source.') + '</div>';
+        h += '<div class="notice info">' + tt('More sources come from Apps2Samsung on a phone or PC: add a signed repository there, then pick this TV there, open TV-Store and press Send sources to TV. TV-Store asks here before it adds one. Every app shows which source it comes from, and updates only from that source.') + '</div>';
         return h;
     }
     function selectSource(id) { srcSel = srcSel === id ? null : id; srcConfirm = false; srcError = null; renderSheet(); focusKey('srcrow:' + id); }
@@ -1080,7 +1139,7 @@
             var b = { repositoryId: id, token: uploadToken };
             for (var k in extra) if (extra.hasOwnProperty(k)) b[k] = extra[k];
             xhr('POST', route, b, function (err, res) {
-                if (err || !res || !res.ok) { srcBusy = false; srcError = 'Could not change the sources: ' + (err ? err.message : (res && res.error) || 'no answer from the service'); renderSheet(); focusKey('srcrow:' + id); return; }
+                if (err || !res || !res.ok) { srcBusy = false; srcError = tr('Could not change the sources: {0}', (err ? err.message : (res && res.error) || tr('no answer from the service'))); renderSheet(); focusKey('srcrow:' + id); return; }
                 if (ready) ready.sources = res.sources || [];
                 loadSources(false, function () {
                     srcBusy = false; srcConfirm = false;
@@ -1102,30 +1161,30 @@
         openSheet({ mode: 'source' });
         xhr('POST', '/sources/check', offer.src, function (err, res) {
             if (!offer || !sheet || sheet.mode !== 'source') return;
-            if (err || !res || !res.ok) offer.error = err ? err.message : (res && res.error) || 'no answer from the service';
+            if (err || !res || !res.ok) offer.error = err ? err.message : (res && res.error) || tr('no answer from the service');
             else offer.check = res.source;
             renderSheet(true);
         }, null, 120000);
     }
     function sourceHtml() {
         var o = offer, src = (o && o.src) || {}, c = o && o.check;
-        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(c ? c.name : src.moved ? 'Where ' + (src.name || 'the app') + ' moved' : src.name || 'A new source') + '</div><div class="mt">' + esc((src.moved ? 'Named by the official catalog' : 'Sent from Apps2Samsung') + (c ? ' · ' + c.domain : '')) + '</div></div></div>';
-        if (!c && !o.error) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>Checking the source and its signature…</div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="srcno" data-act="srcno" data-default>Don’t add</button></div></div>';
-        if (o.error) return h + '<div class="notice bad">' + esc('This source cannot be added: ' + o.error) + '</div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="srcno" data-act="srcno" data-default>Close</button></div></div>';
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(c ? c.name : src.moved ? (src.name ? tr('Where {0} moved', src.name) : tr('Where the app moved')) : src.name || tr('A new source')) + '</div><div class="mt">' + esc(tr(src.moved ? 'Named by the official catalog' : 'Sent from Apps2Samsung') + (c ? ' · ' + c.domain : '')) + '</div></div></div>';
+        if (!c && !o.error) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>' + tt("Checking the source and its signature…") + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="srcno" data-act="srcno" data-default>' + tt("Don’t add") + '</button></div></div>';
+        if (o.error) return h + '<div class="notice bad">' + tt('This source cannot be added: {0}', o.error) + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="srcno" data-act="srcno" data-default>' + tt("Close") + '</button></div></div>';
         if (c.description) h += '<div class="sdesc">' + esc(c.description) + '</div>';
-        h += '<div class="table kv"><div class="trow"><span class="k">Maintainer</span><span class="v">' + esc(c.maintainer) + '</span></div>'
-            + '<div class="trow"><span class="k">Address</span><span class="v">' + esc(c.domain) + '</span></div>'
-            + '<div class="trow"><span class="k">Apps</span><span class="v">' + esc(c.apps + (c.apps === 1 ? ' app' : ' apps') + ', signed ' + whenOf(c.generatedAt)) + '</span></div>'
-            + '<div class="trow fprow"><span class="k">Key fingerprint (SHA-256)</span><span class="fpbig">' + esc(c.fingerprint.slice(0, 32).replace(/(.{4})(?=.)/g, '$1 ')) + '<br>' + esc(c.fingerprint.slice(32).replace(/(.{4})(?=.)/g, '$1 ')) + '</span></div></div>';
-        if (c.keyChanged) h += '<div class="notice bad">' + esc('This source is on the TV already, with another key. The publisher changed keys: add it only if Apps2Samsung showed you the same new key.') + '</div>';
-        else if (c.known && !c.movedFrom) h += '<div class="notice info">' + esc('This source is on the TV already. Adding it again turns it on and keeps its apps where they are.') + '</div>';
-        if (c.movedFrom) h += '<div class="notice info">' + esc('The official catalog says ' + (c.movedFrom.length === 1 ? 'an app on its list moved' : c.movedFrom.length + ' apps on its list moved') + ' here, and names this key, so the key is vouched for by the signed catalog. Apps you have from there take their updates from this repository once it is added.') + '</div>'
-            + '<div class="notice">' + esc('A valid signature means the apps come from this publisher. Apps2Samsung does not review independent repositories.') + '</div>';
-        else h += '<div class="notice">' + esc('Check that the key matches the one Apps2Samsung showed. A valid signature means the apps come from this publisher. Apps2Samsung has not reviewed them.') + '</div>';
-        h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="srcyes" data-act="srcyes"' + (o.busy ? ' disabled' : '') + '>' + (o.busy ? 'Adding…' : c.known && c.movedFrom ? 'Take updates from there' : c.known ? 'Add again' : 'Add source') + '</button>'
-            + '<button class="btn f" data-k="srcno" data-act="srcno" data-default>Don’t add</button></div><div class="hint">RETURN does not add it.</div></div>';
+        h += '<div class="table kv"><div class="trow"><span class="k">' + tt("Maintainer") + '</span><span class="v">' + esc(c.maintainer) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Address") + '</span><span class="v">' + esc(c.domain) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Apps") + '</span><span class="v">' + tt(c.apps === 1 ? '{0} app, signed {1}' : '{0} apps, signed {1}', c.apps, whenOf(c.generatedAt)) + '</span></div>'
+            + '<div class="trow fprow"><span class="k">' + tt("Key fingerprint (SHA-256)") + '</span><span class="fpbig">' + esc(c.fingerprint.slice(0, 32).replace(/(.{4})(?=.)/g, '$1 ')) + '<br>' + esc(c.fingerprint.slice(32).replace(/(.{4})(?=.)/g, '$1 ')) + '</span></div></div>';
+        if (c.keyChanged) h += '<div class="notice bad">' + tt('This source is on the TV already, with another key. The publisher changed keys: add it only if Apps2Samsung showed you the same new key.') + '</div>';
+        else if (c.known && !c.movedFrom) h += '<div class="notice info">' + tt('This source is on the TV already. Adding it again turns it on and keeps its apps where they are.') + '</div>';
+        if (c.movedFrom) h += '<div class="notice info">' + tt(c.movedFrom.length === 1 ? 'The official catalog says an app on its list moved here, and names this key, so the key is vouched for by the signed catalog. Apps you have from there take their updates from this repository once it is added.' : 'The official catalog says {0} apps on its list moved here, and names this key, so the key is vouched for by the signed catalog. Apps you have from there take their updates from this repository once it is added.', c.movedFrom.length) + '</div>'
+            + '<div class="notice">' + tt('A valid signature means the apps come from this publisher. Apps2Samsung does not review independent repositories.') + '</div>';
+        else h += '<div class="notice">' + tt('Check that the key matches the one Apps2Samsung showed. A valid signature means the apps come from this publisher. Apps2Samsung has not reviewed them.') + '</div>';
+        h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="srcyes" data-act="srcyes"' + (o.busy ? ' disabled' : '') + '>' + tt(o.busy ? 'Adding…' : c.known && c.movedFrom ? 'Take updates from there' : c.known ? 'Add again' : 'Add source') + '</button>'
+            + '<button class="btn f" data-k="srcno" data-act="srcno" data-default>' + tt("Don’t add") + '</button></div><div class="hint">' + tt("RETURN does not add it.") + '</div></div>';
         return h;
     }
     function answerOffer(yes) {
@@ -1141,7 +1200,7 @@
             var b = {}; for (var k in o.src) if (o.src.hasOwnProperty(k)) b[k] = o.src[k];
             b.token = uploadToken;
             xhr('POST', '/sources/add', b, function (err, res) {
-                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || 'no answer from the service'; renderSheet(true); return; }
+                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || tr('no answer from the service'); renderSheet(true); return; }
                 if (ready) { ready.sources = res.sources || []; if (res.sourceOf) ready.sourceOf = res.sourceOf; }
                 loadSources(false, function () { rebuild(); finish({ url: o.src.url, repositoryId: o.src.repositoryId, added: true, name: res.source && res.source.name }); });
             });
@@ -1175,19 +1234,19 @@
         }, 1000);
     }
     function backupBlock() {
-        return '<div class="vhead"><span class="t">Backup</span><span class="h">For after a reset or a firmware update</span></div><div class="opts">'
-            + '<div class="opt f" tabindex="0" data-k="backupopen" data-act="backupopen"><div class="ot"><div class="ont">Back up or restore</div>'
-            + '<div class="oh">' + esc('Your pinned apps, these Settings, the sources, the signing certificates and the settings you typed for apps, as one file on your phone or PC. Send it back here when the TV was wiped.') + '</div></div>' + CHEV + '</div></div>';
+        return '<div class="vhead"><span class="t">' + tt("Backup") + '</span><span class="h">' + tt("For after a reset or a firmware update") + '</span></div><div class="opts">'
+            + '<div class="opt f" tabindex="0" data-k="backupopen" data-act="backupopen"><div class="ot"><div class="ont">' + tt("Back up or restore") + '</div>'
+            + '<div class="oh">' + tt('Your pinned apps, these Settings, the sources, the signing certificates and the settings you typed for apps, as one file on your phone or PC. Send it back here when the TV was wiped.') + '</div></div>' + CHEV + '</div></div>';
     }
     function openBackup() {
         backupOffer = { busy: true };
         sheet = { mode: 'backup' }; renderSheet(true);
         withUploadToken(function () {
             if (!sheet || sheet.mode !== 'backup') return;
-            if (uploadTokenError) { backupOffer = { error: 'TV-Store could not read its key on this TV (' + uploadTokenError + '), so it cannot hand out a backup here.' }; renderSheet(true); return; }
+            if (uploadTokenError) { backupOffer = { error: tr('TV-Store could not read its key on this TV ({0}), so it cannot hand out a backup here.', uploadTokenError) }; renderSheet(true); return; }
             xhr('POST', '/backup/offer', { token: uploadToken, page: pageState(), app: backupMeta() }, function (err, res) {
                 if (!sheet || sheet.mode !== 'backup') return;
-                backupOffer = err || !res || !res.ok ? { error: 'Could not start a backup: ' + (err ? err.message : (res && res.error) || 'no answer from the service') } : { code: res.code, until: res.until, url: res.url };
+                backupOffer = err || !res || !res.ok ? { error: tr('Could not start a backup: {0}', (err ? err.message : (res && res.error) || tr('no answer from the service'))) } : { code: res.code, until: res.until, url: res.url };
                 renderSheet(true);
             });
         });
@@ -1200,54 +1259,54 @@
     function backupToSettings() { endBackupOffer(); sheet = { mode: 'settings' }; renderSheet(); focusKey('backupopen'); }
     function backupExpired() { return !!(backupOffer && backupOffer.until && Date.now() > new Date(backupOffer.until).getTime()); }
     function backupHtml() {
-        var o = backupOffer || {}, close = '<button class="btn f" data-k="backupclose" data-act="backupclose">Back to Settings</button>';
-        var h = '<div class="shd"><div style="min-width:0"><div class="nm">Back up or restore</div><div class="mt">TV-Store’s own data, as a file on your phone or PC</div></div></div>';
-        if (o.busy) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>Asking the service for a code…</div><div class="sfoot"><div class="btns">' + close.replace('class="btn f"', 'class="btn grow f" data-default') + '</div></div>';
-        if (o.error) return h + '<div class="notice bad">' + esc(o.error) + '</div><div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupnew" data-act="backupnew" data-default>Try again</button>' + close + '</div></div>';
-        if (o.taken) return h + '<div class="notice info">' + esc('The backup was downloaded by ' + o.taken.from + '. Keep the file somewhere safe: with the signing certificates in it, whoever has it can sign apps as you.') + '</div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupclose" data-act="backupclose" data-default>Done</button><button class="btn f" data-k="backupnew" data-act="backupnew">New code</button></div></div>';
-        if (backupExpired()) return h + '<div class="notice">The code ran out. A code is good for ten minutes and for one download.</div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupnew" data-act="backupnew" data-default>New code</button>' + close + '</div></div>';
+        var o = backupOffer || {}, close = '<button class="btn f" data-k="backupclose" data-act="backupclose">' + tt("Back to Settings") + '</button>';
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + tt("Back up or restore") + '</div><div class="mt">' + tt("TV-Store’s own data, as a file on your phone or PC") + '</div></div></div>';
+        if (o.busy) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>' + tt("Asking the service for a code…") + '</div><div class="sfoot"><div class="btns">' + close.replace('class="btn f"', 'class="btn grow f" data-default') + '</div></div>';
+        if (o.error) return h + '<div class="notice bad">' + esc(o.error) + '</div><div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupnew" data-act="backupnew" data-default>' + tt("Try again") + '</button>' + close + '</div></div>';
+        if (o.taken) return h + '<div class="notice info">' + tt('The backup was downloaded by {0}. Keep the file somewhere safe: with the signing certificates in it, whoever has it can sign apps as you.', o.taken.from) + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupclose" data-act="backupclose" data-default>' + tt("Done") + '</button><button class="btn f" data-k="backupnew" data-act="backupnew">' + tt("New code") + '</button></div></div>';
+        if (backupExpired()) return h + '<div class="notice">' + tt("The code ran out. A code is good for ten minutes and for one download.") + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="backupnew" data-act="backupnew" data-default>' + tt("New code") + '</button>' + close + '</div></div>';
         var u = o.url || (tvIp ? 'http://' + tvIp + ':8077/backup' : '');
-        h += '<div class="qrrow">' + (u ? qr(u + '#code=' + o.code, 170) : '') + '<div><b>Type this code on the backup page</b><span class="bcode">' + esc(o.code.slice(0, 3) + ' ' + o.code.slice(3)) + '</span>'
-            + '<span>' + (u ? 'Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network. ' : '') + esc('Good for one download, until ' + whenOf(o.until).replace(/^.* /, '') + '.') + '</span></div></div>';
-        h += '<div class="notice info">' + esc('The file holds your pinned apps, the Settings, the sources, the signing certificates with their keys and the settings you typed for apps. The page can leave the certificates and the apps’ settings out.') + '</div>'
-            + '<div class="notice info">' + esc('To restore, send a backup file from that same page. TV-Store shows here what it holds and asks before it puts anything back.') + '</div>';
-        return h + '<div class="sfoot"><div class="btns">' + close.replace('class="btn f"', 'class="btn grow f" data-default') + '<button class="btn f" data-k="backupnew" data-act="backupnew">New code</button></div><div class="hint">The code stops working when this screen closes.</div></div>';
+        h += '<div class="qrrow">' + (u ? qr(u + '#code=' + o.code, 170) : '') + '<div><b>' + tt("Type this code on the backup page") + '</b><span class="bcode">' + esc(o.code.slice(0, 3) + ' ' + o.code.slice(3)) + '</span>'
+            + '<span>' + (u ? th('Scan with your phone, or open {0} on a computer in the same network.', '<span class="mono">' + esc(u) + '</span>') + ' ' : '') + tt('Good for one download, until {0}.', whenOf(o.until).replace(/^.* /, '')) + '</span></div></div>';
+        h += '<div class="notice info">' + tt('The file holds your pinned apps, the Settings, the sources, the signing certificates with their keys and the settings you typed for apps. The page can leave the certificates and the apps’ settings out.') + '</div>'
+            + '<div class="notice info">' + tt('To restore, send a backup file from that same page. TV-Store shows here what it holds and asks before it puts anything back.') + '</div>';
+        return h + '<div class="sfoot"><div class="btns">' + close.replace('class="btn f"', 'class="btn grow f" data-default') + '<button class="btn f" data-k="backupnew" data-act="backupnew">' + tt("New code") + '</button></div><div class="hint">' + tt("The code stops working when this screen closes.") + '</div></div>';
     }
     function restoreHtml() {
         var st = restoreState || {}, r = restore, m = r && r.summary;
         if (st.done) {
             var d = st.done, got = [];
-            if (d.certificates) got.push(d.certificates + (d.certificates === 1 ? ' signing certificate' : ' signing certificates'));
-            if (d.sources) got.push(d.sources + (d.sources === 1 ? ' source' : ' sources'));
-            if (d.userSettings) got.push('the settings of ' + d.userSettings + (d.userSettings === 1 ? ' app' : ' apps'));
-            got.push('your pinned apps and Settings');
+            if (d.certificates) got.push(tr(d.certificates === 1 ? '{0} signing certificate' : '{0} signing certificates', d.certificates));
+            if (d.sources) got.push(tr(d.sources === 1 ? '{0} source' : '{0} sources', d.sources));
+            if (d.userSettings) got.push(tr(d.userSettings === 1 ? 'the settings of {0} app' : 'the settings of {0} apps', d.userSettings));
+            got.push(tr('your pinned apps and Settings'));
             var again = d.sourcesReenter || [];
-            return '<div class="shd"><div style="min-width:0"><div class="nm">Restored</div><div class="mt">TV-Store starts again to show it</div></div></div>'
-                + '<div class="notice info">' + esc('Back on this TV: ' + got.join(', ') + '.' + (armed() || d.certificates ? '' : ' The backup held no signing certificates: in Apps2Samsung, pick this TV, open TV-Store and press Arm TV-Store once.')) + '</div>'
-                + (again.length ? '<div class="notice">' + esc('Not added: ' + again.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') + '. The backup left out the key in ' + (again.length === 1 ? 'its address' : 'their addresses') + ', so send ' + (again.length === 1 ? 'it' : 'them') + ' to this TV again with Send sources to TV in Apps2Samsung.') + '</div>' : '')
-                + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="restoredone" data-act="restoredone" data-default>Start TV-Store again</button></div></div>';
+            return '<div class="shd"><div style="min-width:0"><div class="nm">' + tt("Restored") + '</div><div class="mt">' + tt("TV-Store starts again to show it") + '</div></div></div>'
+                + '<div class="notice info">' + tt(armed() || d.certificates ? 'Back on this TV: {0}.' : 'Back on this TV: {0}. The backup held no signing certificates: in Apps2Samsung, pick this TV, open TV-Store and press Arm TV-Store once.', got.join(', ')) + '</div>'
+                + (again.length ? '<div class="notice">' + tt(again.length === 1 ? 'Not added: {0}. The backup left out the key in its address, so send it to this TV again with Send sources to TV in Apps2Samsung.' : 'Not added: {0}. The backup left out the key in their addresses, so send them to this TV again with Send sources to TV in Apps2Samsung.', again.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ')) + '</div>' : '')
+                + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="restoredone" data-act="restoredone" data-default>' + tt("Start TV-Store again") + '</button></div></div>';
         }
-        if (!r) return '<div class="shd"><div><div class="nm">Nothing waiting</div><div class="mt">The backup is no longer on the TV.</div></div></div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="close" data-act="close" data-default>Back to the store</button></div></div>';
-        var h = '<div class="shd"><div style="min-width:0"><div class="nm">Restore this backup?</div><div class="mt">' + esc('Sent from ' + r.from + (m.madeAt ? ' · made ' + whenOf(m.madeAt) : '')) + '</div></div></div>';
-        var certText = !m.secrets ? 'left out of this backup' : m.certificates.length ? m.certificates.map(function (c) { return c.name + (c.level === 'partner' || c.level === 'public' ? ' (' + levelName(c.level) + ')' : ''); }).join(', ') : 'none';
+        if (!r) return '<div class="shd"><div><div class="nm">' + tt("Nothing waiting") + '</div><div class="mt">' + tt("The backup is no longer on the TV.") + '</div></div></div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="close" data-act="close" data-default>' + tt("Back to the store") + '</button></div></div>';
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + tt("Restore this backup?") + '</div><div class="mt">' + esc(m.madeAt ? tr('Sent from {0} · made {1}', r.from, whenOf(m.madeAt)) : tr('Sent from {0}', r.from)) + '</div></div></div>';
+        var certText = !m.secrets ? tr('left out of this backup') : m.certificates.length ? m.certificates.map(function (c) { return c.name + (c.level === 'partner' || c.level === 'public' ? ' (' + levelName(c.level) + ')' : ''); }).join(', ') : tr('none');
         h += '<div class="table kv">'
-            + (m.tv || m.tvStore ? '<div class="trow"><span class="k">Made on</span><span class="v">' + esc((m.tv || 'a TV') + (m.tvStore ? ' · TV-Store v' + m.tvStore : '')) + '</span></div>' : '')
-            + '<div class="trow"><span class="k">Pinned apps</span><span class="v">' + m.pins + '</span></div>'
-            + '<div class="trow"><span class="k">Settings</span><span class="v">' + (m.settings ? 'the switches as they were' : 'none') + '</span></div>'
-            + '<div class="trow"><span class="k">Sources</span><span class="v">' + esc(m.sources.length ? m.sources.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') : 'none') + '</span></div>'
-            + '<div class="trow"><span class="k">Signing certificates</span><span class="v">' + esc(certText) + '</span></div>'
-            + '<div class="trow"><span class="k">Settings typed for apps</span><span class="v">' + esc(!m.secrets ? 'left out of this backup' : m.userSettings ? m.userSettings + (m.userSettings === 1 ? ' app' : ' apps') : 'none') + '</span></div></div>';
+            + (m.tv || m.tvStore ? '<div class="trow"><span class="k">' + tt("Made on") + '</span><span class="v">' + esc((m.tv || tr('a TV')) + (m.tvStore ? ' · TV-Store v' + m.tvStore : '')) + '</span></div>' : '')
+            + '<div class="trow"><span class="k">' + tt("Pinned apps") + '</span><span class="v">' + m.pins + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Settings") + '</span><span class="v">' + tt(m.settings ? 'the switches as they were' : 'none') + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Sources") + '</span><span class="v">' + esc(m.sources.length ? m.sources.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') : tr('none')) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Signing certificates") + '</span><span class="v">' + esc(certText) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Settings typed for apps") + '</span><span class="v">' + esc(!m.secrets ? tr('left out of this backup') : m.userSettings ? tr(m.userSettings === 1 ? '{0} app' : '{0} apps', m.userSettings) : tr('none')) + '</span></div></div>';
         var reenter = m.sourcesReenter || [];
-        if (reenter.length) h += '<div class="notice">' + esc((reenter.length === 1 ? 'One source is' : reenter.length + ' sources are') + ' not in this backup with a full address: ' + reenter.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', ') + '. The address held a key, which a backup made without anybody at the TV leaves out. After the restore, send ' + (reenter.length === 1 ? 'it' : 'them') + ' to this TV again with Send sources to TV in Apps2Samsung.') + '</div>';
-        if (st.error) h += '<div class="notice bad">' + esc('Could not restore it: ' + st.error) + '</div>';
-        if (r.otherTv && m.secrets && m.certificates.length) h += '<div class="notice">' + esc('This backup was made on another TV. A signing certificate only installs on the TVs it lists; Settings shows per certificate whether it covers this one.') + '</div>';
-        h += '<div class="notice">' + esc('Restore it only if the file is yours' + (m.sources.length || m.certificates.length ? ': its sources and certificates decide what TV-Store installs and signs, and are added without another question.' : '.')) + '</div>'
-            + '<div class="notice info">' + esc('What this TV has stays. Certificates, sources and pinned apps are added to those here; the Settings switches and the settings typed for apps become the backup’s.') + '</div>';
-        return h + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="restoreyes" data-act="restoreyes"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Restoring…' : 'Restore') + '</button>'
-            + '<button class="btn f" data-k="restoreno" data-act="restoreno" data-default' + (st.busy ? ' disabled' : '') + '>Don’t restore</button></div><div class="hint">RETURN does not restore it.</div></div>';
+        if (reenter.length) h += '<div class="notice">' + tt(reenter.length === 1 ? 'One source is not in this backup with a full address: {0}. The address held a key, which a backup made without anybody at the TV leaves out. After the restore, send it to this TV again with Send sources to TV in Apps2Samsung.' : '{1} sources are not in this backup with a full address: {0}. The address held a key, which a backup made without anybody at the TV leaves out. After the restore, send them to this TV again with Send sources to TV in Apps2Samsung.', reenter.map(function (x) { return x.name + ' (' + x.domain + ')'; }).join(', '), reenter.length) + '</div>';
+        if (st.error) h += '<div class="notice bad">' + tt('Could not restore it: {0}', st.error) + '</div>';
+        if (r.otherTv && m.secrets && m.certificates.length) h += '<div class="notice">' + tt('This backup was made on another TV. A signing certificate only installs on the TVs it lists; Settings shows per certificate whether it covers this one.') + '</div>';
+        h += '<div class="notice">' + tt(m.sources.length || m.certificates.length ? 'Restore it only if the file is yours: its sources and certificates decide what TV-Store installs and signs, and are added without another question.' : 'Restore it only if the file is yours.') + '</div>'
+            + '<div class="notice info">' + tt('What this TV has stays. Certificates, sources and pinned apps are added to those here; the Settings switches and the settings typed for apps become the backup’s.') + '</div>';
+        return h + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="restoreyes" data-act="restoreyes"' + (st.busy ? ' disabled' : '') + '>' + tt(st.busy ? 'Restoring…' : 'Restore') + '</button>'
+            + '<button class="btn f" data-k="restoreno" data-act="restoreno" data-default' + (st.busy ? ' disabled' : '') + '>' + tt("Don’t restore") + '</button></div><div class="hint">' + tt("RETURN does not restore it.") + '</div></div>';
     }
     // The screen's part of a backup, into its storage: added to what is here, the switches replaced.
     function storeRestored(p) {
@@ -1273,7 +1332,7 @@
         restoreState = { busy: true }; renderSheet();
         withUploadToken(function () {
             xhr('POST', '/backup/apply', { token: uploadToken, id: r.id, installed: Object.keys(installed) }, function (err, res) {
-                if (err || !res || !res.ok) { restoreState = { error: err ? err.message : (res && res.error) || 'no answer from the service' }; renderSheet(true); return; }
+                if (err || !res || !res.ok) { restoreState = { error: err ? err.message : (res && res.error) || tr('no answer from the service') }; renderSheet(true); return; }
                 storeRestored(res.page || {});
                 restoreState = { done: res.applied || {} }; restore = null;
                 restoreAnswered(r.id, { ok: true, restored: true, applied: res.applied || {} });
@@ -1332,14 +1391,14 @@
     function otherAddresses(path) {
         var ip = ownIpNow(), others = ((ready && ready.otherIps) || []).filter(function (a) { return a && a !== ip; }).slice(0, 3);
         if (!others.length) return '';
-        return ' Does not open? This TV has more than one address: try ' + others.map(function (a) { return '<span class="mono">' + esc('http://' + a + ':8077' + path) + '</span>'; }).join(' or ') + '.';
+        return ' ' + th('Does not open? This TV has more than one address: try {0}.', others.map(function (a) { return '<span class="mono">' + esc('http://' + a + ':8077' + path) + '</span>'; }).join(' ' + tt('or') + ' '));
     }
     function logUrl() { var ip = ownIpNow(); return ip ? 'http://' + ip + ':8077/log.txt' : ''; }
     // The log, for a bug report: scan it with a phone, or type the address on a PC in the same network.
     function logBlock() {
         var u = logUrl();
-        if (!u) return '<div class="qrrow"><div><b>The TV-Store log</b><span>This TV has no network address right now, so there is no code to scan. Connect the TV to your network and open Settings again.</span></div></div>';
-        return '<div class="qrrow">' + qr(u, 120) + '<div><b>The TV-Store log</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network. Attach it to a bug report.' + otherAddresses('/log.txt') + '</span></div></div>';
+        if (!u) return '<div class="qrrow"><div><b>' + tt("The TV-Store log") + '</b><span>' + tt('This TV has no network address right now, so there is no code to scan. Connect the TV to your network and open Settings again.') + '</span></div></div>';
+        return '<div class="qrrow">' + qr(u, 120) + '<div><b>' + tt("The TV-Store log") + '</b><span>' + th('Scan with your phone, or open {0} on a computer in the same network. Attach it to a bug report.', '<span class="mono">' + esc(u) + '</span>') + otherAddresses('/log.txt') + '</span></div></div>';
     }
 
     // ---- the service ------------------------------------------------------------------------------
@@ -1348,13 +1407,13 @@
         r.onreadystatechange = function () {
             if (r.readyState !== 4) return;
             var body = null; try { body = JSON.parse(r.responseText); } catch (e) {}
-            if (r.status === 200 || r.status === 400) return body ? cb(null, body) : cb(new Error('the service sent no JSON'));
-            if (r.status === 0) return cb(new Error('service unreachable'));
+            if (r.status === 200 || r.status === 400) return body ? cb(null, body) : cb(new Error(tr('the service sent no JSON')));
+            if (r.status === 0) return cb(new Error(tr('service unreachable')));
             var failed = new Error(body && body.error ? body.error : 'HTTP ' + r.status);
             failed.code = body && body.code;
             cb(failed);
         };
-        r.ontimeout = function () { cb(new Error('the service did not answer in time')); };
+        r.ontimeout = function () { cb(new Error(tr('the service did not answer in time'))); };
         if (bodyObj) { r.setRequestHeader('Content-Type', 'application/json'); r.send(JSON.stringify(bodyObj)); } else r.send();
     }
 
@@ -1438,8 +1497,8 @@
                     if (!leaving && !started) { started = true; withWrtService(go); }
                     if (tries === 33 && launch !== 'ok') go();
                     if (++tries > 100) {
-                        if (launch === 'ok') return cb(new Error('Launched, but nothing answers on port 8077.'));
-                        if (launch === 'pending') return cb(new Error('The TV never answered the request to start it.'));
+                        if (launch === 'ok') return cb(new Error(tr('Launched, but nothing answers on port 8077.')));
+                        if (launch === 'pending') return cb(new Error(tr('The TV never answered the request to start it.')));
                         return cb(new Error(launch));
                     }
                     setTimeout(poll, 300);
@@ -1452,8 +1511,8 @@
     // every start, and only TV-Store's own page can read that folder, so only this screen can
     // confirm an upload. Read fresh before each use: the service may have restarted since.
     function withUploadToken(cb) {
-        function got(t) { t = String(t || '').trim(); if (t) { uploadToken = t; uploadTokenError = null; } else uploadTokenError = 'empty token file'; cb(); }
-        function failed(e) { uploadTokenError = (e && e.message) || String(e || 'cannot read wgt-private'); cb(); }
+        function got(t) { t = String(t || '').trim(); if (t) { uploadToken = t; uploadTokenError = null; } else uploadTokenError = tr('empty token file'); cb(); }
+        function failed(e) { uploadTokenError = (e && e.message) || String(e || tr('cannot read wgt-private')); cb(); }
         try {
             tizen.filesystem.resolve('wgt-private', function (dir) {
                 try { dir.resolve('.a2s-upload-token').readAsText(got, failed, 'UTF-8'); } catch (e) { failed(e); }
@@ -1563,7 +1622,7 @@
             if (src) key = 'r:' + src.id + ':' + key;
             if (!byKey[key]) {
                 byKey[key] = { key: key, name: name, category: knownCategory(category), description: description || '', author: author || '',
-                               variants: [], needsHead: null, adult: false, root: false, partner: false, icon: '', source: sid, sourceName: src ? src.name : 'Official',
+                               variants: [], needsHead: null, adult: false, root: false, partner: false, icon: '', source: sid, sourceName: src ? src.name : tr('Official'),
                                added: '', dates: [] };
                 out.push(byKey[key]);
             }
@@ -1705,8 +1764,54 @@
         catalogNewer = newerFormat(cat);
         catalogDue = Date.now() + CATALOG_EVERY;
     }
+    // The texts in the TV's language, asked of the service: at the start, and with every catalog
+    // after that, so a corrected text shows without closing TV-Store. The service answers at once
+    // with what it has and says when it is still asking for the published file; then the page asks
+    // once more a little later. Nothing new, a service that does not know the question, or no
+    // language but English: the page stays as it is.
+    var langBusy = false, langAgain = false;
+    function showLang() {
+        staticTexts(); renderHeader(); renderFoot();
+        storeHtml = null; tvHtml = null;
+        if (!loading && !problem) catalogChanged = true;   // drawn by showCatalog, when no sheet is in the way
+        else renderPage();
+    }
+    function loadLang(cb) {
+        if (!LANG || langBusy) return cb && cb();
+        langBusy = true;
+        var asked = LANG;
+        xhr('GET', '/lang/' + asked, null, function (err, res) {
+            langBusy = false;
+            if (!err && res && res.ok && res.language === asked && asked === LANG) {
+                var stamp = String(res.stamp || '');
+                if (stamp !== LANG_STAMP) {
+                    TEXTS = takeTexts(res.texts); LANG_STAMP = stamp;
+                    try { window.localStorage.setItem(LANG_KEY, JSON.stringify({ language: LANG, stamp: stamp, texts: TEXTS })); } catch (e) {}
+                    showLang();
+                }
+                if (res.checking && !langAgain) { langAgain = true; setTimeout(function () { loadLang(); }, 20000); }
+            }
+            if (cb) cb();
+        }, null, 8000);
+    }
+    // The language of the TV's menus, which is what counts: the browser's own answer stood in for
+    // it until the TV said. Another language than the texts are in drops them and asks again.
+    function readLocale() {
+        try {
+            tizen.systeminfo.getPropertyValue('LOCALE', function (l) {
+                if (!l || typeof l.language !== 'string' || !l.language) return;
+                var code = langCode(l.language);
+                if (code === LANG) return;
+                LANG = code; TEXTS = {}; LANG_STAMP = '';
+                try { window.localStorage.removeItem(LANG_KEY); } catch (e) {}
+                showLang();
+                if (ready) loadLang();
+            }, function () {});
+        } catch (e) {}
+    }
     function refreshCatalog() {
         if (catalogBusy) return;
+        loadLang();
         catalogBusy = true;
         var before = catalogState();
         xhr('GET', '/catalog', null, function (err, cat) {
@@ -1772,7 +1877,7 @@
     // Whether the TV has any source besides the official catalog: only then do cards say where an app comes from.
     function sourcesOn() { return !!(ready && ready.sources && ready.sources.some(function (s) { return s.enabled !== false; })); }
     function sourceName(id, strict) {
-        if (!id || id === 'official') return 'Official';
+        if (!id || id === 'official') return tr('Official');
         var list = (ready && ready.sources) || sources;
         for (var i = 0; i < list.length; i++) if (list[i].repositoryId === id) return list[i].name || id;
         return strict ? '' : id;
@@ -1822,7 +1927,7 @@
         'upstream-gone': 'Removed: the developer took the project down.'
     };
     var REMOVED_KEEPS = 'Your installed copy keeps working, but it won\u2019t get updates.';
-    function removedWhy(g) { return REMOVED_WHY.hasOwnProperty(g.reason) ? REMOVED_WHY[g.reason] : 'Removed from the catalog.'; }
+    function removedWhy(g) { return tr(REMOVED_WHY.hasOwnProperty(g.reason) ? REMOVED_WHY[g.reason] : 'Removed from the catalog.'); }
     function normName(n) { return String(n || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
     // A package under the entry's own id is that app only when the TV has one of the entry's
     // application ids, or its name for the package fits the entry's (a fork can share another app's
@@ -1872,7 +1977,7 @@
         var p = tvPkg(v);
         if (!p || !installed.hasOwnProperty(p)) return '';
         var from = sourceOfPkg(p);
-        return from === x.source ? '' : from === 'official' ? 'the official catalog' : sourceName(from, true) || from + ' (a source no longer on this TV)';
+        return from === x.source ? '' : from === 'official' ? tr('the official catalog') : sourceName(from, true) || tr('{0} (a source no longer on this TV)', from);
     }
 
     function visible(all) {
@@ -2008,7 +2113,7 @@
         return { version: installed[pkg], latest: v.version, update: newer(v.version, installed[pkg]), unknown: false };
     }
     // How the version on the TV reads: "v12.4.0", or that it is not known.
-    function haveText(st) { return st.unknown ? 'version not known' : st.version ? 'v' + st.version : ''; }
+    function haveText(st) { return st.unknown ? tr('version not known') : st.version ? 'v' + st.version : ''; }
     var WEB_UNKNOWN = 'TV-Store did not install this copy, so it cannot tell which version is on the TV and offers no update. Installing it from here once settles that; a copy built by Apps2Samsung on a PC with your server, sign-in or plugins would be replaced by the plain package.';
 
     // The state of one build of an app, for its pinned card (#29): installed when the TV has that
@@ -2110,18 +2215,21 @@
         if (news) selfAsked = news.latest;
         popReturn = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-k') : null;
         var n = popup.news, m = popup.mark, last = m && m.lines && m.lines.length ? m.lines[m.lines.length - 1].replace(/^\S+\s+/, '') : '';
-        var how = 'Update it from Apps2Samsung on a phone or PC (On the TV, Update).';
         popEl.innerHTML = popup.kind === 'failed'
-            ? popHtml(true, 'The update to v' + (m.to || '?') + ' did not land', 'This is still v' + VERSION + '.' + (last ? ' Last log line before TV-Store closed: ' + last + '.' : '') + ' ' + how, [['selflater', 'OK']])
-            : n.here ? popHtml(false, 'TV-Store v' + n.latest + (n.beta ? ' (beta)' : '') + ' is out', 'This TV has v' + n.own + '. TV-Store closes while it updates; open it again after a minute.', [['selfnow', 'Update now'], ['selflater', 'Later']])
-            : popHtml(false, 'TV-Store v' + n.latest + ' is out', 'This TV has v' + n.own + '. ' + (n.renamed ? 'This copy was installed under another package id by Apps2Samsung. ' : '') + how, [['selflater', 'OK']]);
+            ? popHtml(true, tr('The update to v{0} did not land', m.to || '?'), tr(last
+                ? 'This is still v{0}. Last log line before TV-Store closed: {1}. Update it from Apps2Samsung on a phone or PC (On the TV, Update).'
+                : 'This is still v{0}. Update it from Apps2Samsung on a phone or PC (On the TV, Update).', VERSION, last), [['selflater', 'OK']])
+            : n.here ? popHtml(false, tr(n.beta ? 'TV-Store v{0} (beta) is out' : 'TV-Store v{0} is out', n.latest), tr('This TV has v{0}. TV-Store closes while it updates; open it again after a minute.', n.own), [['selfnow', tr('Update now')], ['selflater', tr('Later')]])
+            : popHtml(false, tr('TV-Store v{0} is out', n.latest), tr(n.renamed
+                ? 'This TV has v{0}. This copy was installed under another package id by Apps2Samsung. Update it from Apps2Samsung on a phone or PC (On the TV, Update).'
+                : 'This TV has v{0}. Update it from Apps2Samsung on a phone or PC (On the TV, Update).', n.own), [['selflater', 'OK']]);
         popEl.className = 'pop on';
         var first = popEl.querySelector('.btn.f');
         if (first) focusOnly(first);
     }
     function popHtml(bad, title, text, btns) {
         return '<div class="popbox' + (bad ? ' bad' : '') + '"><div class="eyebrow">TV-Store</div><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="popbtns">'
-            + btns.map(function (b, i) { return '<button class="btn' + (i === 0 ? ' primary' : '') + ' f" data-k="' + b[0] + '" data-act="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div></div>';
+            + btns.map(function (b, i) { return '<button class="btn' + (i === 0 ? ' primary' : '') + ' f" data-k="' + b[0] + '" data-act="' + b[0] + '">' + esc(b[1]) + '</button>'; }).join('') + '</div></div>';
     }
     function closePop() { popup = null; popEl.className = 'pop'; popEl.innerHTML = ''; }
     // OK, Later and RETURN: an update that did not land is put away, and the version it was about
@@ -2150,7 +2258,7 @@
 
     // ---- small builders ---------------------------------------------------------------------------
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-    function catName(id) { return CATEGORY_NAMES[knownCategory(id)]; }
+    function catName(id) { return tr(CATEGORY_NAMES[knownCategory(id)]); }
     function knownCategory(id) { return typeof id === 'string' && CATEGORY_NAMES.hasOwnProperty(id) ? id : 'other'; }
     function hashOf(text) { var h = 0; for (var i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) >>> 0; return h; }
     // Takes the categories from the community catalog: { id: name } in display order, and
@@ -2304,34 +2412,34 @@
     // payment) or freemium (the main job stays free). Neither is a free app, which gets no badge. An
     // app with several files is paid when one of them is; a file's own row shows that file's.
     function priceOf(flags) { flags = Array.isArray(flags) ? flags : []; return flags.indexOf('paid') >= 0 ? 'paid' : flags.indexOf('freemium') >= 0 ? 'freemium' : ''; }
-    function priceBadge(p) { return p === 'paid' ? badge('b-warn', 'Paid') : p === 'freemium' ? badge('b-mute', 'Freemium') : ''; }
-    function subline(x) { return x.variants.length > 1 ? x.variants.length + ' variants' : (verOf(x.variants[0]) ? 'v' + verOf(x.variants[0]) : x.variants[0].file); }
+    function priceBadge(p) { return p === 'paid' ? badge('b-warn', tr("Paid")) : p === 'freemium' ? badge('b-mute', tr("Freemium")) : ''; }
+    function subline(x) { return x.variants.length > 1 ? tr('{0} variants', x.variants.length) : (verOf(x.variants[0]) ? 'v' + verOf(x.variants[0]) : x.variants[0].file); }
     function cardBadges(x) {
         var st = state(x), b = srcBadge(x);
-        if (st.installed) b += st.update ? badge('b-warn', 'Update') : badge('b-ok', 'Installed');
-        else if (isNew(x)) b += badge('b-new', 'New');
+        if (st.installed) b += st.update ? badge('b-warn', tr("Update")) : badge('b-ok', tr("Installed"));
+        else if (isNew(x)) b += badge('b-new', tr("New"));
         var bv = x.variants.map(betaOf).filter(Boolean)[0];
-        if (bv) b += badge('b-beta', 'Beta ' + bv.version);
-        if (tooNew(x)) b += badge('b-warn', 'Needs Tizen ' + lowestTizen(x));
+        if (bv) b += badge('b-beta', tr('Beta {0}', bv.version));
+        if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen {0}", lowestTizen(x)));
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
         b += priceBadge(x.price);
-        if (x.partner) b += badge('b-mute', 'Partner certificate');
-        if (x.needsHead) b += badge('b-mute', 'Phone or PC');
+        if (x.partner) b += badge('b-mute', tr("Partner certificate"));
+        if (x.needsHead) b += badge('b-mute', tr("Phone or PC"));
         return b;
     }
     function pinBadges(x, i) {
         var vs = variantState(x, i), v = x.variants[i], b = srcBadge(x);
-        if (vs.installed) b += vs.update ? badge('b-warn', 'Update to v' + vs.latest) : badge('b-ok', 'Installed' + (haveText(vs) ? ' · ' + haveText(vs) : ''));
-        else if (vs.other) b += badge('b-mute', 'Other build on the TV');
+        if (vs.installed) b += vs.update ? badge('b-warn', tr("Update to v{0}", vs.latest)) : badge('b-ok', haveText(vs) ? tr('Installed · {0}', haveText(vs)) : tr("Installed"));
+        else if (vs.other) b += badge('b-mute', tr("Other build on the TV"));
         else if (verOf(v)) b += badge('b-mute', 'v' + verOf(v));
-        if (vs.installed && vs.unknown) b += badge('b-mute', 'v' + vs.latest + ' in the catalog');
-        if (!fits(v)) b += badge('b-warn', 'Needs Tizen ' + v.tizen);
+        if (vs.installed && vs.unknown) b += badge('b-mute', tr('v{0} in the catalog', vs.latest));
+        if (!fits(v)) b += badge('b-warn', tr("Needs Tizen {0}", v.tizen));
         if (x.adult) b += badge('b-warn', '18+');
         if (x.root) b += badge('b-warn', 'root');
         b += priceBadge(v.price);
-        if (v.certLevel === 'partner') b += badge('b-mute', 'Partner');
-        if (v.needsHead) b += badge('b-mute', 'Phone or PC');
+        if (v.certLevel === 'partner') b += badge('b-mute', tr("Partner"));
+        if (v.needsHead) b += badge('b-mute', tr("Phone or PC"));
         return b;
     }
     var CHECK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#0D1B2A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
@@ -2345,11 +2453,11 @@
         var n = updates().length, c = $('updCount');
         c.style.display = n ? '' : 'none'; c.textContent = n;
         var st = $('state'), t = $('stateText');
-        if (problem) { st.className = 'state bad'; t.textContent = problem.short || 'Not working'; }
-        else if (loading) { st.className = 'state mute'; t.textContent = 'Starting'; }
-        else if (job && job.running) { st.className = 'state ok'; t.textContent = 'Installing ' + job.app.name; }
-        else if (!armed()) { st.className = 'state warn'; t.textContent = 'Waiting to be armed'; }
-        else { st.className = 'state ok'; t.textContent = 'Ready'; }
+        if (problem) { st.className = 'state bad'; t.textContent = problem.short || tr("Not working"); }
+        else if (loading) { st.className = 'state mute'; t.textContent = tr("Starting"); }
+        else if (job && job.running) { st.className = 'state ok'; t.textContent = tr("Installing {0}", job.app.name); }
+        else if (!armed()) { st.className = 'state warn'; t.textContent = tr("Waiting to be armed"); }
+        else { st.className = 'state ok'; t.textContent = tr("Ready"); }
     }
     function renderFoot() {
         var bits = [];
@@ -2360,32 +2468,32 @@
     }
 
     // ---- the store page (C1, C5) ------------------------------------------------------------------
-    function greeting() { var h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
+    function greeting() { var h = new Date().getHours(); return tr(h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'); }
 
     function selCard(x) {
-        if (!x) return '<div class="selcard" id="selcard"><div class="selbody"><div class="eyebrow">Selected</div><div class="selname">Pick an app</div></div></div>';
+        if (!x) return '<div class="selcard" id="selcard"><div class="selbody"><div class="eyebrow">' + tt("Selected") + '</div><div class="selname">' + tt("Pick an app") + '</div></div></div>';
         var st = state(x), b = srcBadge(x);
-        if (st.installed) b += st.update ? badge('b-warn', 'Update to v' + st.latest) : badge('b-ok', 'Installed' + (haveText(st) ? ' · ' + haveText(st) : ''));
-        if (st.installed && st.unknown) b += badge('b-mute', 'v' + st.latest + ' in the catalog');
-        if (!st.installed && isNew(x)) b += badge('b-new', 'New');
-        if (x.variants.length > 1) b += badge('b-mute', x.variants.length + ' variants');
+        if (st.installed) b += st.update ? badge('b-warn', tr("Update to v{0}", st.latest)) : badge('b-ok', haveText(st) ? tr('Installed · {0}', haveText(st)) : tr("Installed"));
+        if (st.installed && st.unknown) b += badge('b-mute', tr('v{0} in the catalog', st.latest));
+        if (!st.installed && isNew(x)) b += badge('b-new', tr("New"));
+        if (x.variants.length > 1) b += badge('b-mute', tr('{0} variants', x.variants.length));
         else if (verOf(x.variants[0]) && !st.installed) b += badge('b-mute', 'v' + verOf(x.variants[0]));
-        if (tooNew(x)) b += badge('b-warn', 'Needs Tizen ' + lowestTizen(x));
+        if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen {0}", lowestTizen(x)));
         if (x.adult) b += badge('b-warn', '18+');
         b += priceBadge(x.price);
-        if (x.needsHead) b += badge('b-mute', 'Phone or PC');
+        if (x.needsHead) b += badge('b-mute', tr("Phone or PC"));
         return '<div class="selcard" id="selcard">' + tile(x, 110)
-            + '<div class="selbody"><div class="eyebrow">Selected</div><div class="selname">' + esc(x.name) + '</div>'
+            + '<div class="selbody"><div class="eyebrow">' + tt("Selected") + '</div><div class="selname">' + esc(x.name) + '</div>'
             + '<div class="seldesc">' + esc(x.description || catName(x.category)) + '</div><div class="badges">' + b + '</div></div>'
-            + '<div class="selok">Press OK<svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg></div></div>';
+            + '<div class="selok">' + tt("Press OK") + '<svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg></div></div>';
     }
 
     // From (#82): one chip per source, when the TV has more than the official catalog.
     function srcChips() {
         if (!sourcesOn()) return '';
-        var list = [['all', 'All sources'], ['official', 'Official']];
+        var list = [['all', tr('All sources')], ['official', tr('Official')]];
         sources.forEach(function (s) { if (s.manifest && s.enabled !== false) list.push([s.repositoryId, s.name || s.repositoryId]); });
-        return '<div class="chips srcchips"><span class="clabel">From</span>' + list.map(function (o) {
+        return '<div class="chips srcchips"><span class="clabel">' + tt("From") + '</span>' + list.map(function (o) {
             return '<span class="chip f' + (srcFilter === o[0] ? ' on' : '') + '" tabindex="0" data-k="src:' + esc(o[0]) + '" data-src="' + esc(o[0]) + '">' + esc(o[1]) + '</span>';
         }).join('') + '</div>';
     }
@@ -2393,7 +2501,7 @@
         return '<div class="card f' + (x.needsHead || tooNew(x) ? ' dim' : '') + '" tabindex="0" data-k="card:' + where + ':' + esc(x.key) + '" data-app="' + esc(x.key) + '">'
             + tile(x, 68) + '<div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(x.description || subline(x)) + '</div><div class="badges">'
             // What the app is, not its version (the Selected strip has that).
-            + cardBadges(x) + (x.variants.length > 1 ? badge('b-mute', x.variants.length + ' variants') : '') + '</div></div>';
+            + cardBadges(x) + (x.variants.length > 1 ? badge('b-mute', tr('{0} variants', x.variants.length)) : '') + '</div></div>';
     }
     // A pinned build's card (#29): the build's own label and state, and OK opens the sheet on it.
     function pinCard(x, i) {
@@ -2408,7 +2516,7 @@
     // holds lines of cards only and moves by whole lines (#126).
     function section(id, title, list, grid, more) {
         return '<div class="sect' + (grid ? ' grid lines' : '') + '">' + (grid ? '' : '<div class="shead"><span class="t">' + esc(title) + '</span><span class="n">' + list.length + '</span>'
-            + (more ? '<span class="link f" tabindex="0" data-k="more:' + id + '" data-chip="' + id + '">Show all ›</span>' : '') + '</div>')
+            + (more ? '<span class="link f" tabindex="0" data-k="more:' + id + '" data-chip="' + id + '">' + tt("Show all ›") + '</span>' : '') + '</div>')
             + '<div class="strip" data-row="' + id + '"><div class="cards">' + list.map(function (x) { return card(x, id); }).join('') + '</div></div></div>';
     }
 
@@ -2529,24 +2637,24 @@
             h += '<div class="welcome"><div class="wmain"><h1>' + esc(problem.title) + '</h1><p>' + esc(problem.text) + '</p>'
                 + (tried.length ? '<div class="hint mono" style="margin-top:18px">' + tried.map(esc).join('<br>') + '</div>' : '')
                 + logBlock()
-                + '<div class="btns" style="margin-top:26px"><button class="btn primary f" data-k="retry" data-act="retry">Try again</button></div></div></div>';
+                + '<div class="btns" style="margin-top:26px"><button class="btn primary f" data-k="retry" data-act="retry">' + tt("Try again") + '</button></div></div></div>';
             pageEl.innerHTML = h; return;
         }
         if (loading) {
-            pageEl.innerHTML = '<div class="welcome"><div class="wmain"><h1>' + greeting() + '</h1><p>Loading the catalog…</p><div class="waiting"><span class="spin"></span>Fetching the signed catalog and checking its signature.</div></div></div>';
+            pageEl.innerHTML = '<div class="welcome"><div class="wmain"><h1>' + esc(greeting()) + '</h1><p>' + tt("Loading the catalog…") + '</p><div class="waiting"><span class="spin"></span>' + tt("Fetching the signed catalog and checking its signature.") + '</div></div></div>';
             return;
         }
         if (!armed()) {
-            var ip = ready && ready.ownIp ? ready.ownIp : 'this TV’s address';
-            h += '<div class="welcome"><div class="wmain"><h1>Welcome. One thing to do first.</h1>'
-                + '<p>TV-Store signs every app it installs with your own certificate, the same one Apps2Samsung uses. Hand it over once from your phone or PC and this TV installs on its own from then on.</p>'
-                + '<div class="steps"><div class="step"><div class="num">1</div><div><b>Open Apps2Samsung</b><span>Version 3.0 or newer, on your phone or PC: the one you installed TV-Store with.</span></div></div>'
-                + '<div class="step"><div class="num">2</div><div><b>Pick this TV, open TV-Store there</b><span>' + esc(device ? device + ' at ' + ip : ip) + '.</span></div></div>'
-                + '<div class="step"><div class="num">3</div><div><b>Press Arm TV-Store</b><span>This screen turns green by itself. Nothing to type here.</span></div></div></div>'
-                + '<div class="waiting"><span class="spin"></span>Waiting for your phone or PC… you can browse the catalog meanwhile.</div></div>'
-                + '<div class="wside"><div class="eyebrow">Developer Mode</div><h2>Host PC IP: this TV</h2>'
-                + '<p>Once armed, set Host PC IP to the TV’s own address, ' + esc(ip) + ', or to 127.0.0.1, in Apps › Developer Mode. TV-Store talks to the TV through that door either way. Arm first: your phone or PC needs it pointing at them until then.</p></div></div>';
-            h += section('all', 'Meanwhile, have a look around', apps, false, false);
+            var ip = ready && ready.ownIp ? ready.ownIp : tr('this TV’s address');
+            h += '<div class="welcome"><div class="wmain"><h1>' + tt("Welcome. One thing to do first.") + '</h1>'
+                + '<p>' + tt('TV-Store signs every app it installs with your own certificate, the same one Apps2Samsung uses. Hand it over once from your phone or PC and this TV installs on its own from then on.') + '</p>'
+                + '<div class="steps"><div class="step"><div class="num">1</div><div><b>' + tt("Open Apps2Samsung") + '</b><span>' + tt("Version 3.0 or newer, on your phone or PC: the one you installed TV-Store with.") + '</span></div></div>'
+                + '<div class="step"><div class="num">2</div><div><b>' + tt("Pick this TV, open TV-Store there") + '</b><span>' + esc(device ? tr('{0} at {1}', device, ip) : ip) + '.</span></div></div>'
+                + '<div class="step"><div class="num">3</div><div><b>' + tt("Press Arm TV-Store") + '</b><span>' + tt("This screen turns green by itself. Nothing to type here.") + '</span></div></div></div>'
+                + '<div class="waiting"><span class="spin"></span>' + tt("Waiting for your phone or PC… you can browse the catalog meanwhile.") + '</div></div>'
+                + '<div class="wside"><div class="eyebrow">' + tt("Developer Mode") + '</div><h2>' + tt("Host PC IP: this TV") + '</h2>'
+                + '<p>' + tt('Once armed, set Host PC IP to the TV’s own address, {0}, or to 127.0.0.1, in Apps › Developer Mode. TV-Store talks to the TV through that door either way. Arm first: your phone or PC needs it pointing at them until then.', ip) + '</p></div></div>';
+            h += section('all', tr('Meanwhile, have a look around'), apps, false, false);
             pageEl.innerHTML = h; return;
         }
 
@@ -2557,12 +2665,17 @@
         var notes = [];
         // A breaking change in the catalog's format is announced 30 days ahead, so an up-to-date
         // TV-Store never sees this; one left behind keeps working on what it understands.
-        if (catalogNewer) notes.push('<div class="notice bad">' + esc('The app catalog uses a newer format (version ' + catalogNewer + ') than this TV-Store understands. Update TV-Store from Apps2Samsung on a phone or PC (On the TV, Update). Until then some apps may be missing or shown wrongly; what it installs is still checked against the signed catalog.') + '</div>');
+        if (catalogNewer) notes.push('<div class="notice bad">' + tt('The app catalog uses a newer format (version {0}) than this TV-Store understands. Update TV-Store from Apps2Samsung on a phone or PC (On the TV, Update). Until then some apps may be missing or shown wrongly; what it installs is still checked against the signed catalog.', catalogNewer) + '</div>');
         movedGroups().forEach(function (g) {
             if (movedSeen.indexOf(g.url) >= 0) return;
-            notes.push('<div class="notice row"><span>' + esc(names(g.apps) + (g.apps.length === 1 ? ' has' : ' have') + ' moved to ' + (g.source ? '\u2018' + g.source.name + '\u2019' : 'the developer\u2019s own repository at ' + g.domain) + '. The official catalog stops updating ' + (g.apps.length === 1 ? 'it' : 'them') + ' soon. ' + (g.source ? 'Take the updates from there to keep getting them.' : 'Add that repository to keep getting updates.')) + '</span>'
-                + '<button class="btn f" data-k="movedadd:' + esc(g.url) + '" data-act="movedadd" data-url="' + esc(g.url) + '" data-fp="' + esc(g.fingerprint) + '" data-name="' + esc(g.apps[0].name) + '">' + (g.source ? 'Take updates from there' : 'Add source') + '</button>'
-                + '<button class="btn f" data-k="movedlater:' + esc(g.url) + '" data-act="movedlater" data-url="' + esc(g.url) + '">Not now</button></div>');
+            // Three sentences, each whole: where it moved, what the catalog does, what to do about it.
+            var one = g.apps.length === 1;
+            var movedTo = g.source
+                ? tr(one ? '{0} has moved to \u2018{1}\u2019.' : '{0} have moved to \u2018{1}\u2019.', names(g.apps), g.source.name)
+                : tr(one ? '{0} has moved to the developer\u2019s own repository at {1}.' : '{0} have moved to the developer\u2019s own repository at {1}.', names(g.apps), g.domain);
+            notes.push('<div class="notice row"><span>' + esc(movedTo + ' ' + tr(one ? 'The official catalog stops updating it soon.' : 'The official catalog stops updating them soon.') + ' ' + tr(g.source ? 'Take the updates from there to keep getting them.' : 'Add that repository to keep getting updates.')) + '</span>'
+                + '<button class="btn f" data-k="movedadd:' + esc(g.url) + '" data-act="movedadd" data-url="' + esc(g.url) + '" data-fp="' + esc(g.fingerprint) + '" data-name="' + esc(g.apps[0].name) + '">' + tt(g.source ? 'Take updates from there' : 'Add source') + '</button>'
+                + '<button class="btn f" data-k="movedlater:' + esc(g.url) + '" data-act="movedlater" data-url="' + esc(g.url) + '">' + tt("Not now") + '</button></div>');
         });
         var lead = !query && notes.length ? notes[0] : '';
 
@@ -2579,13 +2692,13 @@
                 // for its own code when it brings any, and its apps as lines of cards.
                 var mine = plugApps(space);
                 h = '<div class="hero"><div class="greet">' + plugGreet(space) + '</div>' + SEL + '</div>'
-                    + '<div class="chips"><span class="chip f" tabindex="0" data-k="chip:all" data-chip="all">\u2039 Back to TV-Store</span></div>'
+                    + '<div class="chips"><span class="chip f" tabindex="0" data-k="chip:all" data-chip="all">' + tt("‹ Back to TV-Store") + '</span></div>'
                     + (space.script ? '<div class="plugview f" tabindex="0" id="plugview" data-k="plugview" data-act="plugview" style="height:' + (plugFrameOf === space.id && plugFrameTall ? plugFrameTall : space.plugin.view ? space.plugin.view.height : 240) + 'px"></div>' : '')
-                    + shead(space.plugin.heading || 'Apps in ' + space.plugin.name, mine.length) + '<div class="rows vscroll" id="rows">' + section(space.plugin.category, '', mine, true, false);
+                    + shead(space.plugin.heading || tr('Apps in {0}', space.plugin.name), mine.length) + '<div class="rows vscroll" id="rows">' + section(space.plugin.category, '', mine, true, false);
                 if (mine.indexOf(hover) < 0) hover = mine[0] || null;
                 sel = selCard(hover);
             } else {
-            h += '<div class="chips"><span class="chip f' + (chip === 'all' ? ' on' : '') + '" tabindex="0" data-k="chip:all" data-chip="all">All</span>'
+            h += '<div class="chips"><span class="chip f' + (chip === 'all' ? ' on' : '') + '" tabindex="0" data-k="chip:all" data-chip="all">' + tt("All") + '</span>'
                 + cats.map(function (c) { return '<span class="chip f' + (chip === c ? ' on' : '') + '" tabindex="0" data-k="chip:' + c + '" data-chip="' + c + '">' + esc(catName(c)) + '</span>'; }).join('') + '</div>';
             var open = '<div class="rows vscroll" id="rows">';
             h += srcChips();
@@ -2595,16 +2708,16 @@
                 // Hubs: other stores and spaces, each with its own card. Vetro (#102) stands here
                 // while it is on the TV, a plugin (#206) while it is on and the catalog lists its apps.
                 var hubs = (vetro ? 1 : 0) + hubPlugs.length;
-                if (hubs) h += '<div class="sect"><div class="shead"><span class="t">Hubs</span><span class="n">' + hubs + '</span>'
-                    + '<span class="hintline">Other homes for apps, each in its own place</span></div>'
+                if (hubs) h += '<div class="sect"><div class="shead"><span class="t">' + tt("Hubs") + '</span><span class="n">' + hubs + '</span>'
+                    + '<span class="hintline">' + tt("Other homes for apps, each in its own place") + '</span></div>'
                     + '<div class="strip" data-row="hubs"><div class="cards">' + (vetro ? vetroCard() : '') + hubPlugs.map(function (e) { return plugCard(e, plugApps(e).length); }).join('') + '</div></div></div>';
-                if (pinnedNow.length) h += '<div class="sect"><div class="shead"><span class="t">Pinned</span><span class="n">' + pinnedNow.length + '</span>'
-                    + '<span class="hintline">Pin an app from its page, or from On the TV</span></div>'
+                if (pinnedNow.length) h += '<div class="sect"><div class="shead"><span class="t">' + tt("Pinned") + '</span><span class="n">' + pinnedNow.length + '</span>'
+                    + '<span class="hintline">' + tt("Pin an app from its page, or from On the TV") + '</span></div>'
                     + '<div class="strip" data-row="pinned"><div class="cards">' + pinnedNow.map(function (p) { return pinCard(p.app, p.v); }).join('') + '</div></div></div>';
                 // The newest apps, a row of their own before the categories (#178), left out when
                 // the catalog gives no app a date.
                 var fresh = recentlyAdded(apps);
-                if (fresh.length) h += section('recent-added', 'Recently added', fresh, false, false);
+                if (fresh.length) h += section('recent-added', tr('Recently added'), fresh, false, false);
                 cats.forEach(function (c) {
                     var list = apps.filter(function (x) { return x.category === c; });
                     h += section(c, catName(c), list, false, list.length > 6);
@@ -2619,17 +2732,17 @@
             var q = query.toLowerCase();
             var found = apps.filter(function (x) { return x.name.toLowerCase().indexOf(q) >= 0 || (x.description || '').toLowerCase().indexOf(q) >= 0 || (x.author || '').toLowerCase().indexOf(q) >= 0; });
             if (found.length && found.indexOf(hover) < 0) hover = found[0];
-            h += '<div class="hero"><div class="greet"><h1>Search</h1><p>' + esc(found.length ? found.length + (found.length === 1 ? ' app matches' : ' apps match') + ' \u201c' + query + '\u201d, by name, description or developer.' : 'Nothing matches \u201c' + query + '\u201d.') + '</p></div>' + SEL + '</div>'
-                + (found.length ? shead('Results for “' + query + '”', found.length) : '') + '<div class="rows vscroll" id="rows">';
+            h += '<div class="hero"><div class="greet"><h1>' + tt("Search") + '</h1><p>' + esc(found.length ? tr(found.length === 1 ? '{0} app matches \u201c{1}\u201d, by name, description or developer.' : '{0} apps match \u201c{1}\u201d, by name, description or developer.', found.length, query) : tr('Nothing matches \u201c{0}\u201d.', query)) + '</p></div>' + SEL + '</div>'
+                + (found.length ? shead(tr('Results for “{0}”', query), found.length) : '') + '<div class="rows vscroll" id="rows">';
             sel = selCard(found.length ? hover : null);
             // Apps the catalog took out (#87) answer too, after the results, without an install.
             var gq = goneMatches(q);
             h += found.length ? section('search', '', found, true, false)
-                : gq.length ? '' : '<div class="empty">Nothing in the catalog matches “' + esc(query) + '”.</div>';
-            if (gq.length) h += '<div class="sect grid lines"><div class="shead"><span class="t">No longer in the catalog</span><span class="n">' + gq.length + '</span></div>'
+                : gq.length ? '' : '<div class="empty">' + tt('Nothing in the catalog matches “{0}”.', query) + '</div>';
+            if (gq.length) h += '<div class="sect grid lines"><div class="shead"><span class="t">' + tt("No longer in the catalog") + '</span><span class="n">' + gq.length + '</span></div>'
                 + '<div class="strip"><div class="cards">' + gq.map(goneCard).join('') + '</div></div></div>';
         }
-        if (!apps.length) h += srcFilter !== 'all' && !query ? '<div class="empty">' + esc(sourceName(srcFilter) + ' has no apps to show here.') + '</div>' : '<div class="empty">No apps to show. The gear at the top has the Settings.</div>';
+        if (!apps.length) h += srcFilter !== 'all' && !query ? '<div class="empty">' + tt('{0} has no apps to show here.', sourceName(srcFilter)) + '</div>' : '<div class="empty">' + tt("No apps to show. The gear at the top has the Settings.") + '</div>';
         // Room after the last row, so it can stand where every other row stands.
         h += (!query && chip === 'all' ? '<div class="rowsend"></div>' : '') + '</div>';
         // Nothing but the app under the focus differs from what the page shows: the page stays as
@@ -2647,7 +2760,7 @@
 
     function goneCard(g) {
         return '<div class="card f dim" tabindex="0" data-k="card:gone:' + esc(g.key) + '" data-gone="' + esc(g.key) + '">'
-            + tile(g, 68) + '<div class="nm">' + esc(g.name) + '</div><div class="mt">' + esc(g.pkg ? 'On this TV' : catName(g.category)) + '</div><div class="badges">' + badge('b-warn', 'Removed') + '</div></div>';
+            + tile(g, 68) + '<div class="nm">' + esc(g.name) + '</div><div class="mt">' + esc(g.pkg ? tr('On this TV') : catName(g.category)) + '</div><div class="badges">' + badge('b-warn', tr("Removed")) + '</div></div>';
     }
 
     // ---- the TV's own list of its apps, and removing one (#142) -------------------------------------
@@ -2663,7 +2776,7 @@
         tvAppsAsking = true;
         xhr('GET', '/tvapps', null, function (err, res) {
             tvAppsAsking = false; tvAppsAt = Date.now();
-            if (err || !res || !res.ok || !Array.isArray(res.apps)) tvAppsError = err ? err.message : (res && res.error) || 'the service sent no list';
+            if (err || !res || !res.ok || !Array.isArray(res.apps)) tvAppsError = err ? err.message : (res && res.error) || tr('the service sent no list');
             else { tvApps = res.apps; tvAppsError = null; }
             if (view !== 'tv' || sheet) return;
             var at = document.activeElement && document.activeElement.getAttribute('data-k');
@@ -2714,18 +2827,18 @@
     function otherRow(o) {
         return '<div class="lrow f" tabindex="0" data-k="tv:' + esc(o.key) + '" data-tvapp="' + esc(o.key) + '">' + tile(o, 66)
             + '<div class="txt"><div class="nm">' + esc(o.name) + '</div><div class="mt">' + esc([o.version ? 'v' + o.version : '', sizeText(o.size)].filter(Boolean).join(' · ') || o.id) + '</div></div>'
-            + (o.unlisted ? badge('b-mute', 'Not in the TV\u2019s list') : o.removable ? '' : badge('b-mute', 'Built in')) + CHEV + '</div>';
+            + (o.unlisted ? badge('b-mute', tr("Not in the TV’s list")) : o.removable ? '' : badge('b-mute', tr("Built in"))) + CHEV + '</div>';
     }
     function otherPanel(o) {
         return '<div class="panel" id="tvpanel"><div class="phead">' + tile(o, 96) + '<div style="min-width:0"><div class="nm">' + esc(o.name) + '</div><div class="mt">' + esc(o.id) + '</div></div></div>'
             + '<div class="table kv" style="margin-top:0">'
-            + (o.version ? '<div class="trow"><span class="k">Installed</span><span class="v">v' + esc(o.version) + '</span></div>' : '')
-            + (sizeText(o.size) ? '<div class="trow"><span class="k">Size</span><span class="v">' + sizeText(o.size) + '</span></div>' : '')
-            + (o.installed ? '<div class="trow"><span class="k">On this TV since</span><span class="v">' + esc(o.installed.slice(0, 10)) + '</span></div>' : '')
-            + '<div class="trow"><span class="k">In the catalog</span><span class="v">No</span></div></div>'
-            + '<div class="btns" style="margin-top:18px">' + (o.appId ? '<button class="btn f" data-k="tvappopen" data-act="tvappopen">Open</button>' : '')
-            + '<button class="btn grow danger f" data-k="tvremove" data-act="tvremove">Uninstall</button></div>'
-            + '<div class="hint" style="text-align:left">' + esc(o.unlisted ? o.name + ' is installed, but the TV\u2019s own app list does not have it, so the TV\u2019s home screen and Apps menu do not show it. It opens from here. If it was put on a USB drive, the TV hides it while it does not see that drive: plug the drive in and restart the TV. Installing the app again also puts it back in the TV\u2019s list.' : o.removable ? o.name + ' is not in the catalog, so TV-Store cannot install it again.' : 'The TV lists ' + o.name + ' as one of its own apps. It may not let it go.') + '</div></div>';
+            + (o.version ? '<div class="trow"><span class="k">' + tt("Installed") + '</span><span class="v">v' + esc(o.version) + '</span></div>' : '')
+            + (sizeText(o.size) ? '<div class="trow"><span class="k">' + tt("Size") + '</span><span class="v">' + sizeText(o.size) + '</span></div>' : '')
+            + (o.installed ? '<div class="trow"><span class="k">' + tt("On this TV since") + '</span><span class="v">' + esc(o.installed.slice(0, 10)) + '</span></div>' : '')
+            + '<div class="trow"><span class="k">' + tt("In the catalog") + '</span><span class="v">' + tt('No') + '</span></div></div>'
+            + '<div class="btns" style="margin-top:18px">' + (o.appId ? '<button class="btn f" data-k="tvappopen" data-act="tvappopen">' + tt("Open") + '</button>' : '')
+            + '<button class="btn grow danger f" data-k="tvremove" data-act="tvremove">' + tt("Uninstall") + '</button></div>'
+            + '<div class="hint" style="text-align:left">' + tt(o.unlisted ? '{0} is installed, but the TV\u2019s own app list does not have it, so the TV\u2019s home screen and Apps menu do not show it. It opens from here. If it was put on a USB drive, the TV hides it while it does not see that drive: plug the drive in and restart the TV. Installing the app again also puts it back in the TV\u2019s list.' : o.removable ? '{0} is not in the catalog, so TV-Store cannot install it again.' : 'The TV lists {0} as one of its own apps. It may not let it go.', o.name) + '</div></div>';
     }
     // What Uninstall on the On the TV page is about: the selected row, whichever kind it is.
     function removeTarget() {
@@ -2744,22 +2857,22 @@
     function removeHtml() {
         var t = sheet.target, st = sheet.state;
         var h = '<div class="shd">' + tile(t.tile, 88, t.icon) + '<div style="min-width:0"><div class="nm">' + esc(t.name) + '</div><div class="mt">' + esc(t.id + (sizeText(t.size) ? ' · ' + sizeText(t.size) : '')) + '</div></div></div>';
-        if (st === 'busy') return h + '<div class="waiting"><span class="spin"></span>' + esc('Removing ' + t.name + ' from this TV…') + '</div><div class="sfoot"><div class="hint">This takes a few seconds.</div></div>';
-        if (st === 'done') return h + '<div class="notice info">' + esc(t.name + (sheet.already ? ' was no longer on this TV.' : ' is off this TV.') + (!sheet.already && sizeText(t.size) ? ' That frees ' + sizeText(t.size) + '.' : '')
-            + (t.unlisted ? ' Install it again and the TV\u2019s home screen and Apps menu show it.' : '')) + '</div>'
-            + '<div class="sfoot"><div class="btns">' + (t.unlisted ? '<button class="btn primary grow f" data-k="removeagain" data-act="removeagain" data-default>Install again</button><button class="btn f" data-k="close" data-act="close">Back</button>' : '<button class="btn grow f" data-k="close" data-act="close" data-default>Back</button>') + '</div><div class="hint">RETURN goes back.</div></div>';
+        if (st === 'busy') return h + '<div class="waiting"><span class="spin"></span>' + tt('Removing {0} from this TV…', t.name) + '</div><div class="sfoot"><div class="hint">' + tt("This takes a few seconds.") + '</div></div>';
+        if (st === 'done') return h + '<div class="notice info">' + esc(tr(sheet.already ? '{0} was no longer on this TV.' : '{0} is off this TV.', t.name) + (!sheet.already && sizeText(t.size) ? ' ' + tr('That frees {0}.', sizeText(t.size)) : '')
+            + (t.unlisted ? ' ' + tr('Install it again and the TV\u2019s home screen and Apps menu show it.') : '')) + '</div>'
+            + '<div class="sfoot"><div class="btns">' + (t.unlisted ? '<button class="btn primary grow f" data-k="removeagain" data-act="removeagain" data-default>' + tt("Install again") + '</button><button class="btn f" data-k="close" data-act="close">' + tt("Back") + '</button>' : '<button class="btn grow f" data-k="close" data-act="close" data-default>' + tt("Back") + '</button>') + '</div><div class="hint">' + tt("RETURN goes back.") + '</div></div>';
         // Code 132: the TV's app service has no record of the app, so nothing was removed, and an
         // install is what writes the record (the same in the 2018, 2019 and 2020 firmware). Said in
         // two sentences with the install as the way on, for a catalog app, which TV-Store can
         // install; the TV's whole answer is in the log.
-        if (st === 'failed' && t.unlisted && /Code 132\b/.test(sheet.error || '')) return h + '<div class="sdesc">' + esc('The TV could not remove ' + t.name + '.') + '</div><div class="notice">' + esc('Its own app list does not have this app, so it has nothing to remove. Install ' + t.name + ' again first: that puts it in the list, and after that it can be removed.') + '</div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="removeagain" data-act="removeagain" data-default>Install again</button><button class="btn f" data-k="removeyes" data-act="removeyes">Try again</button><button class="btn f" data-k="close" data-act="close">Cancel</button></div><div class="hint">Code 132. The TV\u2019s full answer is in the TV-Store log.</div></div>';
-        h += '<div class="sdesc">' + esc('Uninstall ' + t.name + ' from this TV? The app goes, with everything it keeps on the TV: sign-ins, settings and downloads.') + '</div>';
-        if (!t.removable) h += '<div class="notice">' + esc('The TV lists ' + t.name + ' as one of its own apps. It may refuse to remove it. If it does remove it, TV-Store cannot put it back: it would have to come from the TV\u2019s own Apps store again.') + '</div>';
-        else h += '<div class="notice info">' + esc(t.back ? 'You can install it again from the store.' : t.name + ' is not in the catalog, so TV-Store cannot install it again.') + '</div>';
+        if (st === 'failed' && t.unlisted && /Code 132\b/.test(sheet.error || '')) return h + '<div class="sdesc">' + tt('The TV could not remove {0}.', t.name) + '</div><div class="notice">' + tt('Its own app list does not have this app, so it has nothing to remove. Install {0} again first: that puts it in the list, and after that it can be removed.', t.name) + '</div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="removeagain" data-act="removeagain" data-default>' + tt("Install again") + '</button><button class="btn f" data-k="removeyes" data-act="removeyes">' + tt("Try again") + '</button><button class="btn f" data-k="close" data-act="close">' + tt("Cancel") + '</button></div><div class="hint">' + tt('Code 132. The TV\u2019s full answer is in the TV-Store log.') + '</div></div>';
+        h += '<div class="sdesc">' + tt('Uninstall {0} from this TV? The app goes, with everything it keeps on the TV: sign-ins, settings and downloads.', t.name) + '</div>';
+        if (!t.removable) h += '<div class="notice">' + tt('The TV lists {0} as one of its own apps. It may refuse to remove it. If it does remove it, TV-Store cannot put it back: it would have to come from the TV\u2019s own Apps store again.', t.name) + '</div>';
+        else h += '<div class="notice info">' + tt(t.back ? 'You can install it again from the store.' : '{0} is not in the catalog, so TV-Store cannot install it again.', t.name) + '</div>';
         if (st === 'failed') h += '<div class="notice bad">' + esc(sheet.error) + '</div>';
-        return h + '<div class="sfoot"><div class="btns"><button class="btn grow danger f" data-k="removeyes" data-act="removeyes">' + (st === 'failed' ? 'Try again' : 'Uninstall') + '</button>'
-            + '<button class="btn f" data-k="close" data-act="close" data-default>Cancel</button></div><div class="hint">RETURN goes back without removing anything.</div></div>';
+        return h + '<div class="sfoot"><div class="btns"><button class="btn grow danger f" data-k="removeyes" data-act="removeyes">' + tt(st === 'failed' ? 'Try again' : 'Uninstall') + '</button>'
+            + '<button class="btn f" data-k="close" data-act="close" data-default>' + tt("Cancel") + '</button></div><div class="hint">' + tt("RETURN goes back without removing anything.") + '</div></div>';
     }
     function askRemove() {
         var t = removeTarget();
@@ -2768,7 +2881,7 @@
     function doRemove() {
         var me = sheet;
         if (!me || me.mode !== 'remove' || me.state === 'busy') return;
-        if (job && job.running) { me.state = 'failed'; me.error = 'TV-Store is installing ' + job.app.name + ' right now. Try again when that is done.'; renderSheet(); focusKey('close'); return; }
+        if (job && job.running) { me.state = 'failed'; me.error = tr('TV-Store is installing {0} right now. Try again when that is done.', job.app.name); renderSheet(); focusKey('close'); return; }
         me.state = 'busy'; renderSheet();
         // The token fresh from the service's folder, as before an upload's install: a service that
         // started again has a new one.
@@ -2777,8 +2890,8 @@
                 var ok = !err && res && res.ok;
                 me.state = ok ? 'done' : 'failed';
                 me.already = !!(ok && res.result && res.result.already);
-                me.error = ok ? null : err ? err.message : (res && res.error) || 'the service gave no reason';
-                if (!ok && res && res.code === 'NO_TOKEN') me.error = 'TV-Store\u2019s screen could not show its service that it is the one asking' + (uploadTokenError ? ' (' + uploadTokenError + ')' : '') + '. Close TV-Store, open it again and try once more.';
+                me.error = ok ? null : err ? err.message : (res && res.error) || tr('the service gave no reason');
+                if (!ok && res && res.code === 'NO_TOKEN') me.error = tr(uploadTokenError ? 'TV-Store\u2019s screen could not show its service that it is the one asking ({0}). Close TV-Store, open it again and try once more.' : 'TV-Store\u2019s screen could not show its service that it is the one asking. Close TV-Store, open it again and try once more.', uploadTokenError);
                 // What the platform lists now, and the TV's own list again: the row goes.
                 readInstalled(function (map) {
                     setInstalled(map);
@@ -2787,7 +2900,7 @@
                     if (ok) { tvSel = null; tvSelAuto = true; returnFocus = null; }
                     renderHeader(); pushStore();
                     if (sheet === me) { renderSheet(true); if (!ok) focusKey('removeagain') || focusKey('close'); }
-                    else { toast(ok ? me.target.name + ' is off this TV.' : 'Could not remove ' + me.target.name + ': ' + me.error); if (!sheet) { renderPage(); focusFirst(); } }
+                    else { toast(ok ? tr('{0} is off this TV.', me.target.name) : tr('Could not remove {0}: {1}', me.target.name, me.error)); if (!sheet) { renderPage(); focusFirst(); } }
                     loadTvApps(true);
                 });
             }, null, 120000);
@@ -2797,28 +2910,28 @@
     // ---- On the TV (C6) -----------------------------------------------------------------------------
     function goneRow(g) {
         return '<div class="lrow f" tabindex="0" data-k="tv:' + esc(g.key) + '" data-gone="' + esc(g.key) + '">' + tile(g, 66)
-            + '<div class="txt"><div class="nm">' + esc(g.name) + '</div><div class="mt">' + esc((installed[g.pkg] ? 'v' + installed[g.pkg] + ' · ' : '') + 'no more updates') + '</div></div>'
-            + badge('b-warn', 'Removed') + CHEV + '</div>';
+            + '<div class="txt"><div class="nm">' + esc(g.name) + '</div><div class="mt">' + esc(installed[g.pkg] ? tr('v{0} · no more updates', installed[g.pkg]) : tr('no more updates')) + '</div></div>'
+            + badge('b-warn', tr("Removed")) + CHEV + '</div>';
     }
     function gonePanel(g) {
         var h = '<div class="panel" id="tvpanel"><div class="phead">' + tile(g, 96) + '<div style="min-width:0"><div class="nm">' + esc(g.name) + '</div><div class="mt">' + esc(catName(g.category) + (g.appId ? ' · ' + g.appId : '')) + '</div></div></div>'
-            + '<div class="table kv" style="margin-top:0"><div class="trow"><span class="k">Installed</span><span class="v">' + esc(installed[g.pkg] ? 'v' + installed[g.pkg] : 'Yes') + '</span></div>'
-            + '<div class="trow"><span class="k">In the catalog</span><span class="v" style="color:#F0A020">' + esc(g.since ? 'Removed on ' + g.since : 'Removed') + '</span></div></div>'
-            + '<div class="btns" style="margin-top:18px"><button class="btn grow f" data-k="gonesheet" data-act="gonesheet">Details</button>'
-            + (g.appId ? '<button class="btn f" data-k="goneopen" data-act="goneopen">Open</button>' : '')
-            + (g.pkg ? '<button class="btn danger f" data-k="tvremove" data-act="tvremove">Uninstall</button>' : '') + '</div>'
+            + '<div class="table kv" style="margin-top:0"><div class="trow"><span class="k">' + tt("Installed") + '</span><span class="v">' + esc(installed[g.pkg] ? 'v' + installed[g.pkg] : tr('Yes')) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("In the catalog") + '</span><span class="v" style="color:#F0A020">' + esc(g.since ? tr('Removed on {0}', g.since) : tr('Removed')) + '</span></div></div>'
+            + '<div class="btns" style="margin-top:18px"><button class="btn grow f" data-k="gonesheet" data-act="gonesheet">' + tt("Details") + '</button>'
+            + (g.appId ? '<button class="btn f" data-k="goneopen" data-act="goneopen">' + tt("Open") + '</button>' : '')
+            + (g.pkg ? '<button class="btn danger f" data-k="tvremove" data-act="tvremove">' + tt("Uninstall") + '</button>' : '') + '</div>'
             + '<div class="hint" style="text-align:left">' + esc(removedWhy(g)) + '</div>';
         return h + '</div>';
     }
     function goneHtml() {
         var g = sheet.entry;
-        var h = '<div class="shd">' + tile(g, 88) + '<div style="min-width:0"><div class="nm">' + esc(g.name) + '</div><div class="mt">' + esc(catName(g.category) + (g.since ? ' · removed from the catalog on ' + g.since : ' · removed from the catalog')) + '</div></div></div>';
-        h += '<div class="badges">' + badge('b-warn', 'Removed') + (g.pkg ? badge('b-ok', 'On this TV' + (installed[g.pkg] ? ' · v' + installed[g.pkg] : '')) : '') + '</div>';
+        var h = '<div class="shd">' + tile(g, 88) + '<div style="min-width:0"><div class="nm">' + esc(g.name) + '</div><div class="mt">' + esc(catName(g.category) + ' · ' + (g.since ? tr('removed from the catalog on {0}', g.since) : tr('removed from the catalog'))) + '</div></div></div>';
+        h += '<div class="badges">' + badge('b-warn', tr("Removed")) + (g.pkg ? badge('b-ok', installed[g.pkg] ? tr('On this TV · v{0}', installed[g.pkg]) : tr('On this TV')) : '') + '</div>';
         h += '<div class="notice">' + esc(removedWhy(g)) + '</div>';
         if (g.note) h += '<div class="sdesc">' + esc(g.note) + '</div>';
-        if (g.pkg) h += '<div class="notice info">' + esc(REMOVED_KEEPS) + '</div>';
-        h += '<div class="sfoot"><div class="btns">' + (g.appId ? '<button class="btn primary grow f" data-k="goneopen" data-act="goneopen" data-default>Open</button><button class="btn f" data-k="close" data-act="close">Back</button>'
-            : '<button class="btn grow f" data-k="close" data-act="close" data-default>Back</button>') + '</div><div class="hint">RETURN goes back.</div></div>';
+        if (g.pkg) h += '<div class="notice info">' + esc(tr(REMOVED_KEEPS)) + '</div>';
+        h += '<div class="sfoot"><div class="btns">' + (g.appId ? '<button class="btn primary grow f" data-k="goneopen" data-act="goneopen" data-default>' + tt("Open") + '</button><button class="btn f" data-k="close" data-act="close">' + tt("Back") + '</button>'
+            : '<button class="btn grow f" data-k="close" data-act="close" data-default>' + tt("Back") + '</button>') + '</div><div class="hint">' + tt("RETURN goes back.") + '</div></div>';
         return h;
     }
     // A catalog app that is installed while the TV's own list, which was read, does not have it: the
@@ -2826,13 +2939,14 @@
     function notListed(x) { if (isSelf(x) || !tvApps || tvAppsError) return false; var p = tvPkg(x.variants[state(x).variant]); return !!p && !tvAppOf(p); }
     function tvRow(x) {
         var st = state(x), v = x.variants[st.variant];
-        var inCat = ' in ' + (x.source === 'official' ? 'the catalog' : x.sourceName);
+        var official = x.source === 'official';
         // An update of an app with several builds says which it is (Apps2Samsung#1252): in a group it can be a fork's.
         var which = x.variants.length > 1 ? (st.known ? v.label : st.owner) : '';
-        var mt = st.update ? 'v' + st.version + ' installed · v' + st.latest + inCat + (which ? ' (' + which + ')' : '') : (st.unknown ? 'Version not known · v' + st.latest + inCat : 'v' + (st.version || v.version)) + (x.variants.length > 1 ? ' · ' + (st.known ? v.label : 'variant not known') : '') + (sourcesOn() ? ' · ' + x.sourceName : '');
+        var mt = st.update ? tr(official ? 'v{0} installed · v{1} in the catalog' : 'v{0} installed · v{1} in {2}', st.version, st.latest, x.sourceName) + (which ? ' (' + which + ')' : '')
+            : (st.unknown ? tr(official ? 'Version not known · v{0} in the catalog' : 'Version not known · v{0} in {1}', st.latest, x.sourceName) : 'v' + (st.version || v.version)) + (x.variants.length > 1 ? ' · ' + (st.known ? v.label : tr('variant not known')) : '') + (sourcesOn() ? ' · ' + x.sourceName : '');
         return '<div class="lrow f" tabindex="0" data-k="tv:' + esc(x.key) + '" data-app="' + esc(x.key) + '">' + tile(x, 66, v.icon)
             + '<div class="txt"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(mt) + '</div></div>'
-            + (isPinned(x, st.variant) ? badge('b-pin', 'Pinned') : '') + (notListed(x) ? badge('b-warn', 'Not in the TV\u2019s list') : st.update ? badge('b-warn', 'Update') : st.unknown ? badge('b-mute', 'Version not known') : badge('b-ok', 'Up to date')) + CHEV + '</div>';
+            + (isPinned(x, st.variant) ? badge('b-pin', tr("Pinned")) : '') + (notListed(x) ? badge('b-warn', tr("Not in the TV’s list")) : st.update ? badge('b-warn', tr("Update")) : st.unknown ? badge('b-mute', tr("Version not known")) : badge('b-ok', tr("Up to date"))) + CHEV + '</div>';
     }
 
     // What the page lists besides the catalog's apps, as it was last built: focus() looks a row up
@@ -2863,31 +2977,32 @@
         if (tvSelAuto && unl.length && unl.indexOf(tvSel) < 0) tvSel = null;
         if (!tvSel || (!tvSel.gone && !tvSel.other && all.indexOf(tvSel) < 0)) { tvSelAuto = true; tvSel = unl[0] || ups[0] || ok[0] || gone[0] || mine[0] || builtIn[0] || null; }
         var found = all.length + gone.length + other.length;
-        var h = '<div class="tvtop"><div><h1>On the TV</h1><p>' + (q
-            ? esc(found ? found + (found === 1 ? ' app on this TV matches' : ' apps on this TV match') + ' \u201c' + query + '\u201d. RETURN shows them all again.' : 'Nothing on this TV matches \u201c' + query + '\u201d.')
-            : (all.length
-                ? all.length + (all.length === 1 ? ' catalog app is' : ' catalog apps are') + ' on this TV. ' + (ups.length ? (ups.length === 1 ? 'One has' : ups.length + ' have') + ' a newer version in the catalog.' : 'All up to date.')
-                : 'No apps from the catalog on this TV yet.') + (gone.length ? ' ' + (gone.length === 1 ? 'One app here was' : gone.length + ' apps here were') + ' removed from the catalog.' : '')
-              + (other.length ? ' ' + (other.length === 1 ? 'One other app is' : other.length + ' other apps are') + ' listed below.' : '')) + '</p></div>';
+        var h = '<div class="tvtop"><div><h1>' + tt("On the TV") + '</h1><p>' + (q
+            ? esc(found ? tr(found === 1 ? '{0} app on this TV matches \u201c{1}\u201d. RETURN shows them all again.' : '{0} apps on this TV match \u201c{1}\u201d. RETURN shows them all again.', found, query) : tr('Nothing on this TV matches \u201c{0}\u201d.', query))
+            // Up to four sentences, each whole: the catalog's apps, their updates, the removed ones, the others.
+            : esc((all.length
+                ? tr(all.length === 1 ? '{0} catalog app is on this TV.' : '{0} catalog apps are on this TV.', all.length) + ' ' + (ups.length ? tr(ups.length === 1 ? 'One has a newer version in the catalog.' : '{0} have a newer version in the catalog.', ups.length) : tr('All up to date.'))
+                : tr('No apps from the catalog on this TV yet.')) + (gone.length ? ' ' + tr(gone.length === 1 ? 'One app here was removed from the catalog.' : '{0} apps here were removed from the catalog.', gone.length) : '')
+              + (other.length ? ' ' + tr(other.length === 1 ? 'One other app is listed below.' : '{0} other apps are listed below.', other.length) : ''))) + '</p></div>';
         // Not while searching: Update all is about every update, not about the ones the search shows.
-        if (doable.length && armed() && !q) h += '<button class="btn primary f" data-k="updall" data-act="updall">' + (doable.length === 1 ? 'Update ' + esc(doable[0].name) : doable.length === 2 ? 'Update both' : 'Update all ' + doable.length) + '</button>';
+        if (doable.length && armed() && !q) h += '<button class="btn primary f" data-k="updall" data-act="updall">' + (doable.length === 1 ? tt('Update {0}', doable[0].name) : doable.length === 2 ? tt('Update both') : tt('Update all {0}', doable.length)) + '</button>';
         h += '</div>';
         // The TV's own list could not be read: the catalog's apps still show, from what the platform lists.
         // Above the list (#126): at its end the note stood below the last app, where nothing takes
         // the focus, so with more apps than fit it was cut off by the bottom of the screen and the
         // reason at its end could not be read.
-        var listNote = tvAppsError ? '<div class="notice">' + esc('The TV\u2019s own list of apps could not be read, so the apps that are not in the catalog do not show here. ' + tvAppsError) + '</div>' : '';
+        var listNote = tvAppsError ? '<div class="notice">' + esc(tr('The TV\u2019s own list of apps could not be read, so the apps that are not in the catalog do not show here.') + ' ' + tvAppsError) + '</div>' : '';
         h += listNote;
-        if (!found) { tvHtml = null; pageEl.innerHTML = h + '<div class="empty">' + (q ? 'RETURN shows every app on this TV again.' : 'Install something from the store and it shows up here, with its updates.') + '</div>'; return; }
+        if (!found) { tvHtml = null; pageEl.innerHTML = h + '<div class="empty">' + tt(q ? 'RETURN shows every app on this TV again.' : 'Install something from the store and it shows up here, with its updates.') + '</div>'; return; }
         h += '<div class="tvcols"><div class="tvlist vscroll">';
-        if (unl.length) h += '<div class="glabel warn">Not in the TV\u2019s list<span class="n">' + unl.length + '</span></div><div class="group">' + unl.map(tvRow).join('') + '</div>';
-        if (ups.length) h += '<div class="glabel warn">Updates<span class="n">' + ups.length + '</span></div><div class="group">' + ups.map(tvRow).join('') + '</div>';
-        if (ok.length) h += '<div class="glabel">Up to date<span class="n">' + ok.length + '</span></div><div class="group">' + ok.map(tvRow).join('') + '</div>';
-        if (gone.length) h += '<div class="glabel warn">Removed from the catalog<span class="n">' + gone.length + '</span></div><div class="group">' + gone.map(goneRow).join('') + '</div>';
-        if (mine.length) h += '<div class="glabel">Other apps<span class="n">' + mine.length + '</span></div><div class="group">' + mine.map(otherRow).join('') + '</div>';
-        if (builtIn.length) h += '<div class="glabel">Built into the TV<span class="n">' + builtIn.length + '</span></div><div class="group">' + builtIn.map(otherRow).join('') + '</div>';
+        if (unl.length) h += '<div class="glabel warn">' + tt("Not in the TV’s list") + '<span class="n">' + unl.length + '</span></div><div class="group">' + unl.map(tvRow).join('') + '</div>';
+        if (ups.length) h += '<div class="glabel warn">' + tt("Updates") + '<span class="n">' + ups.length + '</span></div><div class="group">' + ups.map(tvRow).join('') + '</div>';
+        if (ok.length) h += '<div class="glabel">' + tt("Up to date") + '<span class="n">' + ok.length + '</span></div><div class="group">' + ok.map(tvRow).join('') + '</div>';
+        if (gone.length) h += '<div class="glabel warn">' + tt("Removed from the catalog") + '<span class="n">' + gone.length + '</span></div><div class="group">' + gone.map(goneRow).join('') + '</div>';
+        if (mine.length) h += '<div class="glabel">' + tt("Other apps") + '<span class="n">' + mine.length + '</span></div><div class="group">' + mine.map(otherRow).join('') + '</div>';
+        if (builtIn.length) h += '<div class="glabel">' + tt("Built into the TV") + '<span class="n">' + builtIn.length + '</span></div><div class="group">' + builtIn.map(otherRow).join('') + '</div>';
         var panel = tvPanel(tvSel);
-        h += '</div><div class="tvpanel"><div class="glabel">Selected</div>' + PANEL + '</div></div>';
+        h += '</div><div class="tvpanel"><div class="glabel">' + tt("Selected") + '</div>' + PANEL + '</div></div>';
         // Nothing but the selected app's panel differs from what the page shows: the page stays as
         // it is, like the store (#126). Built again for every sheet that closed, the list drew
         // every icon anew.
@@ -2909,28 +3024,28 @@
         if (x.other) return otherPanel(x);
         var st = state(x), v = x.variants[st.variant];
         var h = '<div class="panel" id="tvpanel"><div class="phead">' + tile(x, 96, v.icon) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(catName(x.category) + (v.appId ? ' · ' + v.appId : '')) + '</div></div></div>'
-            + '<div class="table kv" style="margin-top:0"><div class="trow"><span class="k">Installed</span><span class="v">' + esc(st.unknown ? 'Not known' : 'v' + st.version) + '</span></div>'
-            + (sourcesOn() ? '<div class="trow"><span class="k">Source</span><span class="v">' + esc(x.sourceName) + '</span></div>' : '')
-            + '<div class="trow"><span class="k">' + (x.source === 'official' ? 'In the catalog' : 'In ' + esc(x.sourceName)) + '</span><span class="v"' + (st.update ? ' style="color:#F0A020"' : '') + '>v' + esc(st.latest || v.version) + '</span></div>'
-            + (notListed(x) ? '<div class="trow"><span class="k">In the TV\u2019s own list</span><span class="v" style="color:#F0A020">No</span></div>' : '') + (x.variants.length > 1 ? '<div class="trow"><span class="k">Variant</span><span class="v">' + esc(st.known ? v.label + (st.byPin ? ' · pinned' : '') : 'Not known: the builds share one package') + '</span></div>' : '') + '</div>'
+            + '<div class="table kv" style="margin-top:0"><div class="trow"><span class="k">' + tt("Installed") + '</span><span class="v">' + esc(st.unknown ? tr('Not known') : 'v' + st.version) + '</span></div>'
+            + (sourcesOn() ? '<div class="trow"><span class="k">' + tt("Source") + '</span><span class="v">' + esc(x.sourceName) + '</span></div>' : '')
+            + '<div class="trow"><span class="k">' + (x.source === 'official' ? tt('In the catalog') : tt('In {0}', x.sourceName)) + '</span><span class="v"' + (st.update ? ' style="color:#F0A020"' : '') + '>v' + esc(st.latest || v.version) + '</span></div>'
+            + (notListed(x) ? '<div class="trow"><span class="k">' + tt("In the TV’s own list") + '</span><span class="v" style="color:#F0A020">' + tt('No') + '</span></div>' : '') + (x.variants.length > 1 ? '<div class="trow"><span class="k">' + tt("Variant") + '</span><span class="v">' + esc(st.known ? (st.byPin ? tr('{0} · pinned', v.label) : v.label) : tr('Not known: the builds share one package')) + '</span></div>' : '') + '</div>'
             + '<div class="btns" style="margin-top:18px">';
-        if (st.update && st.known && !v.needsHead && fits(v) && (!isSelf(x) || selfCan(x)) && armed() && !signPlan(v).missing && !settingsBlock(x, v, st)) h += '<button class="btn primary grow f" data-k="tvupd" data-act="tvupd">Update</button>';
-        else if (notListed(x)) h += '<button class="btn primary grow f" data-k="tvsheet" data-act="tvsheet">Install again</button>';
-        else h += '<button class="btn grow f" data-k="tvsheet" data-act="tvsheet">Details</button>';
-        if (v.appId) h += '<button class="btn f" data-k="tvopen" data-act="tvopen">Open</button>';
+        if (st.update && st.known && !v.needsHead && fits(v) && (!isSelf(x) || selfCan(x)) && armed() && !signPlan(v).missing && !settingsBlock(x, v, st)) h += '<button class="btn primary grow f" data-k="tvupd" data-act="tvupd">' + tt("Update") + '</button>';
+        else if (notListed(x)) h += '<button class="btn primary grow f" data-k="tvsheet" data-act="tvsheet">' + tt("Install again") + '</button>';
+        else h += '<button class="btn grow f" data-k="tvsheet" data-act="tvsheet">' + tt("Details") + '</button>';
+        if (v.appId) h += '<button class="btn f" data-k="tvopen" data-act="tvopen">' + tt("Open") + '</button>';
         // Pin (#102): the build on the TV goes to the Pinned row on the home screen too.
-        h += '<button class="btn f" data-k="tvpin" data-act="tvpin">' + (isPinned(x, st.variant) ? 'Unpin' : 'Pin') + '</button>';
+        h += '<button class="btn f" data-k="tvpin" data-act="tvpin">' + (isPinned(x, st.variant) ? tt("Unpin") : tt("Pin")) + '</button>';
         // Uninstall (#142). Not TV-Store itself: the service doing it would go with the app.
-        if (!isSelf(x)) h += '<button class="btn danger f" data-k="tvremove" data-act="tvremove">Uninstall</button>';
+        if (!isSelf(x)) h += '<button class="btn danger f" data-k="tvremove" data-act="tvremove">' + tt("Uninstall") + '</button>';
         h += '</div>';
         var mvp = movedInfo(x);
-        if (notListed(x)) h += '<div class="notice" style="margin:16px 0 0">' + esc(x.name + ' is installed, but the TV\u2019s home screen and Apps menu do not show it. Install it again to put it back there. Until then it opens from here.') + '</div>';
-        else if (mvp && !mvp.done) h += '<div class="hint" style="text-align:left">' + esc(x.name + ' moved to ' + (mvp.source ? '\u2018' + mvp.source.name + '\u2019' : mvp.domain) + '. Open Details to keep getting its updates.') + '</div>';
-        else if (st.update && isSelf(x)) h += '<div class="hint" style="text-align:left">' + esc(selfCan(x) ? SELF_TRY : SELF_HOW) + '</div>';
-        else if (st.update && v.needsHead) h += '<div class="hint" style="text-align:left">' + esc(x.name + ' ' + v.needsHead + ': update it with Apps2Samsung on a phone or PC.') + '</div>';
-        else if (st.update && settingsBlock(x, v, st)) h += '<div class="hint" style="text-align:left">' + esc(settingsBlock(x, v, st) + ' Open Details for how to fill them in.') + '</div>';
-        else if (!st.known && x.variants.length > 1) h += '<div class="hint" style="text-align:left">' + esc('TV-Store cannot tell which build of ' + x.name + ' this is: the builds share one package. Open Details, pick your build and pin it; the pinned build is the one that gets updated.') + '</div>';
-        else if (st.unknown) h += '<div class="hint" style="text-align:left">' + esc(WEB_UNKNOWN) + '</div>';
+        if (notListed(x)) h += '<div class="notice" style="margin:16px 0 0">' + tt('{0} is installed, but the TV\u2019s home screen and Apps menu do not show it. Install it again to put it back there. Until then it opens from here.', x.name) + '</div>';
+        else if (mvp && !mvp.done) h += '<div class="hint" style="text-align:left">' + tt(mvp.source ? '{0} moved to \u2018{1}\u2019. Open Details to keep getting its updates.' : '{0} moved to {1}. Open Details to keep getting its updates.', x.name, mvp.source ? mvp.source.name : mvp.domain) + '</div>';
+        else if (st.update && isSelf(x)) h += '<div class="hint" style="text-align:left">' + esc(tr(selfCan(x) ? SELF_TRY : SELF_HOW)) + '</div>';
+        else if (st.update && v.needsHead) h += '<div class="hint" style="text-align:left">' + tt('{0} {1}: update it with Apps2Samsung on a phone or PC.', x.name, tr(v.needsHead)) + '</div>';
+        else if (st.update && settingsBlock(x, v, st)) h += '<div class="hint" style="text-align:left">' + esc(settingsBlock(x, v, st) + ' ' + tr('Open Details for how to fill them in.')) + '</div>';
+        else if (!st.known && x.variants.length > 1) h += '<div class="hint" style="text-align:left">' + tt('TV-Store cannot tell which build of {0} this is: the builds share one package. Open Details, pick your build and pin it; the pinned build is the one that gets updated.', x.name) + '</div>';
+        else if (st.unknown) h += '<div class="hint" style="text-align:left">' + esc(tr(WEB_UNKNOWN)) + '</div>';
         return h + '</div>';
     }
 
@@ -2988,89 +3103,89 @@
     function appHtml() {
         var x = sheet.app, st = state(x), v = x.variants[sheet.v];
         // The developer's name is a link: OK shows every app by them (#29, Apps2Samsung #906).
-        var h = '<div class="shd">' + tile(x, 88, v.icon) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(catName(x.category)) + (sourcesOn() || x.source !== 'official' ? esc(' · from ' + (x.source === 'official' ? 'the official catalog' : x.sourceName)) : '')
-            + (x.author ? ' · <span class="by f" tabindex="0" data-k="author" data-act="author" title="All apps by ' + esc(x.author) + '">by ' + esc(x.author) + ' ›</span>' : '') + '</div></div></div>';
+        var h = '<div class="shd">' + tile(x, 88, v.icon) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(catName(x.category)) + (sourcesOn() || x.source !== 'official' ? ' · ' + tt(x.source === 'official' ? 'from the official catalog' : 'from {0}', x.sourceName) : '')
+            + (x.author ? ' · <span class="by f" tabindex="0" data-k="author" data-act="author" title="' + tt('All apps by {0}', x.author) + '">' + tt('by {0} ›', x.author) + '</span>' : '') + '</div></div></div>';
         if (x.description) h += '<div class="sdesc">' + esc(x.description) + '</div>';
         var b = '';
-        if (st.installed) b += badge('b-ok', 'Installed' + (haveText(st) ? ' · ' + haveText(st) : ''));
-        if (st.update) b += badge('b-warn', 'Update to v' + st.latest);
-        else if (st.installed && st.unknown) b += badge('b-mute', 'v' + st.latest + ' in the catalog');
-        if (x.adult) b += badge('b-warn', 'Adults only (18+)');
-        if (x.root) b += badge('b-warn', 'Gains root on the TV');
+        if (st.installed) b += badge('b-ok', haveText(st) ? tr('Installed · {0}', haveText(st)) : tr("Installed"));
+        if (st.update) b += badge('b-warn', tr("Update to v{0}", st.latest));
+        else if (st.installed && st.unknown) b += badge('b-mute', tr('v{0} in the catalog', st.latest));
+        if (x.adult) b += badge('b-warn', tr("Adults only (18+)"));
+        if (x.root) b += badge('b-warn', tr("Gains root on the TV"));
         b += priceBadge(v.price);
-        if (v.tizen) b += badge(fits(v) ? 'b-mute' : 'b-warn', 'Tizen ' + v.tizen + ' or newer');
-        if (v.certLevel === 'partner') b += badge(levelsHeld().partner ? 'b-mute' : 'b-warn', 'Partner certificate');
+        if (v.tizen) b += badge(fits(v) ? 'b-mute' : 'b-warn', tr('Tizen {0} or newer', v.tizen));
+        if (v.certLevel === 'partner') b += badge(levelsHeld().partner ? 'b-mute' : 'b-warn', tr('Partner certificate'));
         if (b) h += '<div class="badges">' + b + '</div>';
 
         if (x.variants.length > 1) {
             var shown = x.variants.map(function (vv, i) { return i; });
             if (!sheet.all && x.variants.length > 4) shown = sheet.v < 4 ? [0, 1, 2, 3] : [0, 1, 2, sheet.v];
-            h += '<div class="vhead"><span class="t">Variant</span><span class="h">OK picks the build for your set \u00b7 Right goes to the buttons</span></div><div class="vbox"><div class="vscroll" id="vscroll">'
+            h += '<div class="vhead"><span class="t">' + tt("Variant") + '</span><span class="h">' + tt('OK picks the build for your set \u00b7 Right goes to the buttons') + '</span></div><div class="vbox"><div class="vscroll" id="vscroll">'
                 + shown.map(function (i) {
                     var vv = x.variants[i], inst = st.installed && st.known && st.variant === i;
                     return '<div class="var f' + (i === sheet.v ? ' sel' : '') + '" tabindex="0" data-k="var:' + i + '" data-var="' + i + '"' + (i === sheet.v ? ' data-default' : '') + '>'
                         + '<span class="radio"></span><span class="vl">' + esc(vv.label) + '</span>'
-                        + (inst ? badge('b-ok', 'on the TV') : '') + (isPinned(x, i) ? badge('b-pin', 'Pinned') : '') + (vv.needsHead ? badge('b-mute', 'Phone or PC') : '') + (fits(vv) ? '' : badge('b-warn', 'Needs Tizen ' + vv.tizen)) + (vv.certLevel === 'partner' ? badge('b-mute', 'Partner') : '')
+                        + (inst ? badge('b-ok', tr("on the TV")) : '') + (isPinned(x, i) ? badge('b-pin', tr("Pinned")) : '') + (vv.needsHead ? badge('b-mute', tr("Phone or PC")) : '') + (fits(vv) ? '' : badge('b-warn', tr("Needs Tizen {0}", vv.tizen))) + (vv.certLevel === 'partner' ? badge('b-mute', tr("Partner")) : '')
                         + '<span class="vv">' + esc(verOf(vv) ? 'v' + verOf(vv) : '') + '</span></div>';
                 }).join('') + '</div></div>';
-            if (!sheet.all && x.variants.length > 4) h += '<span class="link f" tabindex="0" data-k="allvars" data-act="allvars">Show all ' + x.variants.length + ' variants ›</span>';
+            if (!sheet.all && x.variants.length > 4) h += '<span class="link f" tabindex="0" data-k="allvars" data-act="allvars">' + tt('Show all {0} variants ›', x.variants.length) + '</span>';
         }
 
-        var label = st.installed && st.known && st.variant === sheet.v ? (st.update ? 'Update to v' + verOf(v) : 'Reinstall') : (st.installed ? 'Install this variant' : 'Install on this TV');
+        var label = st.installed && st.known && st.variant === sheet.v ? (st.update ? tr("Update to v{0}", verOf(v)) : tr("Reinstall")) : (st.installed ? tr("Install this variant") : tr("Install on this TV"));
         // Version (#168): Stable or Beta, when this build has a beta and "Show beta versions" is on.
         // Stable is what is selected, unless the TV runs the beta. Left and right go between the two.
         var bt = betaOf(v);
         if (bt) {
             var mine = st.installed && st.known && st.variant === sheet.v, have = mine ? installed[tvPkg(v)] || '' : '';
             if (typeof sheet.beta !== 'boolean') sheet.beta = !!(mine && st.beta);
-            h += '<div class="vhead"><span class="t">Version</span><span class="h">A beta is the developer\u2019s test version</span></div><div class="vbox chans">'
+            h += '<div class="vhead"><span class="t">' + tt("Version") + '</span><span class="h">' + tt('A beta is the developer\u2019s test version') + '</span></div><div class="vbox chans">'
                 + [['stable', 'Stable', v.version], ['beta', 'Beta', bt.version]].map(function (c) {
                     var on = (c[0] === 'beta') === sheet.beta, here = !!have && !newer(have, c[2]) && !newer(c[2], have);
-                    return '<div class="var f' + (on ? ' sel' : '') + '" tabindex="0" data-k="ch:' + c[0] + '" data-ch="' + c[0] + '"><span class="radio"></span><span class="vl">' + c[1] + '</span>'
-                        + (here ? badge('b-ok', 'on the TV') : '') + '<span class="vv">' + esc(c[2] ? 'v' + c[2] : '') + '</span></div>';
+                    return '<div class="var f' + (on ? ' sel' : '') + '" tabindex="0" data-k="ch:' + c[0] + '" data-ch="' + c[0] + '"><span class="radio"></span><span class="vl">' + tt(c[1]) + '</span>'
+                        + (here ? badge('b-ok', tr("on the TV")) : '') + '<span class="vv">' + esc(c[2] ? 'v' + c[2] : '') + '</span></div>';
                 }).join('') + '</div>';
             var target = sheet.beta ? bt.version : v.version;
-            if (have) label = newer(target, have) ? 'Update to v' + target + (sheet.beta ? ' (beta)' : '') : newer(have, target) ? 'Go back to v' + target : 'Reinstall';
-            else if (sheet.beta) label = 'Install the beta, v' + target;
+            if (have) label = newer(target, have) ? (sheet.beta ? tr('Update to v{0} (beta)', target) : tr("Update to v{0}", target)) : newer(have, target) ? tr("Go back to v{0}", target) : tr("Reinstall");
+            else if (sheet.beta) label = tr('Install the beta, v{0}', target);
         }
         // The same package came from another source (#82): installing this copy moves the app here,
         // and the button says so; that press is the explicit yes the service wants.
         var elsewhere = heldElsewhere(x, v);
-        if (elsewhere) label = 'Install from ' + x.sourceName + ' instead';
+        if (elsewhere) label = tr('Install from {0} instead', x.sourceName);
         var me = isSelf(x) && !selfCan(x), plan = signPlan(v);
         if (!me && fits(v) && !v.needsHead && armed()) h += signWithHtml(v, plan);
-        if (me) h += '<div class="notice">' + SELF_HOW + '</div>';
-        else if (isSelf(x)) h += '<div class="notice">' + esc(SELF_TRY) + '</div>';
-        else if (!fits(v)) h += '<div class="notice">' + esc(x.name + (x.variants.length > 1 ? ' (' + v.label + ')' : '') + ' asks for Tizen ' + v.tizen + ' or newer, and this TV runs Tizen ' + tvTizen + '. The TV would refuse it' + (x.variants.some(fits) ? ', so pick a build above that fits this set.' : '.')) + '</div>';
-        else if (v.needsHead) h += '<div class="notice">' + esc(x.name + ' ' + v.needsHead + ', which this TV cannot do yet. Install it with Apps2Samsung on a phone or PC.') + '</div>';
-        else if (!armed()) h += '<div class="notice">Not armed yet. In Apps2Samsung 3.0 or newer on your phone or PC, pick this TV, open TV-Store and press Arm TV-Store once; after that every install runs here.</div>';
+        if (me) h += '<div class="notice">' + tt(SELF_HOW) + '</div>';
+        else if (isSelf(x)) h += '<div class="notice">' + esc(tr(SELF_TRY)) + '</div>';
+        else if (!fits(v)) h += '<div class="notice">' + tt(x.variants.some(fits) ? '{0} asks for Tizen {1} or newer, and this TV runs Tizen {2}. The TV would refuse it, so pick a build above that fits this set.' : '{0} asks for Tizen {1} or newer, and this TV runs Tizen {2}. The TV would refuse it.', x.name + (x.variants.length > 1 ? ' (' + v.label + ')' : ''), v.tizen, tvTizen) + '</div>';
+        else if (v.needsHead) h += '<div class="notice">' + tt('{0} {1}, which this TV cannot do yet. Install it with Apps2Samsung on a phone or PC.', x.name, tr(v.needsHead)) + '</div>';
+        else if (!armed()) h += '<div class="notice">' + tt('Not armed yet. In Apps2Samsung 3.0 or newer on your phone or PC, pick this TV, open TV-Store and press Arm TV-Store once; after that every install runs here.') + '</div>';
         else if (plan.missing) h += '<div class="notice">' + esc(missingLevelText(x.name, plan)) + '</div>';
         var setBlock = !me && fits(v) && !v.needsHead ? settingsBlock(x, v, st) : '';
         if (!me && fits(v) && !v.needsHead) h += appSettingsHtml(x, v, st);
-        if (elsewhere && !me) h += '<div class="notice">' + esc(x.name + ' on this TV' + (v.webVersion ? '' : ' (v' + installed[tvPkg(v)] + ')') + ' came from ' + elsewhere + '. Installing this copy from ' + x.sourceName + ' replaces it, and its updates come from ' + x.sourceName + ' from then on.') + '</div>';
+        if (elsewhere && !me) h += '<div class="notice">' + tt(v.webVersion ? '{0} on this TV came from {1}. Installing this copy from {2} replaces it, and its updates come from {2} from then on.' : '{0} on this TV (v{3}) came from {1}. Installing this copy from {2} replaces it, and its updates come from {2} from then on.', x.name, elsewhere, x.sourceName, installed[tvPkg(v)]) + '</div>';
         var mv = movedInfo(x);
-        if (mv && !mv.done) h += '<div class="notice row"><span>' + esc('The developer moved ' + x.name + ' to ' + (mv.source ? '\u2018' + mv.source.name + '\u2019' : 'their own repository at ' + mv.domain) + '. The official catalog stops updating it soon. ' + (st.installed ? (mv.source ? 'Take its updates from there.' : 'Add that repository to keep getting updates.') : 'Add that repository to install it from there.')) + '</span>'
-            + '<button class="btn f" data-k="movedadd" data-act="movedadd" data-url="' + esc(mv.url) + '" data-fp="' + esc(mv.fingerprint) + '" data-name="' + esc(x.name) + '">' + (mv.source ? 'Take updates from there' : 'Add source') + '</button></div>';
-        else if (mv && mv.done) h += '<div class="notice info">' + esc(x.name + ' moved to \u2018' + mv.source.name + '\u2019; its updates come from there now.') + '</div>';
-        if (x.source !== 'official') h += '<div class="notice info">' + esc('From ' + x.sourceName + ', an independent repository you added. Its signature says the files come from its publisher; Apps2Samsung has not reviewed them.') + '</div>';
+        if (mv && !mv.done) h += '<div class="notice row"><span>' + esc(tr(mv.source ? 'The developer moved {0} to \u2018{1}\u2019.' : 'The developer moved {0} to their own repository at {1}.', x.name, mv.source ? mv.source.name : mv.domain) + ' ' + tr('The official catalog stops updating it soon.') + ' ' + tr(st.installed ? (mv.source ? 'Take its updates from there.' : 'Add that repository to keep getting updates.') : 'Add that repository to install it from there.')) + '</span>'
+            + '<button class="btn f" data-k="movedadd" data-act="movedadd" data-url="' + esc(mv.url) + '" data-fp="' + esc(mv.fingerprint) + '" data-name="' + esc(x.name) + '">' + tt(mv.source ? 'Take updates from there' : 'Add source') + '</button></div>';
+        else if (mv && mv.done) h += '<div class="notice info">' + tt('{0} moved to \u2018{1}\u2019; its updates come from there now.', x.name, mv.source.name) + '</div>';
+        if (x.source !== 'official') h += '<div class="notice info">' + tt('From {0}, an independent repository you added. Its signature says the files come from its publisher; Apps2Samsung has not reviewed them.', x.sourceName) + '</div>';
         var can = !v.needsHead && fits(v) && !me && armed() && !plan.missing && !setBlock && !(job && job.running);
         // Where to install (#195), EXPERIMENTAL: only with the switch on, a drive plugged in and an
         // app that can be installed at all.
         h += storePicker(x, v, can, false);
         var usbChosen = can && usbTarget(x, v);
         h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="install" data-act="install"' + (can ? (x.variants.length > 1 ? '' : ' data-default') : ' disabled') + '>'
-            + esc(me ? (st.update ? 'Update' : 'Reinstall') + ' from a phone or PC' : !fits(v) ? 'Needs Tizen ' + v.tizen + ' or newer' : v.needsHead ? 'Install from a phone or PC' : setBlock ? 'Fill in its settings first' : plan.missing ? 'Needs a ' + levelName(plan.level) + ' certificate' : job && job.running ? 'Another install is running' : usbChosen ? 'Install on the USB drive' : label) + '</button>';
-        if (st.installed && x.variants[st.variant].appId) h += '<button class="btn f" data-k="open" data-act="open">Open</button>';
+            + esc(me ? tr(st.update ? 'Update from a phone or PC' : 'Reinstall from a phone or PC') : !fits(v) ? tr('Needs Tizen {0} or newer', v.tizen) : v.needsHead ? tr('Install from a phone or PC') : setBlock ? tr('Fill in its settings first') : plan.missing ? tr(plan.level === 'partner' ? 'Needs a Partner certificate' : 'Needs a Public certificate') : job && job.running ? tr("Another install is running") : usbChosen ? tr("Install on the USB drive") : label) + '</button>';
+        if (st.installed && x.variants[st.variant].appId) h += '<button class="btn f" data-k="open" data-act="open">' + tt("Open") + '</button>';
         // Pin this build to the top of the store (#29); for a one-build app the button pins the app.
-        h += '<button class="btn f" data-k="pin" data-act="pin">' + (isPinned(x, sheet.v) ? 'Unpin' : 'Pin') + '</button>';
-        if (st.installed && !st.known && x.variants.length > 1) h = h.replace('<div class="sfoot">', '<div class="notice">' + esc('Your TV has ' + x.name + (st.version ? ' v' + st.version : '') + ', but TV-Store cannot tell which build. Pick yours above.') + '</div><div class="sfoot">');
-        if (st.installed && st.unknown && !me) h = h.replace('<div class="sfoot">', '<div class="notice">' + esc(WEB_UNKNOWN) + '</div><div class="sfoot">');
+        h += '<button class="btn f" data-k="pin" data-act="pin">' + (isPinned(x, sheet.v) ? tt("Unpin") : tt("Pin")) + '</button>';
+        if (st.installed && !st.known && x.variants.length > 1) h = h.replace('<div class="sfoot">', '<div class="notice">' + tt(st.version ? 'Your TV has {0} v{1}, but TV-Store cannot tell which build. Pick yours above.' : 'Your TV has {0}, but TV-Store cannot tell which build. Pick yours above.', x.name, st.version) + '</div><div class="sfoot">');
+        if (st.installed && st.unknown && !me) h = h.replace('<div class="sfoot">', '<div class="notice">' + esc(tr(WEB_UNKNOWN)) + '</div><div class="sfoot">');
         // Came from a phone or PC (TV-Store never installed this package): the TV keeps that device's
         // certificate, and an update from here may need the old copy removed first (#44).
         var fromHead = can && st.installed && v.packageId && !installedFile.hasOwnProperty(tvPkg(v));
         // With more than one build the line names the picked one (#185): Right from a row far down
         // the list goes to Install while the picked row has scrolled out of sight.
-        h += '</div><div class="hint">' + (fromHead ? esc('Installed from a phone or PC. RETURN goes back.') : can ? (x.variants.length > 1 ? esc('Installs ' + v.label + '. RETURN goes back.') : 'Takes about a minute. RETURN goes back to the store.') : 'RETURN goes back to the store.') + '</div></div>';
+        h += '</div><div class="hint">' + (fromHead ? tt('Installed from a phone or PC. RETURN goes back.') : can ? (x.variants.length > 1 ? tt('Installs {0}. RETURN goes back.', v.label) : tt('Takes about a minute. RETURN goes back to the store.')) : tt('RETURN goes back to the store.')) + '</div></div>';
         return h;
     }
 
@@ -3082,17 +3197,17 @@
         if (!(held.public && held.partner)) return '';
         var choice = certChoiceOf(v) || 'auto';
         var auto = plan.by === 'chosen' ? signPlan(v, true) : plan;
-        var why = auto.by === 'catalog' ? 'Automatic: Partner, the catalog says this app needs it'
-            : auto.by === 'remembered' ? 'Automatic: ' + levelName(auto.level) + ', the certificate this app was installed with (' + auto.name + ')'
-            : auto.by === 'manifest' ? 'Automatic: Partner, the package asks for partner-level rights' : 'Automatic: Public';
-        return '<div class="vhead"><span class="t">Sign with</span><span class="h">' + esc(why) + '</span></div><div class="chips" style="margin-bottom:0">'
+        var why = auto.by === 'catalog' ? tr('Automatic: Partner, the catalog says this app needs it')
+            : auto.by === 'remembered' ? tr(auto.level === 'partner' ? 'Automatic: Partner, the certificate this app was installed with ({0})' : 'Automatic: Public, the certificate this app was installed with ({0})', auto.name)
+            : auto.by === 'manifest' ? tr('Automatic: Partner, the package asks for partner-level rights') : tr('Automatic: Public');
+        return '<div class="vhead"><span class="t">' + tt("Sign with") + '</span><span class="h">' + esc(why) + '</span></div><div class="chips" style="margin-bottom:0">'
             + [['auto', 'Automatic'], ['public', 'Public'], ['partner', 'Partner']].map(function (o) {
-                return '<div class="chip f' + (o[0] === choice ? ' on' : '') + '" tabindex="0" data-k="cert:' + o[0] + '" data-cert="' + o[0] + '">' + o[1] + '</div>';
+                return '<div class="chip f' + (o[0] === choice ? ' on' : '') + '" tabindex="0" data-k="cert:' + o[0] + '" data-cert="' + o[0] + '">' + tt(o[1]) + '</div>';
             }).join('') + '</div>';
     }
     function missingLevelText(name, plan) {
-        if (plan.level === 'partner') return name + ' needs a Partner certificate' + (plan.by === 'chosen' ? ' (your choice)' : '') + ', and this TV only has a Public one. ' + PARTNER_HOW;
-        return 'Public was chosen for ' + name + ', and this TV only has a Partner certificate. Arm it again from a phone or PC with a Public one, or pick Partner.';
+        if (plan.level === 'partner') return tr(plan.by === 'chosen' ? '{0} needs a Partner certificate (your choice), and this TV only has a Public one.' : '{0} needs a Partner certificate, and this TV only has a Public one.', name) + ' ' + tr(PARTNER_HOW);
+        return tr('Public was chosen for {0}, and this TV only has a Partner certificate. Arm it again from a phone or PC with a Public one, or pick Partner.', name);
     }
 
     // The file a phone or PC sent (#30), as the app the install screens show: one build, no catalog.
@@ -3105,54 +3220,54 @@
     // installer on this TV that takes Android apps makes a Tizen package of it and installs that.
     function uploadApkHtml(up, x) {
         var can = iplugApk() && !uploadTokenError && !(job && job.running), who = iplugOn() ? iplug().name : '';
-        var h = '<div class="shd">' + tile(x, 88) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc('Sent from ' + up.from + ' \u00b7 ' + (up.size / 1048576).toFixed(1) + ' MB') + '</div></div></div>'
-            + '<div class="sdesc">An Android app arrived from a phone or PC in your network. It is not from the Apps2Samsung catalog, so TV-Store cannot check it. Install it only if you sent it yourself or know where it came from.</div>'
-            + '<div class="badges">' + badge('b-root', 'Android app') + '</div>'
-            + '<div class="table kv"><div class="trow"><span class="k">File</span><span class="v">' + esc(up.name) + '</span></div>'
-            + '<div class="trow"><span class="k">Installed by</span><span class="v">' + esc(iplugApk() ? who + ', an installer on this TV' : 'nothing on this TV yet') + '</span></div>'
+        var h = '<div class="shd">' + tile(x, 88) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + tt('Sent from {0} \u00b7 {1} MB', up.from, (up.size / 1048576).toFixed(1)) + '</div></div></div>'
+            + '<div class="sdesc">' + tt('An Android app arrived from a phone or PC in your network. It is not from the Apps2Samsung catalog, so TV-Store cannot check it. Install it only if you sent it yourself or know where it came from.') + '</div>'
+            + '<div class="badges">' + badge('b-root', tr("Android app")) + '</div>'
+            + '<div class="table kv"><div class="trow"><span class="k">' + tt("File") + '</span><span class="v">' + esc(up.name) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Installed by") + '</span><span class="v">' + esc(iplugApk() ? tr('{0}, an installer on this TV', who) : tr('nothing on this TV yet')) + '</span></div>'
             + '<div class="trow"><span class="k">SHA-256</span><span class="v mono">' + esc(String(up.sha256).slice(0, 20)) + '\u2026</span></div></div>';
-        if (uploadTokenError) h += '<div class="notice">TV-Store could not read its upload key on this TV (' + esc(uploadTokenError) + '), so it cannot confirm uploads here.</div>';
-        else if (!iplugApk()) h += '<div class="notice">' + esc('TV-Store does not install Android apps by itself. An installer on this TV that takes them does: ' + (iplugOn() ? who + ' is on, but does not take Android apps.' : iplug() ? iplug().name + ' is on this TV, turned off: its switch is under Settings, Plugins.' : 'this TV has none.') + ' The file keeps waiting.') + '</div>';
-        else h += '<div class="notice info">' + esc(who + ' makes a Tizen package of this Android app and installs it. Whether the app then runs on this TV is up to ' + who + '.') + '</div>';
-        return h + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="upinstall" data-act="upinstall"' + (can ? ' data-default' : ' disabled') + '>' + (job && job.running ? 'Another install is running' : !iplugApk() ? 'Needs an installer for Android apps' : 'Install on this TV') + '</button>'
-            + '<button class="btn f" data-k="close" data-act="close"' + (can ? '' : ' data-default') + '>Not now</button><button class="btn danger f" data-k="updiscard" data-act="updiscard">Discard</button></div>'
-            + '<div class="hint">' + esc((iplugApk() ? 'Handed to ' + who + ' as it is. ' : '') + 'RETURN keeps the file waiting.') + '</div></div>';
+        if (uploadTokenError) h += '<div class="notice">' + tt('TV-Store could not read its upload key on this TV ({0}), so it cannot confirm uploads here.', uploadTokenError) + '</div>';
+        else if (!iplugApk()) h += '<div class="notice">' + esc(tr('TV-Store does not install Android apps by itself.') + ' ' + (iplugOn() ? tr('An installer on this TV that takes them does: {0} is on, but does not take Android apps.', who) : iplug() ? tr('An installer on this TV that takes them does: {0} is on this TV, turned off: its switch is under Settings, Plugins.', iplug().name) : tr('An installer on this TV that takes them does: this TV has none.')) + ' ' + tr('The file keeps waiting.')) + '</div>';
+        else h += '<div class="notice info">' + tt('{0} makes a Tizen package of this Android app and installs it. Whether the app then runs on this TV is up to {0}.', who) + '</div>';
+        return h + '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="upinstall" data-act="upinstall"' + (can ? ' data-default' : ' disabled') + '>' + (job && job.running ? tr("Another install is running") : !iplugApk() ? tr("Needs an installer for Android apps") : tr("Install on this TV")) + '</button>'
+            + '<button class="btn f" data-k="close" data-act="close"' + (can ? '' : ' data-default') + '>' + tt("Not now") + '</button><button class="btn danger f" data-k="updiscard" data-act="updiscard">' + tt("Discard") + '</button></div>'
+            + '<div class="hint">' + tt(iplugApk() ? 'Handed to {0} as it is. RETURN keeps the file waiting.' : 'RETURN keeps the file waiting.', who) + '</div></div>';
     }
     function uploadHtml() {
         var up = upload;
-        if (!up) return '<div class="shd"><div><div class="nm">Nothing waiting</div><div class="mt">The file is no longer on the TV.</div></div></div>'
-            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="close" data-act="close" data-default>Back to the store</button></div></div>';
+        if (!up) return '<div class="shd"><div><div class="nm">' + tt("Nothing waiting") + '</div><div class="mt">' + tt("The file is no longer on the TV.") + '</div></div></div>'
+            + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="close" data-act="close" data-default>' + tt("Back to the store") + '</button></div></div>';
         var ids = up.ids || {}, x = uploadApp(up), have = ids.packageId && installed.hasOwnProperty(ids.packageId) ? installed[ids.packageId] : null;
         if (ids.kind === 'apk') return uploadApkHtml(up, x);
-        var h = '<div class="shd">' + tile(x, 88) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc('Sent from ' + up.from + ' · ' + (up.size / 1048576).toFixed(1) + ' MB') + '</div></div></div>';
-        h += '<div class="sdesc">A file arrived from a phone or PC in your network. It is not from the Apps2Samsung catalog, so TV-Store cannot check it. Install it only if you sent it yourself or know where it came from.</div>';
+        var h = '<div class="shd">' + tile(x, 88) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(tr('Sent from {0} · {1} MB', up.from, (up.size / 1048576).toFixed(1))) + '</div></div></div>';
+        h += '<div class="sdesc">' + tt('A file arrived from a phone or PC in your network. It is not from the Apps2Samsung catalog, so TV-Store cannot check it. Install it only if you sent it yourself or know where it came from.') + '</div>';
         var b = '';
-        if (have !== null) b += newer(ids.version, have) ? badge('b-warn', 'Update from v' + have) : badge('b-ok', 'Installed · v' + have);
-        if (ids.partner) b += badge(levelsHeld().partner ? 'b-mute' : 'b-warn', 'Asks for partner-level rights');
+        if (have !== null) b += newer(ids.version, have) ? badge('b-warn', tr("Update from v{0}", have)) : badge('b-ok', tr("Installed · v{0}", have));
+        if (ids.partner) b += badge(levelsHeld().partner ? 'b-mute' : 'b-warn', tr('Asks for partner-level rights'));
         // The TV has another app under this package id (#84): a file sent in has no catalog entry to
         // derive an id of its own from, so installing it replaces that app.
         var others = ids.packageId && tvNames[ids.packageId] || [], same = !ids.name || !others.length || others.some(function (n) { return String(n).trim().toLowerCase() === String(ids.name).trim().toLowerCase(); });
         if (b) h += '<div class="badges">' + b + '</div>';
-        if (!same) h += '<div class="notice">' + esc('Already on your TV: ' + others[0] + '. It has the same package id, so installing this file replaces it.') + '</div>';
-        h += '<div class="table kv"><div class="trow"><span class="k">File</span><span class="v">' + esc(up.name) + '</span></div>'
-            + '<div class="trow"><span class="k">Application</span><span class="v">' + esc((ids.appId || ids.packageId || 'unknown') + (ids.version ? ' · v' + ids.version : '')) + '</span></div>'
-            + (ids.requiredVersion ? '<div class="trow"><span class="k">Asks for</span><span class="v">' + esc('Tizen ' + ids.requiredVersion + ' or newer' + (tvTizen ? ' · this TV runs Tizen ' + tvTizen : '')) + '</span></div>' : '')
+        if (!same) h += '<div class="notice">' + esc(tr('Already on your TV: {0}. It has the same package id, so installing this file replaces it.', others[0])) + '</div>';
+        h += '<div class="table kv"><div class="trow"><span class="k">' + tt("File") + '</span><span class="v">' + esc(up.name) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Application") + '</span><span class="v">' + esc((ids.appId || ids.packageId || tr('unknown')) + (ids.version ? ' · v' + ids.version : '')) + '</span></div>'
+            + (ids.requiredVersion ? '<div class="trow"><span class="k">' + tt("Asks for") + '</span><span class="v">' + esc(tvTizen ? tr('Tizen {0} or newer · this TV runs Tizen {1}', ids.requiredVersion, tvTizen) : tr('Tizen {0} or newer', ids.requiredVersion)) + '</span></div>' : '')
             + '<div class="trow"><span class="k">SHA-256</span><span class="v mono">' + esc(String(up.sha256).slice(0, 20)) + '…</span></div></div>';
         var plan = signPlan(x.variants[0]);
         if (armed() && !uploadTokenError && fits(x.variants[0])) h += signWithHtml(x.variants[0], plan);
-        if (!armed()) h += '<div class="notice">Not armed yet. In Apps2Samsung on your phone or PC, pick this TV, open TV-Store and press Arm TV-Store once; the file keeps waiting.</div>';
-        else if (uploadTokenError) h += '<div class="notice">TV-Store could not read its upload key on this TV (' + esc(uploadTokenError) + '), so it cannot confirm uploads here. Install the file with Apps2Samsung on a phone or PC instead.</div>';
-        else if (!fits(x.variants[0])) h += '<div class="notice">' + esc('This file asks for Tizen ' + ids.requiredVersion + ' or newer, and this TV runs Tizen ' + tvTizen + '. The TV would refuse it.') + '</div>';
+        if (!armed()) h += '<div class="notice">' + tt('Not armed yet. In Apps2Samsung on your phone or PC, pick this TV, open TV-Store and press Arm TV-Store once; the file keeps waiting.') + '</div>';
+        else if (uploadTokenError) h += '<div class="notice">' + tt('TV-Store could not read its upload key on this TV ({0}), so it cannot confirm uploads here. Install the file with Apps2Samsung on a phone or PC instead.', uploadTokenError) + '</div>';
+        else if (!fits(x.variants[0])) h += '<div class="notice">' + esc(tr('This file asks for Tizen {0} or newer, and this TV runs Tizen {1}. The TV would refuse it.', ids.requiredVersion, tvTizen)) + '</div>';
         else if (plan.missing) h += '<div class="notice">' + esc(missingLevelText(x.name, plan)) + '</div>';
-        else if (ids.partner && !levelsHeld().partner) h += '<div class="notice info">' + esc('This file asks for partner-level rights, and this TV only has a Public certificate. It will install, but those parts of the app will not work. ' + PARTNER_HOW) + '</div>';
+        else if (ids.partner && !levelsHeld().partner) h += '<div class="notice info">' + esc(tr('This file asks for partner-level rights, and this TV only has a Public certificate. It will install, but those parts of the app will not work.') + ' ' + tr(PARTNER_HOW)) + '</div>';
         var can = armed() && !uploadTokenError && fits(x.variants[0]) && !plan.missing && !(job && job.running);
         // Where to install (#195): the same picker as on an app's page. A phone or PC that sent the
         // file for a USB drive (Apps2Samsung#1275) has the drive picked already; OK here still decides.
         h += storePicker(x, x.variants[0], can, up.usb === true);
-        if (up.usb === true && can && !usbReading && !usbOffered(x, x.variants[0])) h += '<div class="notice info">' + esc(!settings.usbInstall ? 'This file was sent for a USB drive, but installing to a USB drive is off on this TV. Turn it on in Settings, or install it on the TV’s storage.' : !usbDrives.length ? 'This file was sent for a USB drive, but no drive is plugged in. Plug one in, or install it on the TV’s storage.' : 'This file was sent for a USB drive, but it cannot go there. It installs on the TV’s storage.') + '</div>';
-        h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="upinstall" data-act="upinstall"' + (can ? ' data-default' : ' disabled') + '>' + (job && job.running ? 'Another install is running' : !fits(x.variants[0]) ? 'Needs Tizen ' + ids.requiredVersion + ' or newer' : plan.missing ? 'Needs a ' + levelName(plan.level) + ' certificate' : can && usbTarget(x, x.variants[0]) ? 'Install on the USB drive' : 'Install on this TV') + '</button>'
-            + '<button class="btn f" data-k="close" data-act="close"' + (can ? '' : ' data-default') + '>Not now</button><button class="btn danger f" data-k="updiscard" data-act="updiscard">Discard</button></div>'
-            + '<div class="hint">' + esc('Signed with your ' + (levelsHeld().public && levelsHeld().partner ? levelName(plan.level) + ' ' : '') + 'certificate, like every install. RETURN keeps the file waiting.') + '</div></div>';
+        if (up.usb === true && can && !usbReading && !usbOffered(x, x.variants[0])) h += '<div class="notice info">' + esc(tr(!settings.usbInstall ? 'This file was sent for a USB drive, but installing to a USB drive is off on this TV. Turn it on in Settings, or install it on the TV’s storage.' : !usbDrives.length ? 'This file was sent for a USB drive, but no drive is plugged in. Plug one in, or install it on the TV’s storage.' : 'This file was sent for a USB drive, but it cannot go there. It installs on the TV’s storage.')) + '</div>';
+        h += '<div class="sfoot"><div class="btns"><button class="btn primary grow f" data-k="upinstall" data-act="upinstall"' + (can ? ' data-default' : ' disabled') + '>' + esc(job && job.running ? tr("Another install is running") : !fits(x.variants[0]) ? tr('Needs Tizen {0} or newer', ids.requiredVersion) : plan.missing ? tr('Needs a {0} certificate', levelName(plan.level)) : can && usbTarget(x, x.variants[0]) ? tr("Install on the USB drive") : tr("Install on this TV")) + '</button>'
+            + '<button class="btn f" data-k="close" data-act="close"' + (can ? '' : ' data-default') + '>' + tt("Not now") + '</button><button class="btn danger f" data-k="updiscard" data-act="updiscard">' + tt("Discard") + '</button></div>'
+            + '<div class="hint">' + esc(levelsHeld().public && levelsHeld().partner ? tr('Signed with your {0} certificate, like every install. RETURN keeps the file waiting.', levelName(plan.level)) : tr('Signed with your certificate, like every install. RETURN keeps the file waiting.')) + '</div></div>';
         return h;
     }
 
@@ -3161,7 +3276,7 @@
         var x = job.app, v = job.v, upd = job.update;
         var done = job.step, pct = Math.min(100, Math.round((done / 4) * 100 + (job.running && done < 3 ? 8 : 0)));
         var h = '<div class="shd">' + tile(x, 88, v.icon) + '<div style="min-width:0"><div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(v.label + (verOf(v) ? ' · v' + verOf(v) : '')) + '</div></div></div>';
-        h += '<div class="prog"><div class="top"><b>' + (job.error ? (upd ? 'Update failed' : 'Install failed') : (upd ? 'Updating…' : 'Installing…')) + '</b><span>' + (job.error ? '' : 'step ' + Math.min(done + 1, 4) + ' of 4') + '</span></div>'
+        h += '<div class="prog"><div class="top"><b>' + tt(job.error ? (upd ? 'Update failed' : 'Install failed') : (upd ? 'Updating…' : 'Installing…')) + '</b><span>' + (job.error ? '' : tt('step {0} of 4', Math.min(done + 1, 4))) + '</span></div>'
             + '<div class="bar' + (job.error ? ' bad' : '') + '"><i style="width:' + (job.error ? 100 : pct) + '%"></i></div></div>';
         h += '<div class="table">' + STEPS.map(function (s, i) {
             var cls, ico, side = '';
@@ -3171,18 +3286,18 @@
             else { ico = '<span class="ico wait"></span>'; cls = ' pending'; }
             if (i === 0 && v.upload) s = ['Received from your phone or PC', 'Picking up the file'];
             if (i === 0) side = job.bytes ? (job.bytes / 1048576).toFixed(1) + ' MB' : '';
-            if (i === 1) side = job.certificate ? 'with ' + job.certificate : job.plan && (levelsHeld().public && levelsHeld().partner || job.plan.by === 'catalog') ? 'with your ' + levelName(job.plan.level) + ' certificate' : 'with your certificate';
-            if (i === 2) side = job.replace ? 'the old copy goes first' : 'the TV is doing this part';
-            return '<div class="trow' + cls + '">' + ico + '<span style="flex:1">' + (i < done ? s[0] : s[1]) + '</span><span class="v">' + side + '</span></div>';
+            if (i === 1) side = job.certificate ? tr('with {0}', job.certificate) : job.plan && (levelsHeld().public && levelsHeld().partner || job.plan.by === 'catalog') ? tr('with your {0} certificate', levelName(job.plan.level)) : tr('with your certificate');
+            if (i === 2) side = tr(job.replace ? 'the old copy goes first' : 'the TV is doing this part');
+            return '<div class="trow' + cls + '">' + ico + '<span style="flex:1">' + tt(i < done ? s[0] : s[1]) + '</span><span class="v">' + esc(side) + '</span></div>';
         }).join('') + '</div>';
         if (job.error) h += '<div class="notice bad">' + esc(job.error) + '</div>';
-        else if (isSelf(job.app)) h += '<div class="notice">' + esc(job.auto ? SELF_AUTO : SELF_TRY) + '</div>';
-        else h += '<div class="notice info">You can keep browsing with RETURN; the ' + (upd ? 'update' : 'install') + ' carries on in the background and the app shows up under On the TV when it is in.</div>';
+        else if (isSelf(job.app)) h += '<div class="notice">' + esc(tr(job.auto ? SELF_AUTO : SELF_TRY)) + '</div>';
+        else h += '<div class="notice info">' + tt(upd ? 'You can keep browsing with RETURN; the update carries on in the background and the app shows up under On the TV when it is in.' : 'You can keep browsing with RETURN; the install carries on in the background and the app shows up under On the TV when it is in.') + '</div>';
         h += '<div class="sfoot"><div class="btns">';
-        if (job.error && job.code === 'PACKAGE_ID_TAKEN' && !job.replaceOther) h += '<button class="btn f" data-k="close" data-act="close" data-default>Cancel</button><button class="btn danger f" data-k="replaceother" data-act="replaceother">Replace it</button>';
-        else if (job.error && job.code === 'CERT_MISMATCH' && !job.replace && !isSelf(job.app)) h += '<button class="btn primary grow f" data-k="replacejob" data-act="replacejob" data-default>Remove the old copy and install again</button><button class="btn f" data-k="close" data-act="close">Keep the old copy</button>';
-        else if (job.error) h += '<button class="btn primary grow f" data-k="retryjob" data-act="retryjob" data-default>Try again</button><button class="btn f" data-k="close" data-act="close">Back to the store</button>';
-        else h += '<button class="btn grow f" data-k="close" data-act="close" data-default>Keep browsing</button>';
+        if (job.error && job.code === 'PACKAGE_ID_TAKEN' && !job.replaceOther) h += '<button class="btn f" data-k="close" data-act="close" data-default>' + tt("Cancel") + '</button><button class="btn danger f" data-k="replaceother" data-act="replaceother">' + tt("Replace it") + '</button>';
+        else if (job.error && job.code === 'CERT_MISMATCH' && !job.replace && !isSelf(job.app)) h += '<button class="btn primary grow f" data-k="replacejob" data-act="replacejob" data-default>' + tt("Remove the old copy and install again") + '</button><button class="btn f" data-k="close" data-act="close">' + tt("Keep the old copy") + '</button>';
+        else if (job.error) h += '<button class="btn primary grow f" data-k="retryjob" data-act="retryjob" data-default>' + tt("Try again") + '</button><button class="btn f" data-k="close" data-act="close">' + tt("Back to the store") + '</button>';
+        else h += '<button class="btn grow f" data-k="close" data-act="close" data-default>' + tt("Keep browsing") + '</button>';
         h += '</div>' + waitLine(job) + '<div class="hint mono">' + esc(job.line || '') + '</div></div>';
         return h;
     }
@@ -3191,18 +3306,18 @@
         var x = job.app, v = job.v, secs = Math.max(1, Math.round((job.ended - job.started) / 1000));
         var more = updates();
         var h = '<div class="donehead"><div class="tw">' + tile(x, 150) + '<span class="ico done bigok">' + CHECK.replace('width="18" height="18"', 'width="30" height="30"') + '</span></div>'
-            + '<h2>' + esc(x.name) + ' is on your TV</h2><p>' + esc((job.update ? 'Updated to v' : 'Installed v') + (verOf(v) || '') + '. You will find it in the Apps row' + (job.update ? ', right where it was.' : '.')) + '</p></div>';
+            + '<h2>' + tt('{0} is on your TV', x.name) + '</h2><p>' + esc(job.update ? tr('Updated to v{0}. You will find it in the Apps row, right where it was.', verOf(v) || '') : tr('Installed v{0}. You will find it in the Apps row.', verOf(v) || '')) + '</p></div>';
         // Installed beside another app that has its package id (#84): say so, or it looks like that app went.
-        if (job.renamed && job.renamed.why === 'collision') h += '<div class="notice info" style="margin-top:24px">' + esc('Installed as a separate app, because ' + (job.renamed.other || 'another app') + ' already uses this id.') + '</div>';
-        h += '<div class="table kv" style="margin-top:' + (job.renamed && job.renamed.why === 'collision' ? 16 : 38) + 'px"><div class="trow"><span class="k">Variant</span><span class="v">' + esc(v.label) + '</span></div>'
-            + '<div class="trow"><span class="k">Took</span><span class="v">' + secs + ' seconds</span></div>'
-            + '<div class="trow"><span class="k">Signed with</span><span class="v">' + esc(job.certificate ? job.certificate + (job.level === 'partner' || job.level === 'public' ? ' (' + levelName(job.level) + ')' : '') : 'your certificate') + '</span></div></div>';
+        if (job.renamed && job.renamed.why === 'collision') h += '<div class="notice info" style="margin-top:24px">' + esc(job.renamed.other ? tr('Installed as a separate app, because {0} already uses this id.', job.renamed.other) : tr('Installed as a separate app, because another app already uses this id.')) + '</div>';
+        h += '<div class="table kv" style="margin-top:' + (job.renamed && job.renamed.why === 'collision' ? 16 : 38) + 'px"><div class="trow"><span class="k">' + tt("Variant") + '</span><span class="v">' + esc(v.label) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Took") + '</span><span class="v">' + tt('{0} seconds', secs) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Signed with") + '</span><span class="v">' + esc(job.certificate ? job.certificate + (job.level === 'partner' || job.level === 'public' ? ' (' + levelName(job.level) + ')' : '') : tr('your certificate')) + '</span></div></div>';
         // The heads end an install the same way: a thank-you and the Ko-fi link, as a QR here.
-        h += '<div class="qrrow">' + qr(KOFI, 150) + '<div><b>That was easy, right?</b><span>Scan the code to buy me a beer.</span></div></div>';
-        h += '<div class="sfoot"><div class="btns">' + (v.appId ? '<button class="btn primary grow f" data-k="openjob" data-act="openjob" data-default>Open ' + esc(x.name) + '</button>' : '')
-            + '<button class="btn' + (v.appId ? '' : ' grow') + ' f" data-k="close" data-act="close">Back to the store</button></div>';
-        if (queue.length) h += '<div class="hint">Next up: ' + esc(queue[0].name) + (queue.length > 1 ? ' and ' + (queue.length - 1) + ' more' : '') + '. It starts in a moment.</div>';
-        else if (more.length) h += '<div class="hint">' + (more.length === 1 ? 'One more update is waiting: ' + esc(more[0].name) : more.length + ' more updates are waiting') + '. Find ' + (more.length === 1 ? 'it' : 'them') + ' under On the TV.</div>';
+        h += '<div class="qrrow">' + qr(KOFI, 150) + '<div><b>' + tt("That was easy, right?") + '</b><span>' + tt("Scan the code to buy me a beer.") + '</span></div></div>';
+        h += '<div class="sfoot"><div class="btns">' + (v.appId ? '<button class="btn primary grow f" data-k="openjob" data-act="openjob" data-default>' + tt('Open {0}', x.name) + '</button>' : '')
+            + '<button class="btn' + (v.appId ? '' : ' grow') + ' f" data-k="close" data-act="close">' + tt("Back to the store") + '</button></div>';
+        if (queue.length) h += '<div class="hint">' + tt(queue.length > 1 ? 'Next up: {0} and {1} more. It starts in a moment.' : 'Next up: {0}. It starts in a moment.', queue[0].name, queue.length - 1) + '</div>';
+        else if (more.length) h += '<div class="hint">' + (more.length === 1 ? tt('One more update is waiting: {0}. Find it under On the TV.', more[0].name) : tt('{0} more updates are waiting. Find them under On the TV.', more.length)) + '</div>';
         return h + '</div>';
     }
 
@@ -3211,9 +3326,9 @@
     // this line out; it is the only way to know per model.
     function bootLine() {
         var at = ready && ready.bootStart ? new Date(ready.bootStart) : null;
-        if (!at || isNaN(at.getTime())) return 'This TV has not started TV-Store by itself yet.';
+        if (!at || isNaN(at.getTime())) return tr('This TV has not started TV-Store by itself yet.');
         function two(n) { return (n < 10 ? '0' : '') + n; }
-        return 'This TV last started TV-Store by itself on ' + at.getFullYear() + '-' + two(at.getMonth() + 1) + '-' + two(at.getDate()) + ' at ' + two(at.getHours()) + ':' + two(at.getMinutes()) + '.';
+        return tr('This TV last started TV-Store by itself on {0} at {1}.', at.getFullYear() + '-' + two(at.getMonth() + 1) + '-' + two(at.getDate()), two(at.getHours()) + ':' + two(at.getMinutes()));
     }
     // Which apps are updated by themselves: a line right under "Update apps automatically", the one
     // switch there is, that says which and opens the list on a page of its own (the list is every
@@ -3224,29 +3339,29 @@
     function autoList() { return catalogApps.filter(function (x) { return !isSelf(x) && state(x).installed; }); }
     function autoPicked(list) { return list.filter(autoChosen).length; }
     function autoSays(list) {
-        var n = autoPicked(list), m = list.length, apps = m === 1 ? ' app' : ' apps';
-        if (!settings.autoUpdateChosen) return m ? 'All ' + (m === 1 ? 'apps' : m + ' apps') + ' on this TV, and the ones you install later.' : 'All apps, also the ones you install later.';
-        if (!m) return 'No app from the catalog is on this TV yet; one you install stays off until you switch it on here.';
-        if (!n) return 'None of the ' + m + apps + ' on this TV, so nothing is updated by itself.';
-        return n + ' of the ' + m + apps + ' on this TV. An app you install later stays off until you switch it on here.';
+        var n = autoPicked(list), m = list.length;
+        if (!settings.autoUpdateChosen) return m ? tr(m === 1 ? 'All apps on this TV, and the ones you install later.' : 'All {0} apps on this TV, and the ones you install later.', m) : tr('All apps, also the ones you install later.');
+        if (!m) return tr('No app from the catalog is on this TV yet; one you install stays off until you switch it on here.');
+        if (!n) return tr(m === 1 ? 'None of the {0} app on this TV, so nothing is updated by itself.' : 'None of the {0} apps on this TV, so nothing is updated by itself.', m);
+        return tr(m === 1 ? '{0} of the {1} app on this TV. An app you install later stays off until you switch it on here.' : '{0} of the {1} apps on this TV. An app you install later stays off until you switch it on here.', n, m);
     }
     function autoRows() {
         if (!settings.autoUpdateApps) return '';
-        return '<div class="opt f" tabindex="0" data-k="autoappsopen" data-act="autoappsopen"><div class="ot"><div class="ont">Choose the apps</div><div class="oh">'
+        return '<div class="opt f" tabindex="0" data-k="autoappsopen" data-act="autoappsopen"><div class="ot"><div class="ont">' + tt("Choose the apps") + '</div><div class="oh">'
             + esc(autoSays(autoList())) + '</div></div>' + CHEV + '</div>';
     }
     function autoAppsHtml() {
         var list = autoList(), n = autoPicked(list), all = !settings.autoUpdateChosen, none = !all && !n;
-        var h = '<div class="shd"><div style="min-width:0"><div class="nm">Choose the apps</div><div class="mt">Updated by themselves</div></div></div><div class="sbody vscroll">'
-            + '<div class="btns" style="margin:12px 0 14px"><button class="btn' + (all ? ' primary' : '') + ' grow f" data-k="autoall" data-act="autoall">All</button>'
-            + '<button class="btn' + (none ? ' primary' : '') + ' grow f" data-k="autonone" data-act="autonone">None</button></div>'
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + tt("Choose the apps") + '</div><div class="mt">' + tt("Updated by themselves") + '</div></div></div><div class="sbody vscroll">'
+            + '<div class="btns" style="margin:12px 0 14px"><button class="btn' + (all ? ' primary' : '') + ' grow f" data-k="autoall" data-act="autoall">' + tt("All") + '</button>'
+            + '<button class="btn' + (none ? ' primary' : '') + ' grow f" data-k="autonone" data-act="autonone">' + tt("None") + '</button></div>'
             + '<div class="hint" style="text-align:left;margin:0 0 16px">' + esc(autoSays(list)) + '</div>';
         if (!list.length) return h + '</div>';
         h += '<div class="opts">';
         list.forEach(function (x) {
             var st = state(x), on = autoChosen(x);
             h += '<div class="opt f" tabindex="0" data-k="opt:auto:' + esc(x.key) + '" data-opt="auto:' + esc(x.key) + '"><div class="ot"><div class="ont">' + esc(x.name) + '</div><div class="oh">'
-                + esc((st.unknown ? 'On this TV' : 'v' + st.version + ' on this TV') + (on ? ', updated by itself.' : ', waits under On the TV until you press Update.'))
+                + esc(st.unknown ? tr(on ? 'On this TV, updated by itself.' : 'On this TV, waits under On the TV until you press Update.') : tr(on ? 'v{0} on this TV, updated by itself.' : 'v{0} on this TV, waits under On the TV until you press Update.', st.version))
                 + '</div></div><span class="sw' + (on ? ' on' : '') + '"><i></i></span></div>';
         });
         return h + '</div></div>';
@@ -3266,36 +3381,36 @@
     }
     function settingsHtml() {
         function opt(key, title, hint) {
-            return '<div class="opt f" tabindex="0" data-k="opt:' + key + '" data-opt="' + key + '"><div class="ot"><div class="ont">' + esc(title) + '</div><div class="oh">' + esc(hint) + '</div></div>'
+            return '<div class="opt f" tabindex="0" data-k="opt:' + key + '" data-opt="' + key + '"><div class="ot"><div class="ont">' + tt(title) + '</div><div class="oh">' + tt(hint) + '</div></div>'
                 + '<span class="sw' + (settings[key] ? ' on' : '') + '"><i></i></span></div>';
         }
         var hidden = catalogApps.length - apps.length;
-        var h = '<div class="shd"><div><div class="nm">Settings</div><div class="mt">Remembered on this TV' + (hidden > 0 ? ' · ' + hidden + (hidden === 1 ? ' app' : ' apps') + ' hidden now' : '') + '</div></div></div>'
+        var h = '<div class="shd"><div><div class="nm">' + tt("Settings") + '</div><div class="mt">' + tt(hidden > 0 ? (hidden === 1 ? 'Remembered on this TV · {0} app hidden now' : 'Remembered on this TV · {0} apps hidden now') : 'Remembered on this TV', hidden) + '</div></div></div>'
             + '<div class="sbody vscroll"><div class="opts">' + opt('showAdult', 'Show adult (18+) apps', 'Apps marked adult-only stay out of the store until this is on.')
             + opt('showBeta', 'Show beta versions', 'Off: only the released version of every app. On: an app whose developer has a newer test version out says so on its card, and its page lets you pick Stable or Beta. A beta installs over the app; pick Stable and install again to go back. TV-Store offers its own beta as an update.')
             + opt('showNeedsHead', 'Show apps that need a phone or PC', 'Some apps need Apps2Samsung on a phone or PC to install. Turn this off to keep them out of the store.')
             + opt('usbInstall', 'Install apps to a USB drive (experiment)', 'Off: apps install on the TV\u2019s own storage. On: when a USB drive is plugged in, an app\u2019s page lets you pick it instead, for sets with little room left. New and only tried on some models; if a USB install does not take, the app installs on the TV\u2019s storage instead. Apps on a drive stop working while it is unplugged.') + usbCheckRow()
             + opt('verboseLog', 'Verbose logging', 'Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.')
             + plugRow() + browserRow() + relayRow() + devicesRows() + installerRow()
-            + opt('autoUpdateApps', 'Update apps automatically', iplugWaits('Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.')) + autoRows()
-            + opt('autoUpdateSelf', 'Update TV-Store automatically', iplugWaits('Off: TV-Store asks when a newer version is out, and updates when you say so. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.'))
-            + opt('autoUpdateClosed', 'Update while TV-Store is closed (experiment)', iplugWaits('Off: updates are only installed while TV-Store is open. On: TV-Store also looks for updates when the TV starts, without being opened, and installs them without a message. It only does something when “Update apps automatically” or “Update TV-Store automatically” is on. Whether a TV starts TV-Store by itself differs per model. ' + bootLine())) + '</div>' + browserNotice() + relayNotice() + installerNotice();
-        if (confirmingAdult) h += '<div class="notice">These apps are meant for adults only. Turn them on only if you are 18 or older.</div>'
-            + '<div class="btns" style="margin-top:16px"><button class="btn primary grow f" data-k="adultyes" data-act="adultyes" data-default>I am 18 or older</button><button class="btn f" data-k="adultno" data-act="adultno">Cancel</button></div>';
+            + opt('autoUpdateApps', 'Update apps automatically', iplugWaits(tr('Off: updates wait under On the TV until you press Update. On: while TV-Store is open it installs the updates for the apps on this TV by itself, one after another. An app that needs a phone or PC, or a choice from you, still waits there.'))) + autoRows()
+            + opt('autoUpdateSelf', 'Update TV-Store automatically', iplugWaits(tr('Off: TV-Store asks when a newer version is out, and updates when you say so. On: when TV-Store is open and a newer version is out, it installs it by itself. It closes during the install; open it again after a minute and it says whether the update landed.')))
+            + opt('autoUpdateClosed', 'Update while TV-Store is closed (experiment)', iplugWaits(tr('Off: updates are only installed while TV-Store is open. On: TV-Store also looks for updates when the TV starts, without being opened, and installs them without a message. It only does something when “Update apps automatically” or “Update TV-Store automatically” is on. Whether a TV starts TV-Store by itself differs per model.') + ' ' + bootLine())) + '</div>' + browserNotice() + relayNotice() + installerNotice();
+        if (confirmingAdult) h += '<div class="notice">' + tt("These apps are meant for adults only. Turn them on only if you are 18 or older.") + '</div>'
+            + '<div class="btns" style="margin-top:16px"><button class="btn primary grow f" data-k="adultyes" data-act="adultyes" data-default>' + tt("I am 18 or older") + '</button><button class="btn f" data-k="adultno" data-act="adultno">' + tt("Cancel") + '</button></div>';
         var certList = (ready && ready.certificates ? ready.certificates.map(function (c) { return c.name + (c.level === 'partner' || c.level === 'public' ? ' (' + levelName(c.level) + ')' : ''); }) : (ready && ready.certNames) || []);
-        var certText = !armed() ? 'not yet' : !ready.certReady ? 'none needed: ' + iplug().name + ' signs with its own (' + (iplug().levels || []).map(levelName).join(' and ') + ')' : ready.certCount > 1 ? ready.certCount + ' handed over: ' + certList.join(', ') : 'handed over' + (certList[0] ? ': ' + certList[0] : '');
+        var certText = !armed() ? tr('not yet') : !ready.certReady ? tr('none needed: {0} signs with its own ({1})', iplug().name, (iplug().levels || []).map(levelName).join(tr(' and '))) : ready.certCount > 1 ? tr('{0} handed over: {1}', ready.certCount, certList.join(', ')) : certList[0] ? tr('handed over: {0}', certList[0]) : tr('handed over');
         var certs = certsBlock();
-        h += certs + sourcesBlock() + backupBlock() + '<div class="table kv f stop" tabindex="0" data-k="stop:info">' + (certs ? '' : '<div class="trow"><span class="k">Signing certificate' + (ready && ready.certCount > 1 ? 's' : '') + '</span><span class="v">' + esc(certText) + '</span></div>')
-            + '<div class="trow"><span class="k">Catalog</span><span class="v">' + esc(catalogApps.length + ' apps, signature checked' + (catalogNewer ? ' · format version ' + catalogNewer + ', newer than this TV-Store knows: update TV-Store' : '')) + '</span></div>'
+        h += certs + sourcesBlock() + backupBlock() + '<div class="table kv f stop" tabindex="0" data-k="stop:info">' + (certs ? '' : '<div class="trow"><span class="k">' + tt(ready && ready.certCount > 1 ? 'Signing certificates' : 'Signing certificate') + '</span><span class="v">' + esc(certText) + '</span></div>')
+            + '<div class="trow"><span class="k">' + tt("Catalog") + '</span><span class="v">' + esc(catalogNewer ? tr('{0} apps, signature checked · format version {1}, newer than this TV-Store knows: update TV-Store', catalogApps.length, catalogNewer) : tr('{0} apps, signature checked', catalogApps.length)) + '</span></div>'
             + '<div class="trow"><span class="k">TV-Store</span><span class="v">v' + VERSION + (ready && ready.node ? ' · Node ' + esc(ready.node) : '') + '</span></div>'
-            + '<div class="trow"><span class="k">This TV</span><span class="v">' + esc((device ? device + ' · ' : '') + (tvTizen ? 'Tizen ' + tvTizen : 'Tizen version not known')) + '</span></div></div>';
+            + '<div class="trow"><span class="k">' + tt("This TV") + '</span><span class="v">' + esc((device ? device + ' · ' : '') + (tvTizen ? 'Tizen ' + tvTizen : tr('Tizen version not known'))) + '</span></div></div>';
         if (confirmingAdult) return h + '</div>';    // the question needs the room the QR codes take
         // The store in a browser (#101): its address, as a QR for a phone.
-        if (browserOn() && ready.browser.url) h += '<div class="qrrow">' + qr(ready.browser.url, 120) + '<div><b>Browse and install from your phone</b><span>Scan, or open <span class="mono">' + esc(ready.browser.url) + '</span> on a computer in the same network. Install there and TV-Store installs it here, while it is open.</span></div></div>';
+        if (browserOn() && ready.browser.url) h += '<div class="qrrow">' + qr(ready.browser.url, 120) + '<div><b>' + tt("Browse and install from your phone") + '</b><span>' + th('Scan, or open {0} on a computer in the same network. Install there and TV-Store installs it here, while it is open.', '<span class="mono">' + esc(ready.browser.url) + '</span>') + '</span></div></div>';
         // Your own file (#30): the upload page's address, as a QR for a phone.
         if (ownIpNow()) {
             var u = 'http://' + ownIpNow() + ':8077/upload';
-            h += '<div class="qrrow">' + qr(u, 120) + '<div><b>Install your own app</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network, and send a .wgt or .tpk. TV-Store then asks here whether to install it.' + otherAddresses('/upload') + '</span></div></div>';
+            h += '<div class="qrrow">' + qr(u, 120) + '<div><b>' + tt("Install your own app") + '</b><span>' + th('Scan with your phone, or open {0} on a computer in the same network, and send a .wgt or .tpk. TV-Store then asks here whether to install it.', '<span class="mono">' + esc(u) + '</span>') + otherAddresses('/upload') + '</span></div></div>';
         }
         // The table and the QR codes take the focus too, one after another, so the way down to the
         // end of Settings always shows where the remote is.
@@ -3337,8 +3452,8 @@
     // What stops an install of v from the TV because of its settings, in words, or ''.
     function settingsBlock(x, v, st) {
         if (!v.settings || settingsSaved(v)) return '';
-        if (st.installed) return x.name + ' is on this TV with settings typed on the phone or PC that installed it. Updating it from here would drop them.';
-        if (v.settings.required) return x.name + ' needs its settings before it installs: ' + v.settings.labels.join(', ') + '.';
+        if (st.installed) return tr('{0} is on this TV with settings typed on the phone or PC that installed it. Updating it from here would drop them.', x.name);
+        if (v.settings.required) return tr('{0} needs its settings before it installs: {1}.', x.name, v.settings.labels.join(', '));
         return '';
     }
     // The address of an app on the store page, for the QR code: its form opens there.
@@ -3346,11 +3461,11 @@
     function appSettingsHtml(x, v, st) {
         if (!v.settings) return '';
         var block = settingsBlock(x, v, st), u = browserOn() ? settingsUrl(x) : '';
-        var text = block ? block + (u ? ' Scan the code, or open the address on a phone or PC, and fill them in there; TV-Store then installs it here.' : ' Turn on \u201cInstall from a browser\u201d in Settings to fill them in on a phone or PC, or install it from Apps2Samsung.')
-            : settingsSaved(v) ? 'Its settings (' + v.settings.labels.join(', ') + ') are saved on this TV and written into it at every install.' + (u ? ' Change them by scanning the code.' : '')
-            : x.name + ' has optional settings (' + v.settings.labels.join(', ') + '). Install it as it is, or fill them in on a phone or PC first' + (u ? ' by scanning the code.' : '.');
+        var text = block ? block + ' ' + tr(u ? 'Scan the code, or open the address on a phone or PC, and fill them in there; TV-Store then installs it here.' : 'Turn on \u201cInstall from a browser\u201d in Settings to fill them in on a phone or PC, or install it from Apps2Samsung.')
+            : settingsSaved(v) ? tr('Its settings ({0}) are saved on this TV and written into it at every install.', v.settings.labels.join(', ')) + (u ? ' ' + tr('Change them by scanning the code.') : '')
+            : tr(u ? '{0} has optional settings ({1}). Install it as it is, or fill them in on a phone or PC first by scanning the code.' : '{0} has optional settings ({1}). Install it as it is, or fill them in on a phone or PC first.', x.name, v.settings.labels.join(', '));
         if (!u) return '<div class="notice' + (block ? '' : ' info') + '">' + esc(text) + '</div>';
-        return '<div class="qrrow">' + qr(u, 120) + '<div><b>' + esc(block ? 'Needs its settings' : 'Its settings') + '</b><span>' + esc(text) + ' <span class="mono">' + esc(u) + '</span></span></div></div>';
+        return '<div class="qrrow">' + qr(u, 120) + '<div><b>' + esc(tr(block ? 'Needs its settings' : 'Its settings')) + '</b><span>' + esc(text) + ' <span class="mono">' + esc(u) + '</span></span></div></div>';
     }
     // Why x cannot be installed from a browser, or '' when it can; for an app on the TV that is up to
     // date, '' as well (the page shows it as installed, without a button).
@@ -3419,16 +3534,16 @@
     function installing(x) { return !!(job && job.running && job.app === x); }
     function updateAll() {
         var list = updatable().filter(function (x) { return queue.indexOf(x) < 0 && !installing(x); });
-        if (job && job.running) { queue = queue.concat(list); if (list.length) toast((list.length === 1 ? list[0].name + ' is' : list.length + ' updates are') + ' installed after ' + job.app.name + '.'); return; }
+        if (job && job.running) { queue = queue.concat(list); if (list.length) toast(list.length === 1 ? tr('{0} is installed after {1}.', list[0].name, job.app.name) : tr('{0} updates are installed after {1}.', list.length, job.app.name)); return; }
         queue = list;
         if (queue.length) { var first = queue.shift(); startInstall(first, state(first).variant); }
     }
     function updateOne(x) {
         if (!x) return;
         if (!(job && job.running)) return startInstall(x, state(x).variant);
-        if (installing(x)) return toast(x.name + ' is being installed right now.');
+        if (installing(x)) return toast(tr('{0} is being installed right now.', x.name));
         if (queue.indexOf(x) < 0) queue.push(x);
-        toast(x.name + ' is installed after ' + job.app.name + '.');
+        toast(tr('{0} is installed after {1}.', x.name, job.app.name));
     }
     function takeRequest(r) {
         if (!r || !r.id || browserTaken[r.id]) return;
@@ -3437,7 +3552,7 @@
             var list = updatable().filter(function (x) { return queue.indexOf(x) < 0 && !(job && job.running && job.app === x); });
             if (!list.length) return ackRequest(r.id, 'failed', 'No updates to install.');
             ackRequest(r.id, 'taken');
-            toast('Update all, asked for from ' + r.from + ': ' + list.length + (list.length === 1 ? ' update' : ' updates'));
+            toast(tr(list.length === 1 ? 'Update all, asked for from {0}: {1} update' : 'Update all, asked for from {0}: {1} updates', r.from, list.length));
             if (job && job.running) queue = queue.concat(list); else { queue = list; var first = queue.shift(); startInstall(first, pickVariant(first)); }
             pushStore();
             return;
@@ -3449,7 +3564,7 @@
         if (queue.indexOf(x) >= 0 || (job && job.running && job.app === x)) return ackRequest(r.id, 'taken');
         ackRequest(r.id, 'taken');
         browserReq[x.key] = r.id;
-        toast((st.installed ? 'Updating ' : 'Installing ') + x.name + ', asked for from ' + r.from);
+        toast(tr(st.installed ? 'Updating {0}, asked for from {1}' : 'Installing {0}, asked for from {1}', x.name, r.from));
         if (job && job.running) queue.push(x); else startInstall(x, pickVariant(x));
         pushStore();
     }
@@ -3571,7 +3686,7 @@
         if (web) saveWeb(); else handPage();
         claims = null; planDue = 0;
         var last = list[list.length - 1];
-        toast(list.length === 1 ? (last.name || 'An app') + ' was updated to v' + last.version + ' while TV-Store was closed.' : list.length + ' apps were updated while TV-Store was closed.');
+        toast(list.length === 1 ? tr('{0} was updated to v{1} while TV-Store was closed.', last.name || tr('An app'), last.version) : tr('{0} apps were updated while TV-Store was closed.', list.length));
         // The versions on the TV were read before the service was done: read them again.
         readInstalled(function (map) {
             if (map && Object.keys(map).length) setInstalled(map);
@@ -3593,12 +3708,12 @@
     function browserRow() {
         if (!ready || !ready.browser) return '';
         var b = ready.browser;
-        var hint = b.enabled ? 'On: open ' + (b.url || 'this TV\u2019s address on port 8077') + ' on a phone or PC in your network to browse and install. Installs run here while TV-Store is open, as if OK was pressed.'
-            : 'Lets a phone or PC in your network browse the store and press Install; TV-Store then installs it here.';
-        return '<div class="opt f" tabindex="0" data-k="opt:browser" data-opt="browser"><div class="ot"><div class="ont">Install from a browser</div><div class="oh">' + esc(hint) + '</div></div>'
+        var hint = b.enabled ? tr('On: open {0} on a phone or PC in your network to browse and install. Installs run here while TV-Store is open, as if OK was pressed.', b.url || tr('this TV\u2019s address on port 8077'))
+            : tr('Lets a phone or PC in your network browse the store and press Install; TV-Store then installs it here.');
+        return '<div class="opt f" tabindex="0" data-k="opt:browser" data-opt="browser"><div class="ot"><div class="ont">' + tt("Install from a browser") + '</div><div class="oh">' + esc(hint) + '</div></div>'
             + '<span class="sw' + (b.enabled ? ' on' : '') + '"><i></i></span></div>';
     }
-    function browserNotice() { return browserError ? '<div class="notice bad">' + esc('Could not change installing from a browser: ' + browserError) + '</div>' : ''; }
+    function browserNotice() { return browserError ? '<div class="notice bad">' + esc(tr('Could not change installing from a browser: {0}', browserError)) + '</div>' : ''; }
     function toggleBrowser() {
         if (!ready || !ready.browser || browserBusy) return;
         var want = !ready.browser.enabled;
@@ -3606,7 +3721,7 @@
         xhr('POST', '/settings', { browser: { enabled: want } }, function (err, res) {
             browserBusy = false;
             if (!err && res && res.ok) { ready.browser = res.browser; browserError = null; storeSent = ''; pushStore(); }
-            else browserError = err ? err.message : (res && res.error) || 'no answer from the service';
+            else browserError = err ? err.message : (res && res.error) || tr('no answer from the service');
             renderSheet(); focusKey('opt:browser');
         });
     }
@@ -3652,13 +3767,13 @@
             pollLog(me, since, function () {
                 me.running = false; me.finished = true; me.ended = Date.now();
                 // TV-Store's own update: the service going away mid-install is what the update does.
-                if (err && isSelf(me.app)) err = new Error('The connection to the TV-Store service dropped, which is what installing TV-Store over itself does. Close TV-Store and open it again; it then says whether the update landed.');
+                if (err && isSelf(me.app)) err = new Error(tr('The connection to the TV-Store service dropped, which is what installing TV-Store over itself does. Close TV-Store and open it again; it then says whether the update landed.'));
                 if (err || !res.ok) {
                     me.error = err ? err.message : res.error; me.code = err ? null : (res.code || null); renderHeader(); if (sheet && sheet.mode === 'job') renderSheet(true);
                     // Started by itself (#154), without a sheet to say how it went. What was asked
                     // for meanwhile still installs: nobody asked for the update that failed.
                     if (me.quiet) {
-                        toast('The automatic update of ' + me.app.name + ' failed. It waits under On the TV, where Update says why.');
+                        toast(tr('The automatic update of {0} failed. It waits under On the TV, where Update says why.', me.app.name));
                         ackBrowser(me.app, 'failed', me.error);
                         if (sheet && (sheet.mode === 'app' || sheet.mode === 'upload')) renderSheet();
                         pushStore(); tvAppsAgain();
@@ -3677,7 +3792,7 @@
                 me.appId = aid; me.renamed = rr.renamed || null;
                 // Where it landed (#195): the USB drive, or the TV's own storage when the drive route did
                 // not take and it fell back. Only worth a word when a drive was asked for.
-                if (me.toUsb) toast(rr.installTarget !== 'usb' ? me.app.name + ' is on the TV\u2019s storage: the USB drive did not take it.' : rr.usbConfirmed ? me.app.name + ' is on the USB drive.' : rr.usbUnlisted ? me.app.name + ' is installed' + (rr.usbOnDrive ? ' on the USB drive' : '') + ', but the TV\u2019s app list does not show it. Open it from TV-Store.' : 'The TV took the request for ' + me.app.name + ', but TV-Store could not confirm it is on the USB drive. Settings, Check USB installing writes where each app is to the log.');
+                if (me.toUsb) toast(rr.installTarget !== 'usb' ? tr('{0} is on the TV\u2019s storage: the USB drive did not take it.', me.app.name) : rr.usbConfirmed ? tr('{0} is on the USB drive.', me.app.name) : rr.usbUnlisted ? tr(rr.usbOnDrive ? '{0} is installed on the USB drive, but the TV\u2019s app list does not show it. Open it from TV-Store.' : '{0} is installed, but the TV\u2019s app list does not show it. Open it from TV-Store.', me.app.name) : tr('The TV took the request for {0}, but TV-Store could not confirm it is on the USB drive. Settings, Check USB installing writes where each app is to the log.', me.app.name));
                 if (rr.renamed && rr.renamed.to && v.url && !pkgIds[v.url]) pkgIds[v.url] = rr.renamed.to;
                 // What a head said is under this id (told) counts for the version it saw: the same
                 // file updated here keeps the word, another file there ends it. The service does the same.
@@ -3698,7 +3813,7 @@
                     if (sheet && sheet.mode === 'job') renderSheet(true);
                     else if (me.quiet && sheet && (sheet.mode === 'app' || sheet.mode === 'upload')) renderSheet();
                     if (me.quiet) autoDone(me.app, me.latest);
-                    if (me.quiet) toast(me.app.name + ' was updated to v' + (me.beta ? me.latest : verOf(v) || me.latest) + ' automatically.');
+                    if (me.quiet) toast(tr('{0} was updated to v{1} automatically.', me.app.name, me.beta ? me.latest : verOf(v) || me.latest));
                     pushStore(); tvAppsAgain();
                     if (queue.length) setTimeout(function () { var nx = queue.shift(); startInstall(nx, pickVariant(nx)); }, 2500);
                 });
@@ -3717,7 +3832,7 @@
     }
     function waitLine(j) {
         var left = waitLeft(j);
-        return left ? '<div class="waitrow"><span>The TV is installing on the USB drive. Waiting for the app to show up, at most</span><b class="mono">' + left + '</b></div>' : '';
+        return left ? '<div class="waitrow"><span>' + tt('The TV is installing on the USB drive. Waiting for the app to show up, at most') + '</span><b class="mono">' + left + '</b></div>' : '';
     }
     function pollLog(me, since, then) {
         xhr('GET', '/logs', null, function (err, res) {
@@ -3762,7 +3877,7 @@
             if (!upload || upload.id !== up.id || (job && job.running)) return;
             if (!settings.usbInstall || !usbDrives.length) { if (!sheet) openSheet({ mode: 'upload' }); return; }
             usbPickedFor = x.key; installTarget = usbDrives[0].path; usbWishFor = null;
-            toast('Installing ' + x.name + ' on the USB drive, sent from ' + up.from);
+            toast(tr('Installing {0} on the USB drive, sent from {1}', x.name, up.from));
             installUpload();
         }, null, 5000);
     }
@@ -3772,8 +3887,8 @@
     }
 
     function launch(appId) {
-        try { tizen.application.launch(appId, function () {}, function (e) { flash('Could not open it: ' + (e && e.message)); }); }
-        catch (e) { flash('Could not open it: ' + e.message); }
+        try { tizen.application.launch(appId, function () {}, function (e) { flash(tr('Could not open it: {0}', e && e.message)); }); }
+        catch (e) { flash(tr('Could not open it: {0}', e.message)); }
     }
     function flash(text) { var h = sheetEl.querySelector('.hint'); if (h) { h.textContent = text; h.style.color = '#FF6B5E'; } }
 
@@ -3842,7 +3957,7 @@
                 closePop();
                 // An app's own update may have started behind the question (it runs without a sheet):
                 // that one first, and the question comes back when it is done.
-                if (job && job.running) { selfAsked = ''; toast(job.app.name + ' is being installed. TV-Store asks again when that is done.'); focusKey(popReturn) || focusFirst(); return; }
+                if (job && job.running) { selfAsked = ''; toast(tr('{0} is being installed. TV-Store asks again when that is done.', job.app.name)); focusKey(popReturn) || focusFirst(); return; }
                 if (pn && pn.here) startInstall(pn.app, pn.vIdx);
                 return;
             case 'allvars': sheet.all = true; renderSheet(); focusKey('var:' + sheet.v); return;
@@ -4341,7 +4456,7 @@
         reviving = true; missed = 0;
         startService(function (err, ping) {
             reviving = false;
-            if (err) { problem = { title: 'The TV-Store service stopped', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; if (sheet) closeSheet(); renderPage(); focusFirst(); return; }
+            if (err) { problem = { title: tr('The TV-Store service stopped'), short: tr('Service stopped'), text: err.message + ' ' + tr('Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.') }; if (sheet) closeSheet(); renderPage(); focusFirst(); return; }
             withUploadToken(function () {});
             setReady(ping); syncVerbose(); syncUsb(); syncAddress(); handPage();
         });
@@ -4402,10 +4517,10 @@
     window.addEventListener('appcontrol', function () { requestedHandled = null; openRequested(); });
 
     // ---- boot -------------------------------------------------------------------------------------
-    renderHeader(); renderFoot(); renderPage(); readDevice();
+    renderHeader(); renderFoot(); renderPage(); readDevice(); readLocale();
     withUploadToken(function () {});
     startService(function (err, ping) {
-        if (err) { loading = false; problem = { title: 'The TV-Store service did not start', short: 'Service stopped', text: err.message + ' Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.' }; renderPage(); focusFirst(); return; }
+        if (err) { loading = false; problem = { title: tr('The TV-Store service did not start'), short: tr('Service stopped'), text: err.message + ' ' + tr('Close TV-Store and open it again; if it keeps happening, reinstall it from Apps2Samsung.') }; renderPage(); focusFirst(); return; }
         ready = ping; renderFoot(); syncVerbose(); syncUsb(); syncAddress(); handPage();
         // An update that landed is said once, in a toast, and put away. A marker that names neither
         // this version nor the one that sent it is about an update that was followed by another:
@@ -4415,13 +4530,13 @@
             if (so === 'not-landed') selfResult = { mark: ping.selfUpdate, outcome: so };
             else {
                 xhr('POST', '/selfupdate/ack', { version: VERSION }, function () {});
-                if (so === 'landed') toast('TV-Store updated itself to v' + VERSION + '.');
+                if (so === 'landed') toast(tr('TV-Store updated itself to v{0}.', VERSION));
             }
         }
-        readInstalled(function (map) {
+        loadLang(function () { readInstalled(function (map) {
             setInstalled(map);
             xhr('GET', '/catalog', null, function (err, cat) {
-                if (err) { loading = false; problem = { title: 'The catalog did not load', short: 'No catalog', text: err.message + '.' }; renderPage(); focusFirst(); return; }
+                if (err) { loading = false; problem = { title: tr('The catalog did not load'), short: tr('No catalog'), text: err.message + '.' }; renderPage(); focusFirst(); return; }
                 useCatalog(cat);
                 loading = false; rebuild(); renderPage(); focusFirst();
                 openRequested();
@@ -4439,6 +4554,6 @@
                     if (requestedApp() && requestedApp() !== requestedHandled) openRequested();
                 });
             });
-        });
+        }); });
     });
 })();
