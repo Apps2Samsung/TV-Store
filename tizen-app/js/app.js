@@ -115,7 +115,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.84';
+    var VERSION = '0.3.85';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -3287,10 +3287,13 @@
             if (i === 0 && v.upload) s = ['Received from your phone or PC', 'Picking up the file'];
             if (i === 0) side = job.bytes ? (job.bytes / 1048576).toFixed(1) + ' MB' : '';
             if (i === 1) side = job.certificate ? tr('with {0}', job.certificate) : job.plan && (levelsHeld().public && levelsHeld().partner || job.plan.by === 'catalog') ? tr('with your {0} certificate', levelName(job.plan.level)) : tr('with your certificate');
-            if (i === 2) side = tr(job.replace ? 'the old copy goes first' : 'the TV is doing this part');
+            if (i === 2) side = job.error ? '' : tr(job.replace ? 'the old copy goes first' : 'the TV is doing this part');
             return '<div class="trow' + cls + '">' + ico + '<span style="flex:1">' + tt(i < done ? s[0] : s[1]) + '</span><span class="v">' + esc(side) + '</span></div>';
         }).join('') + '</div>';
-        if (job.error) h += '<div class="notice bad">' + esc(job.error) + '</div>';
+        // A failure that is not a question (another app has the id, another certificate): the log is
+        // what a bug report needs, so its code is right here instead of at the end of Settings.
+        var plainFail = job.error && !(job.code === 'PACKAGE_ID_TAKEN' && !job.replaceOther) && !(job.code === 'CERT_MISMATCH' && !job.replace && !isSelf(job.app));
+        if (job.error) h += '<div class="notice bad">' + esc(job.error) + '</div>' + (plainFail && logUrl() ? logBlock() : '');
         else if (isSelf(job.app)) h += '<div class="notice">' + esc(tr(job.auto ? SELF_AUTO : SELF_TRY)) + '</div>';
         else h += '<div class="notice info">' + tt(upd ? 'You can keep browsing with RETURN; the update carries on in the background and the app shows up under On the TV when it is in.' : 'You can keep browsing with RETURN; the install carries on in the background and the app shows up under On the TV when it is in.') + '</div>';
         h += '<div class="sfoot"><div class="btns">';
@@ -3769,7 +3772,12 @@
                 // TV-Store's own update: the service going away mid-install is what the update does.
                 if (err && isSelf(me.app)) err = new Error(tr('The connection to the TV-Store service dropped, which is what installing TV-Store over itself does. Close TV-Store and open it again; it then says whether the update landed.'));
                 if (err || !res.ok) {
-                    me.error = err ? err.message : res.error; me.code = err ? null : (res.code || null); renderHeader(); if (sheet && sheet.mode === 'job') renderSheet(true);
+                    me.error = err ? err.message : res.error; me.code = err ? null : (res.code || null);
+                    // The TV answered, and the answer was no: that is "Installing on the TV" failing.
+                    // The answer alone moves the steps on, so the tick would sit on that step and the
+                    // cross one further, on "Ready to open".
+                    if (me.step > 2) me.step = 2;
+                    renderHeader(); if (sheet && sheet.mode === 'job') renderSheet(true);
                     // Started by itself (#154), without a sheet to say how it went. What was asked
                     // for meanwhile still installs: nobody asked for the update that failed.
                     if (me.quiet) {
