@@ -284,7 +284,7 @@
     function vetroCard() {
         return '<div class="card f vetro" tabindex="0" data-k="card:vetro" data-act="vetro">'
             + '<div class="tile s68" style="background:#7C3AED"><span class="lt">V</span></div>'
-            + '<div class="nm">Vetro</div><div class="mt">Opens Vetro</div><div class="badges">' + badge('b-root', 'Needs root') + '</div></div>';
+            + '<div class="nm">Vetro</div><div class="mt">' + tt('Opens Vetro') + '</div><div class="badges">' + badge('b-root', tr('Needs root')) + '</div></div>';
     }
 
     // ---- plugins (#206) ------------------------------------------------------------------------
@@ -312,7 +312,7 @@
             var d = e.plugin, ok = d && typeof d === 'object' && d.id === e.id && PLUG_ID.test(String(d.category)) && typeof d.name === 'string' && d.name && d.colors
                 && PLUG_COLORS.every(function (k) { return PLUG_COLOR.test(String(d.colors[k])); });
             return { id: e.id, url: String(e.url || ''), domain: String(e.domain || ''), from: e.from === 'catalog' ? 'catalog' : 'user', on: e.on === true, plugin: ok ? d : null,
-                     script: ok && typeof e.script === 'string' ? e.script : null, hasScript: e.hasScript === true, error: e.error ? String(e.error) : ok || !d ? null : 'its file does not have the form of a plugin' };
+                     script: ok && typeof e.script === 'string' ? e.script : null, hasScript: e.hasScript === true, error: e.error ? String(e.error) : ok || !d ? null : tr('its file does not have the form of a plugin') };
         });
     }
     // The last list is kept (without the scripts), so the store opens with its plugins in place
@@ -374,16 +374,16 @@
         var d = e.plugin;
         return '<div class="card f plug plug-' + e.id + '" tabindex="0" data-k="hub:' + e.id + '" data-chip="' + esc(d.category) + '">'
             + plugMark(e)
-            + '<div class="nm">' + esc(d.name) + '</div><div class="mt">' + esc((d.tagline ? d.tagline + ' \u00b7 ' : '') + n + (n === 1 ? ' app' : ' apps')) + '</div><div class="badges">'
-            + (d.badge ? badge('b-plug', d.badge) : '') + (e.from === 'user' ? badge('b-warn', 'Added by you') : '') + '</div></div>';
+            + '<div class="nm">' + esc(d.name) + '</div><div class="mt">' + esc((d.tagline ? d.tagline + ' \u00b7 ' : '') + tr(n === 1 ? '{0} app' : '{0} apps', n)) + '</div><div class="badges">'
+            + (d.badge ? badge('b-plug', d.badge) : '') + (e.from === 'user' ? badge('b-warn', tr('Added by you')) : '') + '</div></div>';
     }
     // What the space says in place of the greeting: whose it is, in the maker's words, and whether
     // the package its apps need (the plugin's "runtime") is on this TV.
     function plugGreet(e) {
         var d = e.plugin, rt = d.runtime, has = rt && installed.hasOwnProperty(rt.packageId);
-        return '<div class="plugtag">in Apps2Samsung TV-Store</div><h1>' + esc(d.name) + '</h1>'
+        return '<div class="plugtag">' + tt('in Apps2Samsung TV-Store') + '</div><h1>' + esc(d.name) + '</h1>'
             + (d.description ? '<p>' + esc(d.description) + '</p>' : '')
-            + (rt ? '<p class="plugrt">' + esc(rt.name + ': ' + (has ? 'on this TV' + (installed[rt.packageId] ? ', version ' + installed[rt.packageId] : '') : rt.missing || 'not on this TV yet.')) + '</p>' : '');
+            + (rt ? '<p class="plugrt">' + esc(rt.name + ': ' + (has ? (installed[rt.packageId] ? tr('on this TV, version {0}', installed[rt.packageId]) : tr('on this TV')) : rt.missing || tr('not on this TV yet.'))) + '</p>' : '');
     }
     // ---- a plugin's own code -------------------------------------------------------------------
     // The frame's whole document. The script is the plugin's; the rest is TV-Store's:
@@ -455,7 +455,7 @@
     function plugRow() {
         var on = plugsOn().length, n = plugs.length;
         return '<div class="opt f" tabindex="0" data-k="plugopen" data-act="plugopen"><div class="ot"><div class="ont">' + tt("Plugins") + '</div><div class="oh">'
-            + esc('A plugin adds a space of its own to the store, looked after by its maker. ' + (n ? on + ' of ' + n + ' on.' : 'None on this TV yet.') + (iplug() ? ' An installer on this TV, ' + iplug().name + ', is ' + (iplugOn() ? 'on.' : 'off.') : '') + ' OK opens the list.') + '</div></div></div>';
+            + esc(tr('A plugin adds a space of its own to the store, looked after by its maker.') + ' ' + (n ? tr('{0} of {1} on.', on, n) : tr('None on this TV yet.')) + (iplug() ? ' ' + tr(iplugOn() ? 'An installer on this TV, {0}, is on.' : 'An installer on this TV, {0}, is off.', iplug().name) : '') + ' ' + tr('OK opens the list.')) + '</div></div></div>';
     }
     // ---- an installer on this TV (#215): the second kind of plugin -------------------------------
     // A program on the TV itself that answers the service on a socket (the service's
@@ -463,13 +463,13 @@
     // on here, and asked about first: while it is on, installs go to it.
     var IPLUG_KEY = '@installer';   // its row's key among the plugins; no plugin id has an @
     // The hint of an "update automatically" switch: its own, or why it waits while an installer that asks is on.
-    function iplugWaits(hint) { return iplugAsks() ? 'Waits while ' + iplug().name + ' is on: it asks here before every install, so nothing is installed by itself. The switch keeps its setting for when that installer is off.' : hint; }
+    function iplugWaits(hint) { return iplugAsks() ? tr('Waits while {0} is on: it asks here before every install, so nothing is installed by itself. The switch keeps its setting for when that installer is off.', iplug().name) : hint; }
     function iplugDoes(i) {
-        var m = i.methods || [], out = ['install the apps you pick in TV-Store' + (m.indexOf('uninstall') >= 0 ? ', and remove the ones you remove' : '')];
-        out.push(i.signs ? 'sign them with its own certificate (' + (i.levels || []).map(levelName).join(' and ') + '), so this TV needs none from Apps2Samsung' : 'take them signed by TV-Store, with the certificates this TV was armed with');
-        if ((i.types || []).indexOf('apk') >= 0) out.push('install Android apps (.apk) that you send to this TV');
-        if (i.prompts) out.push('ask on this TV before every install, so automatic updates wait');
-        if (m.indexOf('list') >= 0) out.push('say which apps are on this TV, for the On the TV page');
+        var m = i.methods || [], out = [tr(m.indexOf('uninstall') >= 0 ? 'install the apps you pick in TV-Store, and remove the ones you remove' : 'install the apps you pick in TV-Store')], lv = (i.levels || []).map(levelName);
+        out.push(i.signs ? tr('sign them with its own certificate ({0}), so this TV needs none from Apps2Samsung', lv.length === 2 ? tr('{0} and {1}', lv[0], lv[1]) : lv.join(' and ')) : tr('take them signed by TV-Store, with the certificates this TV was armed with'));
+        if ((i.types || []).indexOf('apk') >= 0) out.push(tr('install Android apps (.apk) that you send to this TV'));
+        if (i.prompts) out.push(tr('ask on this TV before every install, so automatic updates wait'));
+        if (m.indexOf('list') >= 0) out.push(tr('say which apps are on this TV, for the On the TV page'));
         return out;
     }
     var IPLUG_KEEPS = ['what the store shows and where its apps come from', 'the check of every download against the signed catalog', 'your other settings and plugins'];
@@ -478,26 +478,26 @@
         if (!i) {
             // Something listens there that TV-Store cannot use: said, for whoever is making one.
             if (!st || !st.error) return '';
-            return '<div class="vhead"><span class="t">' + tt("Installer on this TV") + '</span></div><div class="opts crts"><div class="opt crt"><div class="ot"><div class="ont">Not usable' + badge('b-warn', 'Not loading') + '</div><div class="oh bad">' + esc(st.error) + '</div></div></div></div>';
+            return '<div class="vhead"><span class="t">' + tt("Installer on this TV") + '</span></div><div class="opts crts"><div class="opt crt"><div class="ot"><div class="ont">' + tt('Not usable') + badge('b-warn', tr('Not loading')) + '</div><div class="oh bad">' + esc(st.error) + '</div></div></div></div>';
         }
         var sel = plugSel === IPLUG_KEY;
         var h = '<div class="vhead"><span class="t">' + tt("Installer on this TV") + '</span></div><div class="opts crts">'
             + '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="plugrow:' + IPLUG_KEY + '" data-plugrow="' + IPLUG_KEY + '"><div class="ot">'
-            + '<div class="ont">' + esc(i.name) + badge('b-root', 'A program on this TV') + '</div>'
-            + '<div class="oh">' + esc((i.by ? 'by ' + i.by + ' \u00b7 ' : '') + (i.version ? 'version ' + i.version + ' \u00b7 ' : '') + 'not from the catalog') + '</div>'
-            + '<div class="oh">' + esc(i.about || (i.signs ? 'Signs and installs apps itself.' : 'Installs the apps TV-Store signs.')) + '</div></div>'
+            + '<div class="ont">' + esc(i.name) + badge('b-root', tr('A program on this TV')) + '</div>'
+            + '<div class="oh">' + esc((i.by ? tr('by {0}', i.by) + ' \u00b7 ' : '') + (i.version ? tr('version {0}', i.version) + ' \u00b7 ' : '') + tr('not from the catalog')) + '</div>'
+            + '<div class="oh">' + esc(i.about || tr(i.signs ? 'Signs and installs apps itself.' : 'Installs the apps TV-Store signs.')) + '</div></div>'
             + '<span class="sw' + (i.on ? ' on' : '') + '"><i></i></span></div>';
-        if (sel) h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy ? ' disabled' : '') + '>' + (i.on ? 'Turn off' : 'Turn on') + '</button></div></div>';
+        if (sel) h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy ? ' disabled' : '') + '>' + (i.on ? tt('Turn off') : tt('Turn on')) + '</button></div></div>';
         return h + '</div>';
     }
     function iplugAskHtml() {
         var i = iplug();
         function ul(l) { return '<div class="sdesc all">' + l.map(function (t) { return '\u2022 ' + esc(t); }).join('<br>') + '</div>'; }
-        return '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">' + tt("Installer") + '</span><span class="v">' + esc(i.name + (i.by ? ', by ' + i.by : '') + (i.version ? ' \u00b7 version ' + i.version : '')) + '</span></div>'
-            + '<div class="trow"><span class="k">' + tt("Where") + '</span><span class="v mono">' + esc(i.socket || 'on this TV') + '</span></div></div>'
-            + '<div class="notice">' + esc('This is a program that runs on this TV itself. It is not part of TV-Store and not from the TV-Store catalog, and nobody at TV-Store has looked at it. Only turn it on when you put it on this TV yourself.') + '</div>'
+        return '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">' + tt("Installer") + '</span><span class="v">' + esc(i.name + (i.by ? ', ' + tr('by {0}', i.by) : '') + (i.version ? ' \u00b7 ' + tr('version {0}', i.version) : '')) + '</span></div>'
+            + '<div class="trow"><span class="k">' + tt("Where") + '</span><span class="v mono">' + esc(i.socket || tr('on this TV')) + '</span></div></div>'
+            + '<div class="notice">' + tt('This is a program that runs on this TV itself. It is not part of TV-Store and not from the TV-Store catalog, and nobody at TV-Store has looked at it. Only turn it on when you put it on this TV yourself.') + '</div>'
             + '<div class="vhead"><span class="t">' + tt("While it is on, it will") + '</span></div>' + ul(iplugDoes(i))
-            + '<div class="vhead"><span class="t">' + tt("It does not change") + '</span></div>' + ul(IPLUG_KEEPS) + '</div>'
+            + '<div class="vhead"><span class="t">' + tt("It does not change") + '</span></div>' + ul(IPLUG_KEEPS.map(function (t) { return tr(t); })) + '</div>'
             + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugaskno" data-act="plugaskno" data-default>' + tt("Leave it off") + '</button>'
             + '<button class="btn primary f" data-k="plugaskyes" data-act="plugaskyes"' + (plugBusy ? ' disabled' : '') + '>' + tt("Turn it on") + '</button></div><div class="hint">' + tt("RETURN leaves it off.") + '</div></div>';
     }
@@ -511,7 +511,7 @@
                 plugBusy = false; plugAsk = null;
                 var was = armed();
                 if (res && res.installerPlugin && ready) ready.installerPlugin = res.installerPlugin;
-                if (err || !res || !res.ok) plugError = 'Could not turn the installer ' + (on ? 'on' : 'off') + ': ' + (err ? err.message : (res && res.error) || 'no answer from the service');
+                if (err || !res || !res.ok) plugError = tr(on ? 'Could not turn the installer on: {0}' : 'Could not turn the installer off: {0}', err ? err.message : (res && res.error) || tr('no answer from the service'));
                 if (armed() !== was) { storeHtml = null; if (!loading) renderPage(); renderFoot(); renderHeader(); }
                 if (sheet && sheet.mode === 'plugins') { renderSheet(); focusKey('plugtoggle') || focusKey('plugrow:' + IPLUG_KEY) || focusFirst(); }
             }, null, 30000);
@@ -521,34 +521,34 @@
     var PLUG_CODE_CANNOT = ['install or remove anything', 'read your certificates, your settings or the other apps', 'reach the network or change the rest of TV-Store'];
     function plugCodeHtml() {
         function ul(l) { return '<div class="sdesc">' + l.map(function (t) { return '\u2022 ' + esc(t); }).join('<br>') + '</div>'; }
-        return '<div class="vhead"><span class="t">' + tt("It brings its own code. That code can") + '</span></div>' + ul(PLUG_CODE_CAN)
-            + '<div class="vhead"><span class="t">' + tt("It cannot") + '</span></div>' + ul(PLUG_CODE_CANNOT);
+        return '<div class="vhead"><span class="t">' + tt("It brings its own code. That code can") + '</span></div>' + ul(PLUG_CODE_CAN.map(function (t) { return tr(t); }))
+            + '<div class="vhead"><span class="t">' + tt("It cannot") + '</span></div>' + ul(PLUG_CODE_CANNOT.map(function (t) { return tr(t); }));
     }
     function pluginsHtml() {
-        var h = '<div class="shd"><div><div class="nm">' + tt("Plugins") + '</div><div class="mt">' + esc(plugs.length ? plugsOn().length + ' of ' + plugs.length + ' on' : 'None on this TV') + '</div></div></div>';
+        var h = '<div class="shd"><div><div class="nm">' + tt("Plugins") + '</div><div class="mt">' + esc(plugs.length ? tr('{0} of {1} on', plugsOn().length, plugs.length) : tr('None on this TV')) + '</div></div></div>';
         if (plugAsk === IPLUG_KEY && iplug()) return '<div class="shd"><div><div class="nm">' + esc(iplug().name) + '</div><div class="mt">' + tt("An installer on this TV") + '</div></div></div>' + iplugAskHtml();
         var ask = plugAsk && plugs.filter(function (e) { return e.id === plugAsk; })[0];
         if (ask && ask.plugin) {
             // Turning on a plugin that the catalog does not list: what it is, read first.
-            h += '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">' + tt("Plugin") + '</span><span class="v">' + esc(ask.plugin.name + (ask.plugin.by ? ', by ' + ask.plugin.by : '')) + '</span></div>'
+            h += '<div class="sbody vscroll"><div class="table kv"><div class="trow"><span class="k">' + tt("Plugin") + '</span><span class="v">' + esc(ask.plugin.name + (ask.plugin.by ? ', ' + tr('by {0}', ask.plugin.by) : '')) + '</span></div>'
                 + '<div class="trow"><span class="k">' + tt("Address") + '</span><span class="v mono">' + esc(ask.url) + '</span></div></div>'
-                + '<div class="notice">' + esc('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only turn it on when you trust who made it.') + '</div>'
-                + (ask.hasScript ? plugCodeHtml() : '<div class="notice info">' + esc('It brings no code of its own: only its name, its texts and its colours.') + '</div>') + '</div>'
+                + '<div class="notice">' + tt('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only turn it on when you trust who made it.') + '</div>'
+                + (ask.hasScript ? plugCodeHtml() : '<div class="notice info">' + tt('It brings no code of its own: only its name, its texts and its colours.') + '</div>') + '</div>'
                 + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugaskno" data-act="plugaskno" data-default>' + tt("Leave it off") + '</button>'
                 + '<button class="btn primary f" data-k="plugaskyes" data-act="plugaskyes"' + (plugBusy ? ' disabled' : '') + '>' + tt("Turn it on") + '</button></div><div class="hint">' + tt("RETURN leaves it off.") + '</div></div>';
             return h;
         }
-        h += '<div class="sbody vscroll"><div class="notice info" style="margin-top:0">' + esc('A plugin adds a space of its own to TV-Store. Its maker looks after it, not TV-Store. Turn one from the catalog off and its card, its space and its apps are gone from the store.') + '</div><div class="opts crts">';
+        h += '<div class="sbody vscroll"><div class="notice info" style="margin-top:0">' + tt('A plugin adds a space of its own to TV-Store. Its maker looks after it, not TV-Store. Turn one from the catalog off and its card, its space and its apps are gone from the store.') + '</div><div class="opts crts">';
         if (!plugs.length) h += '<div class="opt crt"><div class="ot"><div class="ont">' + tt("No plugins yet") + '</div><div class="oh">' + tt("The catalog lists none, and none was added on this TV.") + '</div></div></div>';
         plugs.forEach(function (e) {
             var d = e.plugin, sel = plugSel === e.id;
             h += '<div class="opt crt f' + (sel ? ' sel' : '') + '" tabindex="0" data-k="plugrow:' + e.id + '" data-plugrow="' + e.id + '"><div class="ot">'
-                + '<div class="ont">' + esc(d ? d.name : e.id) + badge(e.from === 'catalog' ? 'b-ok' : 'b-warn', e.from === 'catalog' ? 'From the catalog' : 'Added by you') + (e.hasScript ? badge('b-root', 'Runs its own code') : '') + (!d ? badge('b-warn', 'Not loading') : '') + '</div>'
-                + '<div class="oh">' + esc(d ? (d.by ? 'by ' + d.by + ' \u00b7 ' : '') + e.domain : e.url) + '</div>'
-                + '<div class="oh' + (d ? '' : ' bad') + '">' + esc(d ? d.tagline || d.description || '' : 'Not loading: ' + (e.error || 'no answer from its address') + '. The store is as if this plugin were not there.') + '</div></div>'
+                + '<div class="ont">' + esc(d ? d.name : e.id) + badge(e.from === 'catalog' ? 'b-ok' : 'b-warn', tr(e.from === 'catalog' ? 'From the catalog' : 'Added by you')) + (e.hasScript ? badge('b-root', tr('Runs its own code')) : '') + (!d ? badge('b-warn', tr('Not loading')) : '') + '</div>'
+                + '<div class="oh">' + esc(d ? (d.by ? tr('by {0}', d.by) + ' \u00b7 ' : '') + e.domain : e.url) + '</div>'
+                + '<div class="oh' + (d ? '' : ' bad') + '">' + esc(d ? d.tagline || d.description || '' : tr('Not loading: {0}. The store is as if this plugin were not there.', e.error || tr('no answer from its address'))) + '</div></div>'
                 + '<span class="sw' + (e.on ? ' on' : '') + '"><i></i></span></div>';
             if (!sel) return;
-            h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy || !d && !e.on ? ' disabled' : '') + '>' + (e.on ? 'Turn off' : 'Turn on') + '</button>'
+            h += '<div class="crtact"><div class="btns"><button class="btn grow f" data-k="plugtoggle" data-act="plugtoggle"' + (plugBusy || !d && !e.on ? ' disabled' : '') + '>' + (e.on ? tt('Turn off') : tt('Turn on')) + '</button>'
                 + (e.from === 'user' ? '<button class="btn grow f" data-k="plugremove" data-act="plugremove"' + (plugBusy ? ' disabled' : '') + '>' + tt("Remove") + '</button>' : '') + '</div></div>';
         });
         h += '</div>' + iplugRowHtml();
@@ -556,8 +556,8 @@
         // Add by address: a phone types it, the TV asks. Apps2Samsung on a phone or PC sends its own list.
         if (ownIpNow()) {
             var u = 'http://' + ownIpNow() + ':8077/plugins/new';
-            h += '<div class="qrrow f stop" tabindex="0" data-k="stop:plugqr">' + qr(u, 120) + '<div><b>' + tt("Add a plugin by address") + '</b><span>Scan with your phone, or open <span class="mono">' + esc(u) + '</span> on a computer in the same network, and paste the address of the plugin file. TV-Store then asks here before it adds it. Apps2Samsung on a phone or PC can send its plugins too.' + otherAddresses('/plugins/new') + '</span></div></div>';
-        } else h += '<div class="notice info">' + esc('To add a plugin by address this TV needs to be on the network: the address is typed on a phone or PC, or sent from Apps2Samsung.') + '</div>';
+            h += '<div class="qrrow f stop" tabindex="0" data-k="stop:plugqr">' + qr(u, 120) + '<div><b>' + tt("Add a plugin by address") + '</b><span>' + th('Scan with your phone, or open {0} on a computer in the same network, and paste the address of the plugin file. TV-Store then asks here before it adds it. Apps2Samsung on a phone or PC can send its plugins too.', '<span class="mono">' + esc(u) + '</span>') + otherAddresses('/plugins/new') + '</span></div></div>';
+        } else h += '<div class="notice info">' + tt('To add a plugin by address this TV needs to be on the network: the address is typed on a phone or PC, or sent from Apps2Samsung.') + '</div>';
         return h + '</div>';
     }
     function selectPlug(id) { plugSel = plugSel === id ? null : id; plugError = null; renderSheet(); focusKey('plugrow:' + id); }
@@ -571,7 +571,7 @@
             b.token = uploadToken;
             xhr('POST', route, b, function (err, res) {
                 plugBusy = false;
-                if (err || !res || !res.ok) plugError = 'Could not change the plugins: ' + (err ? err.message : (res && res.error) || 'no answer from the service');
+                if (err || !res || !res.ok) plugError = tr('Could not change the plugins: {0}', err ? err.message : (res && res.error) || tr('no answer from the service'));
                 else { plugsChanged(res.plugins); if (route === '/plugins/remove') plugSel = null; }
                 plugAsk = null;
                 if (sheet && sheet.mode === 'plugins') { renderSheet(); focusKey(back) || focusKey('plugrow:' + b.id) || focusFirst(); }
@@ -602,27 +602,27 @@
         openSheet({ mode: 'plugin' });
         xhr('POST', '/plugins/check', { url: plugOffer.url }, function (err, res) {
             if (!plugOffer || !sheet || sheet.mode !== 'plugin') return;
-            if (err || !res || !res.ok) plugOffer.error = err ? err.message : (res && res.error) || 'no answer from the service';
-            else if (res.check.listed) plugOffer.error = res.check.plugin.name + ' is in the catalog already: its switch is under Settings, Plugins';
+            if (err || !res || !res.ok) plugOffer.error = err ? err.message : (res && res.error) || tr('no answer from the service');
+            else if (res.check.listed) plugOffer.error = tr('{0} is in the catalog already: its switch is under Settings, Plugins', res.check.plugin.name);
             else plugOffer.check = res.check;
             renderSheet(true);
         }, null, 90000);
     }
     function pluginOfferHtml() {
         var o = plugOffer || {}, c = o.check, d = c && c.plugin;
-        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(d ? d.name : 'A plugin') + '</div><div class="mt">' + esc('Sent by its address' + (d && d.by ? ' \u00b7 by ' + d.by : '')) + '</div></div></div>';
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + esc(d ? d.name : tr('A plugin')) + '</div><div class="mt">' + esc(tr('Sent by its address') + (d && d.by ? ' \u00b7 ' + tr('by {0}', d.by) : '')) + '</div></div></div>';
         if (!c && !o.error) return h + '<div class="waiting" style="margin-top:22px"><span class="spin"></span>' + tt("Reading the plugin…") + '</div>'
             + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugno" data-act="plugno" data-default>' + tt("Don’t add") + '</button></div></div>';
-        if (o.error) return h + '<div class="notice bad">' + esc('This plugin cannot be added: ' + o.error) + '</div><div class="table kv"><div class="trow"><span class="k">' + tt("Address") + '</span><span class="v mono">' + esc(o.url) + '</span></div></div>'
+        if (o.error) return h + '<div class="notice bad">' + tt('This plugin cannot be added: {0}', o.error) + '</div><div class="table kv"><div class="trow"><span class="k">' + tt("Address") + '</span><span class="v mono">' + esc(o.url) + '</span></div></div>'
             + '<div class="sfoot"><div class="btns"><button class="btn grow f" data-k="plugno" data-act="plugno" data-default>' + tt("Close") + '</button></div></div>';
         h += '<div class="sbody vscroll">' + (d.description ? '<div class="sdesc">' + esc(d.description) + '</div>' : '')
             + '<div class="table kv"><div class="trow"><span class="k">' + tt("Address") + '</span><span class="v mono">' + esc(c.url) + '</span></div>'
-            + '<div class="trow"><span class="k">' + tt("Shows") + '</span><span class="v">' + esc('the catalog\u2019s apps in the category \u2018' + catName(d.category) + '\u2019, in a space of its own') + '</span></div></div>'
-            + '<div class="notice">' + esc('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only add it when you trust who made it.') + '</div>'
-            + (c.hasScript ? plugCodeHtml() : '<div class="notice info">' + esc('It brings no code of its own: only its name, its texts and its colours.') + '</div>')
-            + (c.known ? '<div class="notice info">' + esc('This plugin is on the TV already. Adding it again takes its file from this address.') + '</div>' : '') + '</div>';
+            + '<div class="trow"><span class="k">' + tt("Shows") + '</span><span class="v">' + tt('the catalog\u2019s apps in the category \u2018{0}\u2019, in a space of its own', catName(d.category)) + '</span></div></div>'
+            + '<div class="notice">' + tt('This plugin is not in the TV-Store catalog. Nobody at TV-Store has looked at it. Only add it when you trust who made it.') + '</div>'
+            + (c.hasScript ? plugCodeHtml() : '<div class="notice info">' + tt('It brings no code of its own: only its name, its texts and its colours.') + '</div>')
+            + (c.known ? '<div class="notice info">' + tt('This plugin is on the TV already. Adding it again takes its file from this address.') + '</div>' : '') + '</div>';
         return h + '<div class="sfoot"><div class="btns"><button class="btn f" data-k="plugno" data-act="plugno" data-default>' + tt("Don’t add") + '</button>'
-            + '<button class="btn primary grow f" data-k="plugyes" data-act="plugyes"' + (o.busy ? ' disabled' : '') + '>' + (o.busy ? 'Adding\u2026' : 'Add and turn on') + '</button></div><div class="hint">' + tt("RETURN does not add it.") + '</div></div>';
+            + '<button class="btn primary grow f" data-k="plugyes" data-act="plugyes"' + (o.busy ? ' disabled' : '') + '>' + (o.busy ? tt('Adding\u2026') : tt('Add and turn on')) + '</button></div><div class="hint">' + tt("RETURN does not add it.") + '</div></div>';
     }
     function answerPlugOffer(yes) {
         var o = plugOffer;
@@ -635,7 +635,7 @@
         o.busy = true; renderSheet();
         withUploadToken(function () {
             xhr('POST', '/plugins/add', { url: o.url, enable: true, token: uploadToken }, function (err, res) {
-                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || 'no answer from the service'; renderSheet(true); return; }
+                if (err || !res || !res.ok) { o.busy = false; o.check = null; o.error = err ? err.message : (res && res.error) || tr('no answer from the service'); renderSheet(true); return; }
                 plugsChanged(res.plugins);
                 finish({ url: o.url, added: true, id: res.check.plugin.id, name: res.check.plugin.name });
             }, null, 90000);
@@ -801,10 +801,10 @@
     // when the drive is plugged in or the TV starts with it in).
     function usbLogWords(t) {
         if (!t) return '';
-        if (t.files) return ' The TV\u2019s own install log was on the drive and is now in the TV-Store log (' + t.lines + ' lines).';
+        if (t.files) return ' ' + tr('The TV\u2019s own install log was on the drive and is now in the TV-Store log ({0} lines).', t.lines);
         if (!tpkDriveOk()) return '';
-        if (t.made && t.made.length) return ' A folder named Log is now on the drive: pull the drive and plug it in again, or restart the TV, and the TV copies its own install log there. Then run this check once more.';
-        if (t.have && t.have.length) return ' The folder Log on the drive is still empty: pull the drive and plug it in again, or restart the TV, then run this check once more.';
+        if (t.made && t.made.length) return ' ' + tr('A folder named Log is now on the drive: pull the drive and plug it in again, or restart the TV, and the TV copies its own install log there. Then run this check once more.');
+        if (t.have && t.have.length) return ' ' + tr('The folder Log on the drive is still empty: pull the drive and plug it in again, or restart the TV, then run this check once more.');
         return '';
     }
     // One row of the "Where to install" picker, in the same shape as the Variant and Version rows.
@@ -827,16 +827,16 @@
         if (usbPickedFor !== x.key) { installTarget = 'internal'; usbPickedFor = x.key; usbWishFor = wish ? x.key : null; }
         if (installTarget !== 'internal' && !usbDriveByPath(installTarget)) installTarget = 'internal';
         if (can && settings.usbInstall && usbDrives.length && isTpk(v) && !tpkDriveOk() && !usbOffered(x, v))
-            return '<div class="notice info">' + esc('Installs on the TV\u2019s storage: a TV with Tizen ' + tvTizen + ' cannot put a .tpk on a USB drive.') + '</div>';
+            return '<div class="notice info">' + tt('Installs on the TV\u2019s storage: a TV with Tizen {0} cannot put a .tpk on a USB drive.', tvTizen) + '</div>';
         if (!can || !usbOffered(x, v)) return '';
         if (usbWishFor === x.key) { installTarget = usbDrives[0].path; usbWishFor = null; }
         var h = '<div class="vhead"><span class="t">' + tt("Where to install") + '</span><span class="h">' + tt("OK picks a place") + '</span></div><div class="vbox">'
-            + storeRow('internal', 'TV storage', 'The TV\u2019s own internal storage', installTarget === 'internal')
-            + usbDrives.map(function (d) { return storeRow(d.path, 'USB drive', d.label, installTarget === d.path); }).join('')
+            + storeRow('internal', tr('TV storage'), tr('The TV\u2019s own internal storage'), installTarget === 'internal')
+            + usbDrives.map(function (d) { return storeRow(d.path, tr('USB drive'), d.label, installTarget === d.path); }).join('')
             + '</div>';
-        if (installTarget !== 'internal') h += '<div class="notice info">' + esc('Apps on a USB drive stop working while it is unplugged, and come back when you plug it in again. This is new and only tried on some models.'
-            + ' Everything goes on the drive: the download, the signed copy and the app itself. Nothing is put on the TV\u2019s storage, so it also works when that is full. If the TV does not take the app on the drive, it is not installed.'
-            + (/\.tpk$/i.test(String(v.file || '')) ? ' This app is a .tpk, which the TV installs on a drive in a slower way than other apps: a large one can take several minutes.' : '')) + '</div>';
+        if (installTarget !== 'internal') h += '<div class="notice info">' + esc(tr('Apps on a USB drive stop working while it is unplugged, and come back when you plug it in again. This is new and only tried on some models.')
+            + ' ' + tr('Everything goes on the drive: the download, the signed copy and the app itself. Nothing is put on the TV\u2019s storage, so it also works when that is full. If the TV does not take the app on the drive, it is not installed.')
+            + (/\.tpk$/i.test(String(v.file || '')) ? ' ' + tr('This app is a .tpk, which the TV installs on a drive in a slower way than other apps: a large one can take several minutes.') : '')) + '</div>';
         return h;
     }
     // The drive x's install goes to, as picked on its sheet; null for the TV's own storage.
@@ -845,7 +845,7 @@
     // drives are there. Nothing is installed; what it found is in the log for a report.
     function usbCheckRow() {
         if (!settings.usbInstall) return '';
-        var hint = usbCheckBusy ? 'Asking the TV\u2026' : usbCheck || 'Asks the TV\u2019s own installer for its list of apps, to see whether it answers TV-Store on this model, and looks for plugged-in drives. Nothing is installed. What it finds goes into the TV-Store log.';
+        var hint = usbCheckBusy ? tr('Asking the TV\u2026') : usbCheck || tr('Asks the TV\u2019s own installer for its list of apps, to see whether it answers TV-Store on this model, and looks for plugged-in drives. Nothing is installed. What it finds goes into the TV-Store log.');
         return '<div class="opt f" tabindex="0" data-k="usbcheck" data-act="usbcheck"><div class="ot"><div class="ont">' + tt("Check USB installing on this TV") + '</div><div class="oh">' + esc(hint) + '</div></div>' + CHEV + '</div>';
     }
     function runUsbCheck() {
@@ -856,11 +856,11 @@
             usbCheckBusy = false;
             var drives = !err && res && res.drives ? res.drives : [], names = drives.map(function (d) { return d.label; }).join(', ');
             if (!err && res && res.drives) usbDrives = drives;
-            usbCheck = err ? 'The check did not run: ' + err.message + '.'
-                : (res.ok ? 'The TV\u2019s installer answered TV-Store.' : 'The TV\u2019s installer did not answer TV-Store' + (res.error ? ' (' + res.error + ')' : res.status ? ' (status ' + res.status + ')' : '') + ', so on this model an app cannot be put on a USB drive.')
-                    + ' ' + (drives.length ? 'Drives found: ' + names + '.' : 'No drive found; plug one in and check again.')
-                    + (res.ok && drives.length ? ' Pick the drive on an app\u2019s page to try an install.' : '')
-                    + usbLogWords(res.tvLog) + ' The TV-Store log has the details for a report.';
+            usbCheck = err ? tr('The check did not run: {0}.', err.message)
+                : (res.ok ? tr('The TV\u2019s installer answered TV-Store.') : tr('The TV\u2019s installer did not answer TV-Store{0}, so on this model an app cannot be put on a USB drive.', res.error ? ' (' + res.error + ')' : res.status ? ' (' + tr('status {0}', res.status) + ')' : ''))
+                    + ' ' + (drives.length ? tr('Drives found: {0}.', names) : tr('No drive found; plug one in and check again.'))
+                    + (res.ok && drives.length ? ' ' + tr('Pick the drive on an app\u2019s page to try an install.') : '')
+                    + usbLogWords(res.tvLog) + ' ' + tr('The TV-Store log has the details for a report.');
             if (sheet && sheet.mode === 'settings') { renderSheet(); focusKey('usbcheck'); }
         }, null, 45000);
     }
@@ -871,15 +871,15 @@
     // phone and PC out; the relay hands their connections to sdbd over loopback, so Apps2Samsung
     // (3.2 or newer) reaches this TV from any address without anyone typing one into Developer Mode.
     var relayBusy = false, relayError = null;   // relayError: why the last switch flip failed, shown under the row
-    function relayAddress() { var r = ready && ready.relay; return (ready && ready.ownIp ? ready.ownIp : 'this TV') + ':' + (r && (r.port || r.configuredPort) || 26201); }
+    function relayAddress() { var r = ready && ready.relay; return (ready && ready.ownIp ? ready.ownIp : tr('this TV')) + ':' + (r && (r.port || r.configuredPort) || 26201); }
     function relayRow() {
         var r = ready && ready.relay;
         if (!r) return '';
         // r.auto: on by itself, since this TV's Host PC IP is 127.0.0.1 and the switch was never used (0.3.28).
         var hint = r.enabled
-            ? (r.listening ? (r.auto ? 'On by default, because Host PC IP is 127.0.0.1: ' : 'On: ') + 'Apps2Samsung connects through ' + relayAddress() + '. ' : 'On, but not running. ') + (r.allow && r.allow.length ? 'Only the devices picked below can install apps through this port.' : 'Any device in your network can install apps through this port while it is on.')
-            : 'Lets Apps2Samsung on a phone or PC reach this TV while Developer Mode\'s Host PC IP is 127.0.0.1, so you never type an address into Developer Mode again.'
-                + (r.chosen === false ? ' Turns on by itself when Host PC IP is 127.0.0.1.' : '');
+            ? (r.listening ? tr(r.auto ? 'On by default, because Host PC IP is 127.0.0.1: Apps2Samsung connects through {0}.' : 'On: Apps2Samsung connects through {0}.', relayAddress()) : tr('On, but not running.')) + ' ' + tr(r.allow && r.allow.length ? 'Only the devices picked below can install apps through this port.' : 'Any device in your network can install apps through this port while it is on.')
+            : tr('Lets Apps2Samsung on a phone or PC reach this TV while Developer Mode\'s Host PC IP is 127.0.0.1, so you never type an address into Developer Mode again.')
+                + (r.chosen === false ? ' ' + tr('Turns on by itself when Host PC IP is 127.0.0.1.') : '');
         return '<div class="opt f" tabindex="0" data-k="opt:relay" data-opt="relay"><div class="ot"><div class="ont">' + tt("Connect from Apps2Samsung (sdb relay)") + '</div><div class="oh">' + esc(hint) + '</div></div>'
             + '<span class="sw' + (r.enabled ? ' on' : '') + '"><i></i></span></div>';
     }
@@ -893,15 +893,18 @@
         seen.forEach(function (d) { rows.push(d); });
         allow.forEach(function (ip) { if (!seen.some(function (d) { return d.ip === ip; })) rows.push({ ip: ip }); });
         var h = '<div class="opt"><div class="ot"><div class="ont">' + tt("Devices that may connect") + '</div><div class="oh">'
-            + esc(allow.length ? 'Only the ' + (allow.length === 1 ? 'device' : allow.length + ' devices') + ' switched on here, from Apps2Samsung or a browser. Switch all off to let any device in your network in again.'
-                : rows.length ? 'Any device in your network, from Apps2Samsung or a browser. Switch one on and only the devices you picked can connect.'
-                : 'Any device in your network, from Apps2Samsung or a browser. Once a phone or PC has connected it is listed here, and you can pick the ones that may.') + '</div></div></div>';
+            + esc(allow.length ? tr(allow.length === 1 ? 'Only the device switched on here, from Apps2Samsung or a browser. Switch all off to let any device in your network in again.' : 'Only the {0} devices switched on here, from Apps2Samsung or a browser. Switch all off to let any device in your network in again.', allow.length)
+                : rows.length ? tr('Any device in your network, from Apps2Samsung or a browser. Switch one on and only the devices you picked can connect.')
+                : tr('Any device in your network, from Apps2Samsung or a browser. Once a phone or PC has connected it is listed here, and you can pick the ones that may.')) + '</div></div></div>';
         rows.forEach(function (d) {
-            var on = allow.indexOf(d.ip) >= 0, when = '';
-            try { if (d.at) { var t = new Date(d.at); when = ' at ' + t.getHours() + ':' + (t.getMinutes() < 10 ? '0' : '') + t.getMinutes(); } } catch (e) {}
-            var how = d.via === 'browser' ? 'a browser' : 'Apps2Samsung';
+            var on = allow.indexOf(d.ip) >= 0, when = '';   // the time of day, '' when it cannot be read
+            try { if (d.at) { var t = new Date(d.at); when = t.getHours() + ':' + (t.getMinutes() < 10 ? '0' : '') + t.getMinutes(); } } catch (e) {}
+            var how = d.via === 'browser' ? tr('a browser') : 'Apps2Samsung';
             var out = d.refused && allow.length > 0;   // kept out, and still would be
-            var hint = !d.at ? 'Not seen since TV-Store started.' : d.refused && !out ? 'Last tried' + when + ' from ' + how + '.' : out ? 'Kept out' + when + ' (' + how + '): not one of the devices you picked.' : 'Connected' + when + ' from ' + how + '.';
+            var hint = !d.at ? tr('Not seen since TV-Store started.')
+                : d.refused && !out ? tr(when ? 'Last tried at {0} from {1}.' : 'Last tried from {1}.', when, how)
+                : out ? tr(when ? 'Kept out at {0} ({1}): not one of the devices you picked.' : 'Kept out ({1}): not one of the devices you picked.', when, how)
+                : tr(when ? 'Connected at {0} from {1}.' : 'Connected from {1}.', when, how);
             h += '<div class="opt f" tabindex="0" data-k="opt:allow:' + esc(d.ip) + '" data-opt="allow:' + esc(d.ip) + '"><div class="ot"><div class="ont mono">' + esc(d.ip) + '</div><div class="oh' + (out && !on ? ' warn' : '') + '">' + esc(hint) + '</div></div>'
                 + '<span class="sw' + (on ? ' on' : '') + '"><i></i></span></div>';
         });
@@ -915,7 +918,7 @@
         xhr('POST', '/settings', { relay: { allow: allow } }, function (err, res) {
             relayBusy = false;
             if (!err && res && res.ok) { ready.relay = res.relay; relayError = null; }
-            else relayError = { want: 'change who may connect to', why: err ? err.message : (res && res.error) || 'no answer from the service' };
+            else relayError = { want: 'change who may connect to', why: err ? err.message : (res && res.error) || tr('no answer from the service') };
             renderSheet(); focusKey('opt:allow:' + ip);
         });
     }
@@ -924,15 +927,14 @@
         if (!r) return '';
         // A flip that the service refused or that got no answer: said here, since this sheet has no
         // hint line for flash() and a re-render would wipe one anyway.
-        var flip = relayError ? '<div class="notice bad">' + esc('Could not ' + relayError.want + ' the relay: ' + relayError.why) + '</div>' : '';
+        var flip = relayError ? '<div class="notice bad">' + tt(relayError.want === 'turn on' ? 'Could not turn on the relay: {0}' : relayError.want === 'turn off' ? 'Could not turn off the relay: {0}' : 'Could not change who may connect to the relay: {0}', relayError.why) + '</div>' : '';
         if (!r.enabled) return flip;
         // Another app has the port (#90): Vetro's sdb tunnel sits on 26201 too, and turning it off and on
         // will not free it. Installs from this TV go through that app's tunnel instead.
-        if (r.error && /EADDRINUSE/.test(r.error)) return flip + '<div class="notice bad">' + esc('Another app on this TV already uses port ' + (r.configuredPort || 26201) + ' (Vetro\u2019s sdb tunnel does), so the relay cannot start. TV-Store still installs through that app\u2019s tunnel, once Vetro\u2019s \u201cAllow SDB from the local network\u201d is on (the TV keeps apps out of each other\u2019s ports otherwise). That app runs in the background even when it is closed, so the port stays taken; the same switch lets Apps2Samsung on a phone or PC in.') + '</div>';
-        if (r.error) return flip + '<div class="notice bad">' + esc('The relay could not start: ' + r.error + '. Turn it off and on again; if that does not help, restart TV-Store.') + '</div>';
-        if (!r.listening) return flip + '<div class="notice">' + esc('The relay is starting…') + '</div>';
-        return flip + '<div class="notice info">' + esc('Once: on the TV open Apps, type 1 2 3 4 5, set Host PC IP to 127.0.0.1 and restart the TV. From then on Apps2Samsung 3.2 or newer finds ' + relayAddress() + ' by itself'
-+ '. This TV keeps installing from TV-Store either way.') + '</div>'
+        if (r.error && /EADDRINUSE/.test(r.error)) return flip + '<div class="notice bad">' + tt('Another app on this TV already uses port {0} (Vetro\u2019s sdb tunnel does), so the relay cannot start. TV-Store still installs through that app\u2019s tunnel, once Vetro\u2019s \u201cAllow SDB from the local network\u201d is on (the TV keeps apps out of each other\u2019s ports otherwise). That app runs in the background even when it is closed, so the port stays taken; the same switch lets Apps2Samsung on a phone or PC in.', r.configuredPort || 26201) + '</div>';
+        if (r.error) return flip + '<div class="notice bad">' + tt('The relay could not start: {0}. Turn it off and on again; if that does not help, restart TV-Store.', r.error) + '</div>';
+        if (!r.listening) return flip + '<div class="notice">' + tt('The relay is starting…') + '</div>';
+        return flip + '<div class="notice info">' + tt('Once: on the TV open Apps, type 1 2 3 4 5, set Host PC IP to 127.0.0.1 and restart the TV. From then on Apps2Samsung 3.2 or newer finds {0} by itself. This TV keeps installing from TV-Store either way.', relayAddress()) + '</div>'
             + relayFailureNotice(r);
     }
     // The last connection through the relay that failed, with why (#58): the sdb protocol cannot tell
@@ -940,10 +942,10 @@
     function relayFailureNotice(r) {
         var f = r.lastFailure;
         if (!f) return '';
-        var when = '';
-        try { var d = new Date(f.at); when = ' at ' + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); } catch (e) {}
-        return '<div class="notice bad">' + esc('The last connection' + (f.client ? ' from ' + f.client : '') + when + ' failed: ' + f.reason + '.'
-            + (r.served ? ' ' + r.served + ' connection' + (r.served === 1 ? '' : 's') + ' went through since TV-Store started.' : '')) + '</div>';
+        var when = '';   // the time of day, '' when it cannot be read
+        try { var d = new Date(f.at); when = d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); } catch (e) {}
+        return '<div class="notice bad">' + esc(tr(f.client ? (when ? 'The last connection from {0} at {1} failed: {2}.' : 'The last connection from {0} failed: {2}.') : (when ? 'The last connection at {1} failed: {2}.' : 'The last connection failed: {2}.'), f.client, when, f.reason)
+            + (r.served ? ' ' + tr(r.served === 1 ? '{0} connection went through since TV-Store started.' : '{0} connections went through since TV-Store started.', r.served) : '')) + '</div>';
     }
     // While Settings is open with the relay on, keep its state fresh: a failed connection shows up here
     // within a few seconds, which is when the person at the TV is looking for it.
@@ -963,7 +965,7 @@
         xhr('POST', '/settings', { relay: { enabled: want } }, function (err, res) {
             relayBusy = false;
             if (!err && res && res.ok) { ready.relay = res.relay; relayError = null; }
-            else relayError = { want: want ? 'turn on' : 'turn off', why: err ? err.message : (res && res.error) || 'no answer from the service' };
+            else relayError = { want: want ? 'turn on' : 'turn off', why: err ? err.message : (res && res.error) || tr('no answer from the service') };
             renderSheet(); focusKey('opt:relay');
         });
     }
@@ -976,17 +978,18 @@
     function installerRow() {
         if (iplugOn()) {
             var ip = iplug();
-            return '<div class="opt"><div class="ot"><div class="ont">Installer: ' + esc(ip.name) + '</div><div class="oh">'
-                + esc('Installs go to ' + ip.name + ', a program on this TV' + (ip.signs ? ' that signs them itself' : '') + (ip.prompts ? ' and asks here before each one' : '') + '. Its switch is under Plugins.') + '</div></div>' + badge('b-ok', 'On') + '</div>';
+            return '<div class="opt"><div class="ot"><div class="ont">' + tt('Installer: {0}', ip.name) + '</div><div class="oh">'
+                + esc(tr(ip.signs ? (ip.prompts ? 'Installs go to {0}, a program on this TV that signs them itself and asks here before each one. Its switch is under Plugins.' : 'Installs go to {0}, a program on this TV that signs them itself. Its switch is under Plugins.')
+                    : (ip.prompts ? 'Installs go to {0}, a program on this TV and asks here before each one. Its switch is under Plugins.' : 'Installs go to {0}, a program on this TV. Its switch is under Plugins.'), ip.name)) + '</div></div>' + badge('b-ok', tr('On')) + '</div>';
         }
         var i = ready && ready.installer;
         if (!i) return '';
         var on = i.mode === 'auto', w = i.wascmd || {};
-        var hint = !on ? 'Off: installs go through the TV\'s developer connection (sdbd). On, TV-Store hands an install to the TV\'s own installer first; on every TV tried so far (Tizen 5 and 9) that took the service down, so leave this off unless you want to report what your TV does.'
-            : i.off ? 'On, but TV-Store keeps to sdbd on this TV anyway: ' + i.off.why + '. Turn this off and on again to let it try the TV\'s own installer once more.'
-            : w.available ? 'On: TV-Store hands an install to the TV\'s own installer first and uses sdbd when that does not work. If the service stops during an install, turn this off.'
-            : 'On, but this TV lets TV-Store install through sdbd only anyway' + (w.denied ? ' (it may not run ' + w.path + ': ' + w.denied + ')' : '') + '.';
-        return '<div class="opt f" tabindex="0" data-k="opt:installer" data-opt="installer"><div class="ot"><div class="ont">Try the TV\'s own installer (wascmd)</div><div class="oh">' + esc(hint) + '</div></div>'
+        var hint = !on ? tr('Off: installs go through the TV\'s developer connection (sdbd). On, TV-Store hands an install to the TV\'s own installer first; on every TV tried so far (Tizen 5 and 9) that took the service down, so leave this off unless you want to report what your TV does.')
+            : i.off ? tr('On, but TV-Store keeps to sdbd on this TV anyway: {0}. Turn this off and on again to let it try the TV\'s own installer once more.', i.off.why)
+            : w.available ? tr('On: TV-Store hands an install to the TV\'s own installer first and uses sdbd when that does not work. If the service stops during an install, turn this off.')
+            : tr(w.denied ? 'On, but this TV lets TV-Store install through sdbd only anyway (it may not run {0}: {1}).' : 'On, but this TV lets TV-Store install through sdbd only anyway.', w.path, w.denied);
+        return '<div class="opt f" tabindex="0" data-k="opt:installer" data-opt="installer"><div class="ot"><div class="ont">' + tt('Try the TV\'s own installer (wascmd)') + '</div><div class="oh">' + esc(hint) + '</div></div>'
             + '<span class="sw' + (on ? ' on' : '') + '"><i></i></span></div>';
     }
     function installerNotice() { return installerError ? '<div class="notice bad">' + esc('Could not change the installer setting: ' + installerError) + '</div>' : ''; }
