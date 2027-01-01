@@ -112,7 +112,7 @@ function log(m) {
 // The package's version, for the first line of every run: a log someone sends then says which
 // TV-Store wrote it (Apps2Samsung#1276 came with one that did not). config.test.js keeps it equal
 // to config.xml and the page's.
-var VERSION = '0.3.82';
+var VERSION = '0.3.83';
 var VERBOSE_FILE = DATA_DIR ? path.join(DATA_DIR, '.a2s-verbose') : null;
 var VERBOSE = false;
 try { VERBOSE = !!(VERBOSE_FILE && fs.existsSync(VERBOSE_FILE)); } catch (e) {}
@@ -365,7 +365,7 @@ function platformApp(appId) {
         var a = tizen.application.getAppInfo(appId);   // eslint-disable-line no-undef
         var place = '';
         try { place = String(tizen.application.getAppSharedURI(appId) || '').replace(/^file:\/\//, ''); } catch (e) {}   // eslint-disable-line no-undef
-        return { known: true, has: !!a, place: place || String((a && a.iconPath) || '') };
+        return { known: true, has: !!a, place: place || String((a && a.iconPath) || ''), pkg: String((a && a.packageId) || '') };
     } catch (e) {
         if (e && e.name === 'NotFoundError') return { known: true, has: false, place: '' };
         return { known: false, has: false, place: '', why: (e && (e.name || e.message)) || String(e) };
@@ -1793,7 +1793,11 @@ function installSigned(entry, remoteName, outFile, size, cb) {
                 + (never ? 'The TV may still be busy with it: a large app on a slow drive can take longer than TV-Store waits, so look under On the TV in a few minutes before trying again. ' : '')
                 + 'To install it on the TV itself, choose TV storage on its page and install again.'));
         }, { driveOnly: true, platform: platformApp, appTypes: types, confirmMs: was9013.waitFor(size), log: function (m) { log('install: 9013 ' + m); },
-             onWait: function (ms, plan) { log('install: waiting for the app to show up in the TV\'s list, up to ' + Math.round(ms / 1000) + ' s (the package is ' + mb(size) + ', read ' + (plan && plan.direct ? 'from the drive' : 'from a copy in /tmp') + ')'); } });
+             // The sheet counts down from this line's number (app.js pollLog), for the first wait and for each longer one.
+             onWait: function (ms, plan, busy) {
+                 if (busy) return log('install: the TV\'s installer is still at work (' + busy.slice(0, 6).join(', ') + (busy.length > 6 ? ', ...' : '') + '), so still waiting for the app to show up in the TV\'s list, up to ' + Math.round(ms / 1000) + ' s more');
+                 log('install: waiting for the app to show up in the TV\'s list, up to ' + Math.round(ms / 1000) + ' s (the package is ' + mb(size) + ', read ' + (plan && plan.direct ? 'from the drive' : 'from a copy in /tmp') + ')');
+             } });
     }
     viaPlugin();
     // An installer on this TV that carries signed packages (#215), before the TV's own ways.
@@ -2618,25 +2622,36 @@ function uninstallUsual(b, want, own, cb) {
                 if (tvOwnId(appId) || tvOwnId(want)) { c.end(); return cb(coded('TV_OWN_APP', appId + ' belongs to the TV. TV-Store does not remove it.')); }
                 var ids = [appId, want, tvapps.packageOf(appId)].filter(function (x, i, all) { return tvapps.SAFE_ID.test(x) && all.indexOf(x) === i; });
                 log('uninstall: ' + appId + ' is not in the TV\'s list, but its package manager has it (' + (pm.place || 'no place given') + '); asking the TV to remove ' + ids.join(', then '));
-                return tvapps.removeUnlisted(ids, function (id, done) {
+                // When the app service has no record of the app (132) its uninstall can do nothing:
+                // the package manager is then asked itself, by package id (tvapps.removeUnlistedBoth).
+                var pkgs = tvapps.packageIds(appId, pm.pkg, pm.place).filter(function (p) { return !tvapps.belongs(p, OWN_PKG) && !tvOwnId(p); });
+                return tvapps.removeUnlistedBoth(ids, pkgs, function (id, done) {
                     c.shell('0 vd_appuninstall ' + id, function (err, out) {
                         log('uninstall: vd_appuninstall ' + id + ' reply: ' + (err ? err.message : tvapps.verdict(out).text.slice(0, 200) || 'nothing'));
                         done(err, out);
                     }, UNINSTALL_WAIT);
+                }, function (pkg, done) {
+                    log('uninstall: the TV\'s app service has no record of ' + appId + ' (132); asking its package manager itself to remove the package ' + pkg + ' (0 appuninstall)');
+                    c.shell('0 appuninstall ' + pkg, function (err, out) {
+                        log('uninstall: appuninstall ' + pkg + ' reply: ' + (err ? err.message : String(out || '').replace(/\s+/g, ' ').trim().slice(0, 300) || 'nothing'));
+                        done(err, out);
+                    }, UNINSTALL_WAIT);
                 }, function () { var p = platformApp(appId); return p.known ? p.has : null; }, function (r) {
                     c.end();
+                    var viaPm = r.pmAsked && r.pmAsked.length;
                     if (r.gone === true) {
                         forgetSource(tvapps.packageOf(appId));
-                        log('uninstall: ' + appId + ' is off this TV: its package manager no longer has it (asked for ' + r.asked.join(', ') + ')');
+                        log('uninstall: ' + appId + ' is off this TV: its package manager no longer has it (asked for ' + r.asked.join(', ') + (viaPm ? '; then the package manager itself for ' + r.pmAsked.join(', ') : '') + ')');
                         return cb(null, { id: want, gone: true, unlisted: true });
                     }
                     var why = r.gone === false ? tvapps.keptWhy(r.said) : '';
                     var logged = tvLogAbout(appId);
                     if (logged) log('uninstall: ' + logged);
-                    log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' + (why ? '; ' + why : '') : ': the package manager could not be asked again'));
+                    log('uninstall: ' + appId + (r.gone === false ? ' is still on this TV, by its package manager' + (viaPm ? ', also after the package manager itself was asked' : '') + (why ? '; ' + why : '') : ': the package manager could not be asked again'));
+                    var pmTold = viaPm ? ' The package manager itself was asked too' + (r.pmSaid ? ' and answered: ' + shortReply(r.pmSaid) : ', and gave no answer') + '.' : '';
                     cb(coded('UNINSTALL_FAILED', r.gone === false
-                        ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.' + (why ? ' ' + why : '')
-                        : 'The TV was asked to remove ' + appId + (r.said ? ' and answered: ' + shortReply(r.said) : '') + '. Whether it is gone could not be read back.'));
+                        ? 'The TV did not remove ' + appId + '. Its own app list does not have this app, though the app is installed' + (r.said ? '. It answered: ' + shortReply(r.said) : ', and it gave no reason') + '.' + pmTold + (why ? ' ' + why : '')
+                        : 'The TV was asked to remove ' + appId + (r.said ? ' and answered: ' + shortReply(r.said) : '') + '.' + pmTold + ' Whether it is gone could not be read back.'));
                 });
             }
             if (tvapps.belongs(app.id, OWN_PKG)) { c.end(); return cb(own); }
