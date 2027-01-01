@@ -47,6 +47,14 @@ is not translated here.
 To see a file on a screen without a TV, run the tests: `test/localization.test.js` walks the real
 page in Spanish. On a TV, set the TV's menu language and open TV-Store.
 
+**A translation may be longer than the English.** The screen is 1920x1080 in every language, so a
+button wraps to a second line, and a chip, a badge or a pill that runs out of room ends in an
+ellipsis and shows in full when the remote is on it. `test/layout.test.js` opens every screen in a
+real browser, in each language file and in a made-up language that is longer than English, and
+fails when a text leaves the screen or is cut off with no way to read it. With
+`node test/layout.test.js --lang=es --shots=pictures` it saves a picture of every screen in your
+language, which is the quickest way to look a translation over.
+
 ## A text that is not in the file yet
 
 Only texts that go through `tr()`, `tt()` or `th()` in `tizen-app/js/app.js` can be translated. A text that is still

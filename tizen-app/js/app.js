@@ -115,7 +115,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.85';
+    var VERSION = '0.3.86';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -151,6 +151,16 @@
         $('footMove').textContent = ' ' + tr('move');
         $('footOpen').textContent = ' ' + tr('open');
         $('footBack').textContent = ' ' + tr('back');
+        fitFoot();
+    }
+    // The footer is one row (#231): when a language's hints and the TV's name and address do not
+    // fit on it, a hint goes. First how to move, which the arrows say by themselves, then what OK
+    // does; how to go back always stays. Measured on the right-hand part, which gives way and ends
+    // in an ellipsis for as long as the row is too full.
+    function fitFoot() {
+        var dev = $('dev'), hints = [$('footMove'), $('footOpen')], i;
+        for (i = 0; i < hints.length; i++) if (hints[i].parentNode) hints[i].parentNode.style.display = '';
+        for (i = 0; i < hints.length && dev.scrollWidth > dev.clientWidth; i++) if (hints[i].parentNode) hints[i].parentNode.style.display = 'none';
     }
     if (LANG) staticTexts();
 
@@ -743,7 +753,7 @@
         // install by themselves (#154), both off by default. selfUpdate: the #41 switch, which
         // Settings no longer shows since autoUpdateSelf took its place. One that was on is kept
         // (Update under On the TV still works for TV-Store) until autoUpdateSelf is set either way.
-        var s = { showAdult: false, showBeta: false, showNeedsHead: true, verboseLog: false, hideSelfNotice: '', selfUpdate: false, autoUpdateApps: false, autoUpdateSelf: false, autoUpdateClosed: false, autoUpdateChosen: false, autoUpdateOnly: [], usbInstall: false };
+        var s = { showAdult: false, showBeta: false, showNeedsHead: true, verboseLog: false, hideSelfNotice: '', selfUpdate: false, autoUpdateApps: false, autoUpdateSelf: false, autoUpdateClosed: false, autoUpdateChosen: false, autoUpdateOnly: [], usbInstall: false, cardDesc: false };
         try {
             var saved = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || '{}');
             if (typeof saved.showAdult === 'boolean') s.showAdult = saved.showAdult;
@@ -763,6 +773,8 @@
             if (Array.isArray(saved.autoUpdateOnly)) s.autoUpdateOnly = saved.autoUpdateOnly.filter(function (k) { return typeof k === 'string' && k; });
             // usbInstall (#195): installing to a USB drive, an experiment, off by default.
             if (typeof saved.usbInstall === 'boolean') s.usbInstall = saved.usbInstall;
+            // cardDesc: the store of 0.3.82, where every card carries two lines of description.
+            if (typeof saved.cardDesc === 'boolean') s.cardDesc = saved.cardDesc;
         } catch (e) {}
         return s;
     })();
@@ -2465,6 +2477,7 @@
         if (ready && ready.ownIp) bits.push(ready.ownIp);
         bits.push('TV-Store v' + VERSION);
         $('dev').textContent = bits.join(' · ');
+        fitFoot();
     }
 
     // ---- the store page (C1, C5) ------------------------------------------------------------------
@@ -2478,9 +2491,15 @@
         if (!st.installed && isNew(x)) b += badge('b-new', tr("New"));
         if (x.variants.length > 1) b += badge('b-mute', tr('{0} variants', x.variants.length));
         else if (verOf(x.variants[0]) && !st.installed) b += badge('b-mute', 'v' + verOf(x.variants[0]));
+        // Every badge of the card under the focus is here too (#231): on the card they share one
+        // row and end in an ellipsis when a language makes them long, here they have the room.
+        var bv = x.variants.map(betaOf).filter(Boolean)[0];
+        if (bv) b += badge('b-beta', tr('Beta {0}', bv.version));
         if (tooNew(x)) b += badge('b-warn', tr("Needs Tizen {0}", lowestTizen(x)));
         if (x.adult) b += badge('b-warn', '18+');
+        if (x.root) b += badge('b-warn', 'root');
         b += priceBadge(x.price);
+        if (x.partner) b += badge('b-mute', tr("Partner certificate"));
         if (x.needsHead) b += badge('b-mute', tr("Phone or PC"));
         return '<div class="selcard" id="selcard">' + tile(x, 110)
             + '<div class="selbody"><div class="eyebrow">' + tt("Selected") + '</div><div class="selname">' + esc(x.name) + '</div>'
@@ -2499,9 +2518,9 @@
     }
     function card(x, where) {
         return '<div class="card f' + (x.needsHead || tooNew(x) ? ' dim' : '') + '" tabindex="0" data-k="card:' + where + ':' + esc(x.key) + '" data-app="' + esc(x.key) + '">'
-            + tile(x, 68) + '<div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(x.description || subline(x)) + '</div><div class="badges">'
-            // What the app is, not its version (the Selected strip has that).
-            + cardBadges(x) + (x.variants.length > 1 ? badge('b-mute', tr('{0} variants', x.variants.length)) : '') + '</div></div>';
+            // The name and one line: what the app is stands in the Selected strip, for the card under
+            // the focus. With "Descriptions on the cards" on, the card says it too, in two lines.
+            + tile(x, 68) + '<div class="nm">' + esc(x.name) + '</div><div class="mt">' + esc(settings.cardDesc ? (x.description || subline(x)) : subline(x)) + '</div><div class="badges">' + cardBadges(x) + '</div></div>';
     }
     // A pinned build's card (#29): the build's own label and state, and OK opens the sheet on it.
     function pinCard(x, i) {
@@ -2683,7 +2702,7 @@
         // The Selected card stays put (with the greeting and the chips) and the rows scroll under it,
         // so the description of the app under the remote always shows.
         if (!query) {
-            h += '<div class="hero' + (lead ? '' : ' slim') + '"><div class="greet">' + (lead || '') + '</div>' + SEL + '</div>';
+            h += '<div class="hero' + (lead ? '' : ' slim') + (settings.cardDesc ? ' short' : '') + '"><div class="greet">' + (lead || '') + '</div>' + SEL + '</div>';
             sel = selCard(hover);
             var space = spacePlug(), hubPlugs = plugsOn().filter(function (e) { return plugApps(e).length; });
             var cats = CATEGORY_ORDER.filter(function (c) { return !plugOfCat(c) && apps.some(function (x) { return x.category === c; }); });
@@ -3052,6 +3071,8 @@
     function renderPage() {
         renderHeader();
         appEl.className = unplug(appEl.className) + spaceClass();
+        // "Descriptions on the cards": every card of the store is the taller one.
+        pageEl.className = (pageEl.className || '').replace(/\s*\bcarddesc\b/g, '') + (settings.cardDesc ? ' carddesc' : '');
         if (view === 'tv') { storeHtml = null; renderTv(); } else { tvHtml = null; renderStore(); }
         selfAsk();
     }
@@ -3392,6 +3413,7 @@
             + '<div class="sbody vscroll"><div class="opts">' + opt('showAdult', 'Show adult (18+) apps', 'Apps marked adult-only stay out of the store until this is on.')
             + opt('showBeta', 'Show beta versions', 'Off: only the released version of every app. On: an app whose developer has a newer test version out says so on its card, and its page lets you pick Stable or Beta. A beta installs over the app; pick Stable and install again to go back. TV-Store offers its own beta as an update.')
             + opt('showNeedsHead', 'Show apps that need a phone or PC', 'Some apps need Apps2Samsung on a phone or PC to install. Turn this off to keep them out of the store.')
+            + opt('cardDesc', 'Descriptions on the cards', 'Off: a card shows an app\u2019s name and one line, and the strip at the top says what the app under the remote is. On: every card says what its app is in two lines, and fewer rows of apps fit on the screen.')
             + opt('usbInstall', 'Install apps to a USB drive (experiment)', 'Off: apps install on the TV\u2019s own storage. On: when a USB drive is plugged in, an app\u2019s page lets you pick it instead, for sets with little room left. New and only tried on some models; if a USB install does not take, the app installs on the TV\u2019s storage instead. Apps on a drive stop working while it is unplugged.') + usbCheckRow()
             + opt('verboseLog', 'Verbose logging', 'Writes much more detail to the TV-Store log. Turn it on when a bug report asks for it, and off again afterwards.')
             + plugRow() + browserRow() + relayRow() + devicesRows() + installerRow()
