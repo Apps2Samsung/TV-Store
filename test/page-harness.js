@@ -70,7 +70,7 @@ function page(opts) {
     var win = {
         document: doc, XMLHttpRequest: XHR, console: { log: function () {}, error: function () {}, warn: function () {} },
         localStorage: { getItem: function (k) { return store.hasOwnProperty(k) ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); }, removeItem: function (k) { delete store[k]; } },
-        location: { search: '', href: 'file:///index.html', reload: function () { reloads.n++; } }, navigator: { userAgent: 'test' },
+        location: { search: '', href: 'file:///index.html', reload: function () { reloads.n++; } }, navigator: { userAgent: 'test', language: opts.language },
         addEventListener: function (type, f) { winOn[type] = f; }, removeEventListener: function () {},
         // The page's own clocks are run by hand: the 3 s tick through tick(), a timeout right away.
         setInterval: function (f) { intervals.push(f); return intervals.length; }, clearInterval: function () {},

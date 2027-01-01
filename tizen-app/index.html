@@ -388,15 +388,15 @@
     <div class="brand">Apps2Samsung <span class="dot">&middot;</span> TV-Store</div>
     <div class="hright">
       <input class="search f" id="search" type="text" placeholder="Search apps" aria-label="Search apps">
-      <div class="pillbtn f" id="tabInstall" tabindex="0"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#9FB0C6" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Store</div>
-      <div class="pillbtn f" id="tabTv" tabindex="0"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#9FB0C6" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>On the TV<span class="count" id="updCount" style="display:none"></span></div>
+      <div class="pillbtn f" id="tabInstall" tabindex="0"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#9FB0C6" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span id="navStoreLabel">Store</span></div>
+      <div class="pillbtn f" id="tabTv" tabindex="0"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#9FB0C6" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span id="navTvLabel">On the TV</span><span class="count" id="updCount" style="display:none"></span></div>
       <div class="pillbtn icon f" id="gear" tabindex="0" aria-label="Settings"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#9FB0C6" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>
       <div class="state mute" id="state"><i></i><span id="stateText">Starting</span></div>
     </div>
   </div>
   <div class="page" id="page"></div>
   <div class="foot">
-    <span><b>&#9650;&#9660;&#9664;&#9654;</b> move</span><span><b>OK</b> open</span><span><b>RETURN</b> back</span>
+    <span><b>&#9650;&#9660;&#9664;&#9654;</b><i id="footMove" style="font-style:normal"> move</i></span><span><b>OK</b><i id="footOpen" style="font-style:normal"> open</i></span><span><b>RETURN</b><i id="footBack" style="font-style:normal"> back</i></span>
     <span class="dev" id="dev"></span>
   </div>
   <div class="sheet" id="sheet"></div>
