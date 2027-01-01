@@ -104,7 +104,20 @@ function create(o) {
         cb(m ? { language: code, name: m.name, texts: m.texts, stamp: m.from + ':' + (m.generatedAt || m.count), from: m.from, checking: !!busy[code] }
             : { language: code, texts: {}, stamp: '', from: 'none', checking: !!busy[code] });
     }
-    return { texts: texts, refresh: refresh };
+    // The languages this TV has a file for: the bundled ones and the ones kept from the published
+    // files, each with the name it gives itself. English is the page itself and is not in here.
+    function list() {
+        var codes = {}, out = [];
+        Object.keys(bundled).forEach(function (c) { if (CODE.test(c)) codes[c] = true; });
+        if (dir) { try { fs.readdirSync(dir).forEach(function (f) { var m = /^([a-z]{2,3})\.json\.signed$/.exec(f); if (m) codes[m[1]] = true; }); } catch (e) {} }
+        Object.keys(codes).sort().forEach(function (c) {
+            if (c === 'en') return;
+            if (!mem.hasOwnProperty(c)) mem[c] = local(c);
+            if (mem[c] && mem[c].count) out.push({ code: c, name: mem[c].name || c });
+        });
+        return out;
+    }
+    return { texts: texts, refresh: refresh, list: list };
 }
 
 module.exports = { create: create, read: read, verify: verify, CODE: CODE };

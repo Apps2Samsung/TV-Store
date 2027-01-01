@@ -127,6 +127,8 @@ function pagePart(p) {
         // The apps picked for updates by themselves: their keys in the catalog.
         if (Array.isArray(p.settings.autoUpdateOnly)) out.settings.autoUpdateOnly = p.settings.autoUpdateOnly.filter(function (k) { return typeof k === 'string' && k && k.length <= 200; }).slice(0, 500);
         if (typeof p.settings.hideSelfNotice === 'string') out.settings.hideSelfNotice = p.settings.hideSelfNotice.slice(0, 20);
+        // The language picked in Settings: a code, or nothing for the TV's own.
+        if (typeof p.settings.language === 'string' && /^[a-z]{2,3}$/.test(p.settings.language)) out.settings.language = p.settings.language;
     }
     if (Array.isArray(p.pins)) {
         out.pins = p.pins.filter(function (e) { return isObj(e) && typeof e.key === 'string' && e.key && typeof e.file === 'string' && e.file; })

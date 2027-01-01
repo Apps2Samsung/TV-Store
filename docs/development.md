@@ -74,6 +74,7 @@ node test/updater.test.js       # what the service may install while TV-Store is
 node test/auto-closed.test.js   # the real service started with nobody asking: waits, installs the plan's one update, keeps what landed for the screen; switch off, someone there, a running app, a bad download, the pause
 node test/auto-plan.test.js     # the screen's side: the plan it hands over, what the service installed written down and said once, nothing of its own while the service installs
 node test/selected-badges.test.js  # the Selected strip says every badge of the card under the focus (#231)
+node test/language-setting.test.js  # Language in Settings: the TV's own, English or another one, kept over the TV's language
 node test/card-descriptions.test.js  # "Descriptions on the cards" in Settings: a card says what its app is only when it is on
 node test/layout.test.js        # long translations (#231): every screen of the real page in a headless Chrome or Edge at 1920x1080, in a language longer than English and in every file in lang/; no text may leave the screen or its box, and what ends in an ellipsis shows in full with the focus on it. Skipped without a browser and on Node 4; --shots=<folder> also saves a picture of every screen
 ```

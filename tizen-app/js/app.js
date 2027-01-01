@@ -89,7 +89,17 @@
         if (t && typeof t === 'object') Object.keys(t).forEach(function (k) { if (typeof t[k] === 'string' && t[k] && !/[<>]/.test(t[k])) out[k] = t[k]; });
         return out;
     }
-    LANG = langCode(window.navigator && (window.navigator.language || window.navigator.userLanguage));
+    // The language is the TV's own, unless Settings has one picked (Language): that one is kept
+    // with the other settings and read here, before the first screen is drawn.
+    var TV_LANG = langCode(window.navigator && (window.navigator.language || window.navigator.userLanguage));
+    var LANG_PICK = '';
+    (function () {
+        try {
+            var st = JSON.parse(window.localStorage.getItem('a2s.store.settings') || '{}');
+            if (st && typeof st.language === 'string' && /^[a-z]{2,3}$/.test(st.language)) LANG_PICK = st.language;
+        } catch (e) {}
+    })();
+    LANG = LANG_PICK ? langCode(LANG_PICK) : TV_LANG;
     (function () {
         try {
             var kept = JSON.parse(window.localStorage.getItem(LANG_KEY) || 'null');
@@ -115,7 +125,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.86';
+    var VERSION = '0.3.87';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -753,7 +763,7 @@
         // install by themselves (#154), both off by default. selfUpdate: the #41 switch, which
         // Settings no longer shows since autoUpdateSelf took its place. One that was on is kept
         // (Update under On the TV still works for TV-Store) until autoUpdateSelf is set either way.
-        var s = { showAdult: false, showBeta: false, showNeedsHead: true, verboseLog: false, hideSelfNotice: '', selfUpdate: false, autoUpdateApps: false, autoUpdateSelf: false, autoUpdateClosed: false, autoUpdateChosen: false, autoUpdateOnly: [], usbInstall: false, cardDesc: false };
+        var s = { showAdult: false, showBeta: false, showNeedsHead: true, verboseLog: false, hideSelfNotice: '', selfUpdate: false, autoUpdateApps: false, autoUpdateSelf: false, autoUpdateClosed: false, autoUpdateChosen: false, autoUpdateOnly: [], usbInstall: false, cardDesc: false, language: '' };
         try {
             var saved = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || '{}');
             if (typeof saved.showAdult === 'boolean') s.showAdult = saved.showAdult;
@@ -775,6 +785,8 @@
             if (typeof saved.usbInstall === 'boolean') s.usbInstall = saved.usbInstall;
             // cardDesc: the store of 0.3.82, where every card carries two lines of description.
             if (typeof saved.cardDesc === 'boolean') s.cardDesc = saved.cardDesc;
+            // language: the one picked in Settings, 'en' too; nothing is the TV's own.
+            if (typeof saved.language === 'string' && /^[a-z]{2,3}$/.test(saved.language)) s.language = saved.language;
         } catch (e) {}
         return s;
     })();
@@ -1813,7 +1825,8 @@
             tizen.systeminfo.getPropertyValue('LOCALE', function (l) {
                 if (!l || typeof l.language !== 'string' || !l.language) return;
                 var code = langCode(l.language);
-                if (code === LANG) return;
+                TV_LANG = code;
+                if (LANG_PICK || code === LANG) return;   // a language picked in Settings stays
                 LANG = code; TEXTS = {}; LANG_STAMP = '';
                 try { window.localStorage.removeItem(LANG_KEY); } catch (e) {}
                 showLang();
@@ -3410,7 +3423,7 @@
         }
         var hidden = catalogApps.length - apps.length;
         var h = '<div class="shd"><div><div class="nm">' + tt("Settings") + '</div><div class="mt">' + tt(hidden > 0 ? (hidden === 1 ? 'Remembered on this TV · {0} app hidden now' : 'Remembered on this TV · {0} apps hidden now') : 'Remembered on this TV', hidden) + '</div></div></div>'
-            + '<div class="sbody vscroll"><div class="opts">' + opt('showAdult', 'Show adult (18+) apps', 'Apps marked adult-only stay out of the store until this is on.')
+            + '<div class="sbody vscroll"><div class="opts">' + langRow() + opt('showAdult', 'Show adult (18+) apps', 'Apps marked adult-only stay out of the store until this is on.')
             + opt('showBeta', 'Show beta versions', 'Off: only the released version of every app. On: an app whose developer has a newer test version out says so on its card, and its page lets you pick Stable or Beta. A beta installs over the app; pick Stable and install again to go back. TV-Store offers its own beta as an update.')
             + opt('showNeedsHead', 'Show apps that need a phone or PC', 'Some apps need Apps2Samsung on a phone or PC to install. Turn this off to keep them out of the store.')
             + opt('cardDesc', 'Descriptions on the cards', 'Off: a card shows an app\u2019s name and one line, and the strip at the top says what the app under the remote is. On: every card says what its app is in two lines, and fewer rows of apps fit on the screen.')
@@ -3922,7 +3935,53 @@
     }
     function flash(text) { var h = sheetEl.querySelector('.hint'); if (h) { h.textContent = text; h.style.color = '#FF6B5E'; } }
 
+    // ---- Settings: Language ---------------------------------------------------------------------
+    // The TV's own language is what TV-Store shows; this row picks another one, English too. OK
+    // steps to the next: Same as the TV, English, then every language this TV has a file for.
+    var langList = null;      // [{ code, name }] from the service, null until it answered
+    function loadLangList() {
+        xhr('GET', '/langs', null, function (err, res) {
+            if (err || !res || !Array.isArray(res.languages)) return;
+            langList = res.languages.filter(function (l) { return l && typeof l.code === 'string' && /^[a-z]{2,3}$/.test(l.code) && l.code !== 'en'; })
+                .map(function (l) { return { code: l.code, name: typeof l.name === 'string' && l.name ? l.name : l.code }; });
+            if (sheet && sheet.mode === 'settings') renderSheet();
+        }, null, 8000);
+    }
+    function langName(code) {
+        if (!code || code === 'en') return 'English';
+        var l = (langList || []).filter(function (x) { return x.code === code; })[0];
+        return l ? l.name : code;
+    }
+    function langChoices() {
+        var out = ['', 'en'];
+        (langList || []).forEach(function (l) { out.push(l.code); });
+        if (settings.language && out.indexOf(settings.language) < 0) out.push(settings.language);
+        return out;
+    }
+    function langRow() {
+        // Same as the TV names what that comes to: the TV's language when this TV has a file for
+        // it, English when not.
+        var own = (langList || []).some(function (x) { return x.code === TV_LANG; }) ? TV_LANG : 'en';
+        var v = settings.language ? langName(settings.language) : (langList ? tr('Same as the TV ({0})', langName(own)) : tr('Same as the TV'));
+        return '<div class="opt f" tabindex="0" data-k="opt:language" data-opt="language"><div class="ot"><div class="ont">' + tt('Language') + '</div><div class="oh">'
+            + tt('TV-Store shows the language of the TV\u2019s menus when it has been translated. OK picks another one, or English.') + '</div></div>' + badge('b-mute', v) + '</div>';
+    }
+    function nextLang() {
+        var all = langChoices(), pick = all[(all.indexOf(settings.language) + 1) % all.length];
+        settings.language = pick; LANG_PICK = pick;
+        saveSettings();
+        var code = pick ? langCode(pick) : TV_LANG;
+        if (code !== LANG) {
+            LANG = code; TEXTS = {}; LANG_STAMP = '';
+            try { window.localStorage.removeItem(LANG_KEY); } catch (e) {}
+            showLang();
+            loadLang(function () { if (sheet && sheet.mode === 'settings') { renderSheet(); focusKey('opt:language'); } });
+        }
+        renderSheet(); focusKey('opt:language');
+    }
+
     function toggle(key) {
+        if (key === 'language') { nextLang(); return; }
         if (key === 'relay') { toggleRelay(); return; }
         if (key.indexOf('allow:') === 0) { toggleAllow(key.slice(6)); return; }
         if (key.indexOf('auto:') === 0) { toggleAutoApp(key.slice(5)); return; }
@@ -3950,6 +4009,7 @@
         if (id === 'tabTv') { view = 'tv'; renderPage(); focusFirst(); loadTvApps(); return; }
         if (id === 'gear') {
             openSheet({ mode: 'settings' });
+            loadLangList();
             // The TV's id for the certificates' device lists arrives after the first ping (the service
             // reads it from sdbd): ask again, so Settings says whether each certificate covers this TV.
             if (ready && !ready.duid) xhr('GET', '/ping', null, function (err, res) { if (!err && res && res.duid && ready) { ready.duid = res.duid; if (sheet && sheet.mode === 'settings') renderSheet(); } }, null, 5000);

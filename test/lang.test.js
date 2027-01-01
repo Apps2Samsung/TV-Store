@@ -37,6 +37,11 @@ try { lang.verify(signed(file('es', '2027-01-01T10:00:00Z', { A: 'B' }), otherKe
 try { lang.verify(Buf.from(file('es', '2027-01-01T10:00:00Z', { A: 'B' })), 'es', pub); fail('an unsigned file verified'); } catch (e) {}
 try { lang.verify(signed(JSON.stringify({ language: 'es', texts: { A: 'B' } })), 'es', pub); fail('a file without a date verified'); } catch (e) { if (!/date/.test(e.message)) fail('no date: ' + e.message); }
 
+// The languages a TV can offer in Settings: the ones with texts, by the name they give themselves.
+eq(make({ es: { language: 'es', name: 'Español', texts: { Cancel: 'Cancelar' } }, nl: { language: 'nl', name: 'Nederlands', texts: { Cancel: 'Annuleren' } },
+          de: { language: 'de', name: 'Deutsch', texts: {} }, en: { language: 'en', name: 'English', texts: { A: 'B' } } }, true).list(),
+   [{ code: 'es', name: 'Español' }, { code: 'nl', name: 'Nederlands' }], 'the list of languages');
+
 var a = make({ es: { language: 'es', name: 'Español', texts: { Cancel: 'Cancelar' } } });
 // English and junk: nothing asked, no texts.
 a.texts('en', function (t) { eq([t.texts, t.from], [{}, 'none'], 'English'); });
