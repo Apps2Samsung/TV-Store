@@ -39,6 +39,7 @@ var waslog = require('./waslog.js');
 var backup = require('./backup.js');
 var updater = require('./updater.js');
 var installerplugin = require('./installerplugin.js');
+var ipfailover = require('./ipfailover.js');
 
 var PORT = 8077;
 // sdbd's port; a test points the service at a fake sdbd (test/install.test.js).
@@ -1256,31 +1257,35 @@ function noteReached(req) {
 // HTTPS without certificate validation: the TV's CA store is too old for today's chains, so
 // nothing fetched here is trusted for where it came from. The catalog is trusted through its
 // signature and a package through the hash the catalog gives it (catalog.js).
-function requestOpts(u) {
+var CONNECT_TIMEOUT_MS = 6000;
+var FAILOVER_RETRIES = 3;
+function requestOpts(u, state) {
     var o = url.parse(u), secure = o.protocol === 'https:', r = RESOLVE[String(o.hostname || '').toLowerCase()];
     var opts = { protocol: o.protocol, hostname: r ? r.host : o.hostname, port: r ? r.port : (o.port || (secure ? 443 : 80)), path: o.path,
                  headers: { 'User-Agent': 'Apps2Samsung-TV-Store' } };
     if (r) { opts.headers.Host = o.host; opts.servername = o.hostname; }
     if (secure) opts.rejectUnauthorized = false;
+    if (state && !r) opts.lookup = ipfailover.makeLookup(state);
     return { opts: opts, mod: secure ? https : http };
 }
 // lim (optional): { maxBytes, deadlineMs }, for what someone other than Apps2Samsung publishes (#82):
 // a response bigger than maxBytes is cut off with err.reason 'size', and the whole fetch, redirects
 // included, gives up after deadlineMs. Five redirects at most, 30 s of silence at most, always.
-function get(u, cb, hops, lim) {
-    hops = hops || 0; lim = lim || {};
+function get(u, cb, hops, lim, attempt) {
+    hops = hops || 0; lim = lim || {}; attempt = attempt || 0;
     if (lim.deadlineMs && !lim.until) lim = { maxBytes: lim.maxBytes, until: Date.now() + lim.deadlineMs };
     if (hops > 5) return cb(new Error('too many redirects for ' + u));
-    var done = false, timer = null, req;
+    var done = false, gotRes = false, timer = null, req, state = { lastIp: null };
     function fin(err, buf) { if (done) return; done = true; if (timer) clearTimeout(timer); cb(err, buf); }
     function tooBig() { var e = new Error('the answer from ' + u + ' is larger than ' + lim.maxBytes + ' bytes'); e.reason = 'size'; return e; }
-    var ro = requestOpts(u);
+    var ro = requestOpts(u, state);
     req = ro.mod.get(ro.opts, function (res) {
+        gotRes = true;
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
             res.resume(); logv('http: ' + res.statusCode + ' redirect to ' + res.headers.location);
             if (done) return;
             done = true; if (timer) clearTimeout(timer);
-            return get(url.resolve(u, res.headers.location), cb, hops + 1, lim);
+            return get(url.resolve(u, res.headers.location), cb, hops + 1, lim, 0);
         }
         if (res.statusCode !== 200) { res.resume(); return fin(new Error('HTTP ' + res.statusCode + ' for ' + u)); }
         if (lim.maxBytes && parseInt(res.headers['content-length'] || '0', 10) > lim.maxBytes) { req.abort(); return fin(tooBig()); }
@@ -1293,19 +1298,30 @@ function get(u, cb, hops, lim) {
         res.on('end', function () { fin(null, Buffer.concat(chunks)); });
         res.on('error', fin);
     });
-    req.on('error', fin); req.setTimeout(30000, function () { req.abort(); });
+    if (ro.opts.lookup) ipfailover.attachConnectTimeout(req, state, CONNECT_TIMEOUT_MS);
+    req.on('error', function (err) {
+        if (!done && !gotRes && ro.opts.lookup && state.lastIp && attempt < FAILOVER_RETRIES && (!lim.until || Date.now() < lim.until)) {
+            done = true; if (timer) clearTimeout(timer);
+            ipfailover.markBad(state.lastIp);
+            log('http: ' + state.lastIp + ' failed (' + err.message + '); retrying on another IP');
+            return get(u, cb, hops, lim, attempt + 1);
+        }
+        fin(err);
+    });
+    req.setTimeout(30000, function () { req.abort(); });
     if (lim.until) timer = setTimeout(function () { req.abort(); fin(new Error('no complete answer from ' + u + ' in time')); }, Math.max(1, lim.until - Date.now()));
 }
 
 // get() to a file, hashing on the way: cb(err, { size, sha256 }). A package never sits in memory.
-function getToFile(u, file, cb, hops) {
-    hops = hops || 0;
+function getToFile(u, file, cb, hops, attempt) {
+    hops = hops || 0; attempt = attempt || 0;
     if (hops > 5) return cb(new Error('too many redirects for ' + u));
-    var done = false;
+    var done = false, gotRes = false, state = { lastIp: null };
     function fin(err, r) { if (done) return; done = true; cb(err, r); }
-    var ro = requestOpts(u);
+    var ro = requestOpts(u, state);
     var req = ro.mod.get(ro.opts, function (res) {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); done = true; logv('http: ' + res.statusCode + ' redirect to ' + res.headers.location); return getToFile(url.resolve(u, res.headers.location), file, cb, hops + 1); }
+        gotRes = true;
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); done = true; logv('http: ' + res.statusCode + ' redirect to ' + res.headers.location); return getToFile(url.resolve(u, res.headers.location), file, cb, hops + 1, 0); }
         if (res.statusCode !== 200) { res.resume(); return fin(new Error('HTTP ' + res.statusCode + ' for ' + u)); }
         var h = crypto.createHash('sha256'), size = 0, out = fs.createWriteStream(file);
         res.on('data', function (d) { size += d.length; h.update(d); });
@@ -1313,7 +1329,17 @@ function getToFile(u, file, cb, hops) {
         out.on('finish', function () { fin(null, { size: size, sha256: h.digest('hex') }); });
         res.pipe(out);
     });
-    req.on('error', fin); req.setTimeout(30000, function () { req.abort(); });
+    if (ro.opts.lookup) ipfailover.attachConnectTimeout(req, state, CONNECT_TIMEOUT_MS);
+    req.on('error', function (err) {
+        if (!done && !gotRes && ro.opts.lookup && state.lastIp && attempt < FAILOVER_RETRIES) {
+            done = true;
+            ipfailover.markBad(state.lastIp);
+            log('http: ' + state.lastIp + ' failed (' + err.message + '); retrying on another IP');
+            return getToFile(u, file, cb, hops, attempt + 1);
+        }
+        fin(err);
+    });
+    req.setTimeout(30000, function () { req.abort(); });
 }
 
 // POST body JSON helper
