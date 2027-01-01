@@ -49,7 +49,7 @@ page in Spanish. On a TV, set the TV's menu language and open TV-Store.
 
 ## A text that is not in the file yet
 
-Only texts that go through `tr()` in `tizen-app/js/app.js` can be translated. A text that is still
+Only texts that go through `tr()`, `tt()` or `th()` in `tizen-app/js/app.js` can be translated. A text that is still
 written straight into the page shows in English in every language. Making one translatable is a
 change to TV-Store itself:
 

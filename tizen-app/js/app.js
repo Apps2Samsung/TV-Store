@@ -79,6 +79,7 @@
     //   tr('Cancel')                      a text
     //   tr('Update to v{0}', version)     a text with a value: {0}, {1}, in any order in a language
     //   tt(...)                           the same, escaped for HTML
+    //   th('Open {0} on a PC', html)      the same, with values that are HTML already
     // What tr() returns is plain text. It is escaped where it goes into HTML, as every other text.
     var LANG_KEY = 'a2s.lang';
     var LANG = '', TEXTS = {}, LANG_STAMP = '';
@@ -100,6 +101,13 @@
         return a.length < 2 ? t : t.replace(/\{(\d)\}/g, function (m, i) { return +i + 1 < a.length ? String(a[+i + 1]) : m; });
     }
     function tt() { return esc(tr.apply(null, arguments)); }
+    // A text with markup inside it: the text is translated and escaped, and each value is HTML that
+    // the caller made (a link, an address in its own type), put in as it is.
+    //   th('Scan with your phone, or open {0} on a computer in the same network.', '<span class="mono">' + esc(u) + '</span>')
+    function th(s) {
+        var a = arguments;
+        return esc(tr(s)).replace(/\{(\d)\}/g, function (m, i) { return +i + 1 < a.length ? String(a[+i + 1]) : m; });
+    }
 
     // Apps2Samsung writes this TV's own IP in here when it installs TV-Store: Tizen 10 may not route
     // a page's request to the service over loopback. When that address stops answering (the router
