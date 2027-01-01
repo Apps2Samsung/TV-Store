@@ -3042,7 +3042,7 @@
         if (notListed(x)) h += '<div class="notice" style="margin:16px 0 0">' + tt('{0} is installed, but the TV\u2019s home screen and Apps menu do not show it. Install it again to put it back there. Until then it opens from here.', x.name) + '</div>';
         else if (mvp && !mvp.done) h += '<div class="hint" style="text-align:left">' + tt(mvp.source ? '{0} moved to \u2018{1}\u2019. Open Details to keep getting its updates.' : '{0} moved to {1}. Open Details to keep getting its updates.', x.name, mvp.source ? mvp.source.name : mvp.domain) + '</div>';
         else if (st.update && isSelf(x)) h += '<div class="hint" style="text-align:left">' + esc(tr(selfCan(x) ? SELF_TRY : SELF_HOW)) + '</div>';
-        else if (st.update && v.needsHead) h += '<div class="hint" style="text-align:left">' + tt('{0} {1}: update it with Apps2Samsung on a phone or PC.', x.name, v.needsHead) + '</div>';
+        else if (st.update && v.needsHead) h += '<div class="hint" style="text-align:left">' + tt('{0} {1}: update it with Apps2Samsung on a phone or PC.', x.name, tr(v.needsHead)) + '</div>';
         else if (st.update && settingsBlock(x, v, st)) h += '<div class="hint" style="text-align:left">' + esc(settingsBlock(x, v, st) + ' ' + tr('Open Details for how to fill them in.')) + '</div>';
         else if (!st.known && x.variants.length > 1) h += '<div class="hint" style="text-align:left">' + tt('TV-Store cannot tell which build of {0} this is: the builds share one package. Open Details, pick your build and pin it; the pinned build is the one that gets updated.', x.name) + '</div>';
         else if (st.unknown) h += '<div class="hint" style="text-align:left">' + esc(tr(WEB_UNKNOWN)) + '</div>';
@@ -3157,7 +3157,7 @@
         if (me) h += '<div class="notice">' + tt(SELF_HOW) + '</div>';
         else if (isSelf(x)) h += '<div class="notice">' + esc(tr(SELF_TRY)) + '</div>';
         else if (!fits(v)) h += '<div class="notice">' + tt(x.variants.some(fits) ? '{0} asks for Tizen {1} or newer, and this TV runs Tizen {2}. The TV would refuse it, so pick a build above that fits this set.' : '{0} asks for Tizen {1} or newer, and this TV runs Tizen {2}. The TV would refuse it.', x.name + (x.variants.length > 1 ? ' (' + v.label + ')' : ''), v.tizen, tvTizen) + '</div>';
-        else if (v.needsHead) h += '<div class="notice">' + tt('{0} {1}, which this TV cannot do yet. Install it with Apps2Samsung on a phone or PC.', x.name, v.needsHead) + '</div>';
+        else if (v.needsHead) h += '<div class="notice">' + tt('{0} {1}, which this TV cannot do yet. Install it with Apps2Samsung on a phone or PC.', x.name, tr(v.needsHead)) + '</div>';
         else if (!armed()) h += '<div class="notice">' + tt('Not armed yet. In Apps2Samsung 3.0 or newer on your phone or PC, pick this TV, open TV-Store and press Arm TV-Store once; after that every install runs here.') + '</div>';
         else if (plan.missing) h += '<div class="notice">' + esc(missingLevelText(x.name, plan)) + '</div>';
         var setBlock = !me && fits(v) && !v.needsHead ? settingsBlock(x, v, st) : '';
