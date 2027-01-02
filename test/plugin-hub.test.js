@@ -93,6 +93,7 @@ function off(next) {
         var html = p.html('page');
         if (html.indexOf('data-row="hubs"') >= 0 || html.indexOf('tizenforge') >= 0 || html.indexOf('data-app="c:Launcher"') >= 0) fail('a plugin that is off still shows: ' + html.slice(0, 300));
         if (html.indexOf('data-app="c:Player"') < 0) fail('the store lost its own apps');
+        if (html.indexOf('<div class="selname">Player</div>') < 0) fail('without a hub the strip does not start on the first app');
         p.type('Launcher');
         p.settle(function () {
             if (p.html('page').indexOf('data-app="c:Launcher"') >= 0) fail('search finds an app of a plugin that is off');

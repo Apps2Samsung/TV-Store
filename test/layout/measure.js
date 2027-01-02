@@ -137,6 +137,8 @@
         else if (what === 'run') window.LAYOUT_RUN[arg]();
         else if (what === 'type') { var s = document.getElementById('search'); s.value = arg; var e = document.createEvent('Event'); e.initEvent('input', true, true); s.dispatchEvent(e); }
         else if (what === 'click') { var el = document.querySelector(arg); if (el) el.click(); else stepsFailed.push(step); }
+        else if (what === 'focus') { var on = document.activeElement, want = document.querySelector(arg); if (!want || on !== want) stepsFailed.push(step + ' (the focus is on ' + (on ? on.getAttribute('data-k') || on.id || on.tagName : 'nothing') + ')'); return 0; }
+        else if (what === 'see') { if (!document.querySelector(arg)) stepsFailed.push(step); return 0; }
         return 400;
     }
     function finish() {
