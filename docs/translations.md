@@ -46,8 +46,8 @@ is not translated here.
 
 To see a file on a screen without a TV, run the tests: `test/localization.test.js` walks the real
 page in Spanish. On a TV, set the TV's menu language and open TV-Store, or pick the language in
-TV-Store's Settings (**Language**, the first row: OK steps through Same as the TV, English and every
-language this TV has a file for).
+TV-Store's Settings (**Language**, the first row: it opens a page with Same as the TV, English and
+every language this TV has a file for, each on a line of its own).
 
 **A translation may be longer than the English.** The screen is 1920x1080 in every language, so a
 button wraps to a second line, and a chip, a badge or a pill that runs out of room ends in an

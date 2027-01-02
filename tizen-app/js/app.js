@@ -125,7 +125,7 @@
     // TV's current IP and loopback too, and keeps whichever answers.
     var BASE = 'http://127.0.0.1:8077';
     var KOFI = 'https://ko-fi.com/patrickst';
-    var VERSION = '0.3.87';
+    var VERSION = '0.3.88';
     var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, RETURN: 10009, ESC: 27, BACK: 8, IME_DONE: 65376, IME_CANCEL: 65385 };
 
     // What the manifest providers are called; resolved.json carries only their ids.
@@ -142,9 +142,9 @@
     // called and their tile colour (its "categories" and "category_colors"), so one can be added,
     // renamed or dropped there without a TV-Store release. These are the fallback for a catalog
     // that says nothing, and the colours for one that names no colour for a category it knows.
-    var CATEGORY_ORDER = ['media', 'iptv', 'streaming', 'games', 'casting', 'tools', 'other'];
-    var CATEGORY_NAMES = { media: 'Media servers & players', iptv: 'IPTV & Live TV', streaming: 'Streaming', games: 'Games & emulators', casting: 'Casting & cameras', tools: 'Tools & system', other: 'Other' };
-    var CATEGORY_COLORS = { media: '#2B59FF', iptv: '#E8590C', streaming: '#D6336C', games: '#7048E8', casting: '#0CA678', tools: '#5C677D', other: '#868E96' };
+    var CATEGORY_ORDER = ['media', 'iptv', 'streaming', 'games', 'casting', 'home', 'tools', 'other'];
+    var CATEGORY_NAMES = { media: 'Media servers & players', iptv: 'IPTV & Live TV', streaming: 'Streaming', games: 'Games & emulators', casting: 'Casting & cameras', home: 'Home screens & ambient', tools: 'Tools & system', other: 'Other' };
+    var CATEGORY_COLORS = { media: '#2B59FF', iptv: '#E8590C', streaming: '#D6336C', games: '#7048E8', casting: '#0CA678', home: '#1098AD', tools: '#5C677D', other: '#868E96' };
     var PALETTE = ['#2B59FF', '#E8590C', '#D6336C', '#7048E8', '#0CA678', '#5C677D', '#868E96'];
     var HEAD_ONLY = /tvapp|immitv|camerapip|camera-pip/i;   // the heads' injectors, keyed by file name
     var NO_HASH = 'has no published hash, so the TV cannot check the download';
@@ -697,6 +697,7 @@
     var chip = 'all';          // 'all' or a category id
     var query = '';
     var hover = null;          // the app under the focus on the store page (the Selected card)
+    var hoverHub = null;       // or the hub under it: 'vetro', or a plugin's id. The strip then says that hub.
     var tvSel = null;          // the app selected on the On the TV page
     var tvSelAuto = true;      // the page picked it, not the remote
     var sheet = null;          // { mode: 'app'|'job'|'settings', app, v, all }
@@ -2520,6 +2521,37 @@
             + '<div class="selok">' + tt("Press OK") + '<svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg></div></div>';
     }
 
+    // The strip for a card of the Hubs row (Vetro, a plugin's space). A hub is not an app, so the
+    // strip kept the app it showed last: with the focus on a hub it described another card, and at
+    // the start, where the Hubs row comes first, the first app of the row after it.
+    function hubNow() {
+        var list = [];
+        if (vetroOnTv()) list.push('vetro');
+        plugsOn().forEach(function (e) { if (plugApps(e).length) list.push(e.id); });
+        return list;
+    }
+    function hubSel(id) {
+        var e = id === 'vetro' ? null : plugsOn().filter(function (x) { return x.id === id; })[0];
+        if (id !== 'vetro' && !e) return selCard(hover);
+        var mark, name, desc, b = '';
+        if (e) {
+            var d = e.plugin, n = plugApps(e).length, c = d.colors || {};
+            mark = '<div class="tile s110" style="background:' + esc(c.markGround || '#22304A') + ';color:' + esc(c.accent || '#F4F7FB') + ';font-weight:700' + (d.mark.length > 2 ? ';font-size:40px' : '') + '">' + esc(d.mark) + '</div>';
+            name = d.name; desc = d.description || d.tagline || '';
+            if (d.badge) b += badge('b-mute', d.badge);
+            if (e.from === 'user') b += badge('b-warn', tr('Added by you'));
+            b += badge('b-mute', tr(n === 1 ? '{0} app' : '{0} apps', n));
+        } else {
+            mark = '<div class="tile s110" style="background:#7C3AED"><span class="lt">V</span></div>';
+            name = 'Vetro'; desc = tr('A manager for a rooted TV. OK opens Vetro; its own \u201cGet apps\u201d opens TV-Store again.');
+            b = badge('b-root', tr('Needs root'));
+        }
+        return '<div class="selcard hub" id="selcard">' + mark
+            + '<div class="selbody"><div class="eyebrow">' + tt("Selected") + '</div><div class="selname">' + esc(name) + '</div>'
+            + '<div class="seldesc">' + esc(desc) + '</div><div class="badges">' + b + '</div></div>'
+            + '<div class="selok">' + tt("Press OK") + '<svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg></div></div>';
+    }
+
     // From (#82): one chip per source, when the TV has more than the official catalog.
     function srcChips() {
         if (!sourcesOn()) return '';
@@ -2711,6 +2743,7 @@
         });
         var lead = !query && notes.length ? notes[0] : '';
 
+        var opening = !hover;
         if (!hover || apps.indexOf(hover) < 0) hover = apps[0] || null;
         // The Selected card stays put (with the greeting and the chips) and the rows scroll under it,
         // so the description of the app under the remote always shows.
@@ -2735,6 +2768,12 @@
             var open = '<div class="rows vscroll" id="rows">';
             h += srcChips();
             if (chip === 'all') {
+                // The Hubs row comes first, so the store opens with the focus on a hub: the strip
+                // starts there too. Later it is the hub the focus is on, while that hub is there.
+                var hubIds = hubNow();
+                if (opening && hubIds.length) hoverHub = hubIds[0];
+                if (hoverHub && hubIds.indexOf(hoverHub) < 0) hoverHub = null;
+                if (hoverHub) sel = hubSel(hoverHub);
                 h += open;
                 var pinnedNow = pinned(), vetro = vetroOnTv();
                 // Hubs: other stores and spaces, each with its own card. Vetro (#102) stands here
@@ -3126,6 +3165,7 @@
         else if (sheet.mode === 'remove') sheetEl.innerHTML = removeHtml();
         else if (sheet.mode === 'backup') sheetEl.innerHTML = backupHtml();
         else if (sheet.mode === 'autoapps') sheetEl.innerHTML = autoAppsHtml();
+        else if (sheet.mode === 'language') sheetEl.innerHTML = langHtml();
         else if (sheet.mode === 'restore') sheetEl.innerHTML = restoreHtml();
         else sheetEl.innerHTML = appHtml();
         if (!(keep && focusKey(keep))) {
@@ -3944,7 +3984,7 @@
             if (err || !res || !Array.isArray(res.languages)) return;
             langList = res.languages.filter(function (l) { return l && typeof l.code === 'string' && /^[a-z]{2,3}$/.test(l.code) && l.code !== 'en'; })
                 .map(function (l) { return { code: l.code, name: typeof l.name === 'string' && l.name ? l.name : l.code }; });
-            if (sheet && sheet.mode === 'settings') renderSheet();
+            if (sheet && (sheet.mode === 'settings' || sheet.mode === 'language')) renderSheet();
         }, null, 8000);
     }
     function langName(code) {
@@ -3958,16 +3998,32 @@
         if (settings.language && out.indexOf(settings.language) < 0) out.push(settings.language);
         return out;
     }
-    function langRow() {
-        // Same as the TV names what that comes to: the TV's language when this TV has a file for
-        // it, English when not.
+    // Same as the TV names what that comes to: the TV's language when this TV has a file for it,
+    // English when not.
+    function langSame() {
         var own = (langList || []).some(function (x) { return x.code === TV_LANG; }) ? TV_LANG : 'en';
-        var v = settings.language ? langName(settings.language) : (langList ? tr('Same as the TV ({0})', langName(own)) : tr('Same as the TV'));
-        return '<div class="opt f" tabindex="0" data-k="opt:language" data-opt="language"><div class="ot"><div class="ont">' + tt('Language') + '</div><div class="oh">'
-            + tt('TV-Store shows the language of the TV\u2019s menus when it has been translated. OK picks another one, or English.') + '</div></div>' + badge('b-mute', v) + '</div>';
+        return langList ? tr('Same as the TV ({0})', langName(own)) : tr('Same as the TV');
     }
-    function nextLang() {
-        var all = langChoices(), pick = all[(all.indexOf(settings.language) + 1) % all.length];
+    function langRow() {
+        return '<div class="opt f" tabindex="0" data-k="langopen" data-act="langopen"><div class="ot"><div class="ont">' + tt('Language') + '</div><div class="oh">'
+            + tt('TV-Store shows the language of the TV\u2019s menus when it has been translated. Pick another one here, or English.') + '</div></div>'
+            + badge('b-mute', settings.language ? langName(settings.language) : langSame()) + CHEV + '</div>';
+    }
+    // The page behind that row: every choice on a line of its own, the one in use marked. With
+    // three choices OK on the row stepped through them; with every language that is added that
+    // would be one more press to get back to where you were.
+    function langHtml() {
+        var h = '<div class="shd"><div style="min-width:0"><div class="nm">' + tt('Language') + '</div><div class="mt">' + tt('What TV-Store is shown in') + '</div></div></div><div class="sbody vscroll"><div class="opts">';
+        langChoices().forEach(function (code) {
+            var on = (settings.language || '') === code;
+            h += '<div class="opt f' + (on ? ' picked' : '') + '" tabindex="0" data-k="lang:' + esc(code) + '" data-lang="' + esc(code) + '"><span class="radio' + (on ? ' on' : '') + '"></span><div class="ot"><div class="ont">'
+                + esc(code ? langName(code) : langSame()) + '</div></div></div>';
+        });
+        return h + '</div><div class="hint" style="text-align:left;margin:16px 0 0">' + tt('RETURN goes back.') + '</div></div>';
+    }
+    function pickLang(pick) {
+        if (langChoices().indexOf(pick) < 0) return;
+        var again = function () { if (sheet && sheet.mode === 'language') { renderSheet(); focusKey('lang:' + pick); } };
         settings.language = pick; LANG_PICK = pick;
         saveSettings();
         var code = pick ? langCode(pick) : TV_LANG;
@@ -3975,13 +4031,12 @@
             LANG = code; TEXTS = {}; LANG_STAMP = '';
             try { window.localStorage.removeItem(LANG_KEY); } catch (e) {}
             showLang();
-            loadLang(function () { if (sheet && sheet.mode === 'settings') { renderSheet(); focusKey('opt:language'); } });
+            loadLang(again);
         }
-        renderSheet(); focusKey('opt:language');
+        again();
     }
 
     function toggle(key) {
-        if (key === 'language') { nextLang(); return; }
         if (key === 'relay') { toggleRelay(); return; }
         if (key.indexOf('allow:') === 0) { toggleAllow(key.slice(6)); return; }
         if (key.indexOf('auto:') === 0) { toggleAutoApp(key.slice(5)); return; }
@@ -4022,6 +4077,7 @@
             else if (chip === 'all' && !query) chipFrom = { key: el.getAttribute('data-k'), at: rowsPlace() };
             chip = k; renderPage(); focusKey('chip:' + k) || focusFirst(); return;
         }
+        if ((k = el.getAttribute('data-lang')) !== null && sheet && sheet.mode === 'language') { pickLang(k); return; }
         if ((k = el.getAttribute('data-opt'))) { toggle(k); return; }
         if ((k = el.getAttribute('data-certrow'))) { selectCert(k); return; }
         if ((k = el.getAttribute('data-srcrow'))) { selectSource(k); return; }
@@ -4089,6 +4145,7 @@
             case 'backupopen': openBackup(); return;
             case 'usbcheck': runUsbCheck(); return;
             case 'autoappsopen': sheet = { mode: 'autoapps' }; renderSheet(true); return;
+            case 'langopen': sheet = { mode: 'language' }; renderSheet(true); focusKey('lang:' + (settings.language || '')); return;
             case 'plugopen': sheet = { mode: 'plugins' }; plugSel = null; plugAsk = null; plugError = null; renderSheet(true); loadPlugins(true, function () { if (sheet && sheet.mode === 'plugins' && !plugBusy && !plugAsk) { var at = document.activeElement && document.activeElement.getAttribute('data-k'); renderSheet(); focusKey(at); } }); return;
             case 'plugtoggle': plugToggle(); return;
             case 'plugremove': if (plugSel) plugAction('/plugins/remove', { id: plugSel }, null); return;
@@ -4147,7 +4204,11 @@
         qrOnly(el);
         if (el.getAttribute && el.getAttribute('data-app') && view === 'install' && !sheet) {
             var x = byKey(el.getAttribute('data-app'));
-            if (x && x !== hover) { hover = x; showSel(selCard(x)); }
+            if (x && (x !== hover || hoverHub)) { hover = x; hoverHub = null; showSel(selCard(x)); }
+        }
+        if (el.getAttribute && view === 'install' && !sheet && chip === 'all' && !query) {
+            var hk = el.getAttribute('data-k') || '', hub = hk === 'card:vetro' ? 'vetro' : hk.indexOf('hub:') === 0 ? hk.slice(4) : '';
+            if (hub && hub !== hoverHub) { hoverHub = hub; showSel(hubSel(hub)); }
         }
         if (el.getAttribute && el.getAttribute('data-app') && view === 'tv' && !sheet) {
             var y = byKey(el.getAttribute('data-app'));
@@ -4214,6 +4275,23 @@
         var shown = Array.prototype.slice.call(sect.querySelectorAll('.strip .card.f')).filter(inRow), last = shown.length ? shown[shown.length - 1] : null;
         if (dir === 'up') return cur === last ? link : null;
         return cur === link ? last : null;
+    }
+    // Up and down from a card of a row go to the row above and the row below, to the card that
+    // stands nearest there, which is the last one of a row with fewer cards. By distance alone a
+    // short row was passed over: up from the third card under the Hubs row, which holds one or two
+    // cards, went to a category chip, and to the Hubs row only from the card right under a hub.
+    function rowCross(cur, dir) {
+        var sect = closest(cur, 'sect'), rows = $('rows');
+        if (!sect || !rows || sect.parentNode !== rows || sect.classList.contains('grid') || !closest(cur, 'strip')) return null;
+        var to = dir === 'up' ? sect.previousElementSibling : sect.nextElementSibling;
+        if (!to || !to.classList || !to.classList.contains('sect') || to.classList.contains('grid')) return null;
+        var a = cur.getBoundingClientRect(), ax = (a.left + a.right) / 2, best = null, near = 1e9;
+        Array.prototype.forEach.call(to.querySelectorAll('.strip .card.f'), function (c) {
+            if (c.disabled || !inRow(c)) return;
+            var r = c.getBoundingClientRect(), d = Math.abs((r.left + r.right) / 2 - ax);
+            if (d < near) { near = d; best = c; }
+        });
+        return best;
     }
     // Scroll whatever clips the element so that it shows: a row of cards sideways, the page and the
     // variant list vertically. Rows and the page have overflow hidden; their scroll offsets still work.
@@ -4317,7 +4395,7 @@
             }
         }
         if (!sheet && (dir === 'left' || dir === 'right')) { var step = rowStep(cur, dir); if (step !== undefined) { if (step) focus(step); return; } }
-        if (!sheet && (dir === 'up' || dir === 'down')) { var turn = rowTurn(cur, dir); if (turn) return focus(turn); }
+        if (!sheet && (dir === 'up' || dir === 'down')) { var turn = rowTurn(cur, dir) || rowCross(cur, dir); if (turn) return focus(turn); }
         var a = cur.getBoundingClientRect(), ax = (a.left + a.right) / 2, ay = (a.top + a.bottom) / 2, best = null, bestScore = 1e9, curList = closest(cur, 'vscroll');
         all.forEach(function (el) {
             // A card its row does not show is not a place to go to from outside that row: from
@@ -4362,6 +4440,7 @@
             }
             if (sheet.mode === 'backup') { backupToSettings(); return; }
             if (sheet.mode === 'autoapps') { sheet = { mode: 'settings' }; renderSheet(); focusKey('autoappsopen'); return; }
+            if (sheet.mode === 'language') { sheet = { mode: 'settings' }; renderSheet(); focusKey('langopen'); return; }
             if (sheet.mode === 'restore') { if (restoreState && restoreState.done) location.reload(); else answerRestore(false); return; }
             if (sheet.mode === 'remove' && sheet.state === 'busy') return;   // the TV is at it; the answer comes
             if (sheet.mode === 'settings' && srcSel) { var sid = srcSel; if (srcConfirm) { srcConfirm = false; renderSheet(); focusKey('srcremove'); return; } srcSel = null; renderSheet(); focusKey('srcrow:' + sid); return; }

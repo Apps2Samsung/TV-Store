@@ -1,6 +1,6 @@
 /* Language in Settings, against the real page script (page-harness.js) and the real lang/es.json.
- * TV-Store shows the TV's language; the row picks another one with OK, English too, and the pick
- * stays over the TV's language at the next start.
+ * TV-Store shows the TV's language; the row opens a page with every choice on a line of its own,
+ * English too, and the pick stays over the TV's language at the next start.
  * Written for the TV's Node 4.4.3: no async functions. */
 'use strict';
 var fs = require('fs'), path = require('path');
@@ -17,36 +17,51 @@ function opts(more) {
     Object.keys(more).forEach(function (k) { o[k] = more[k]; });
     return o;
 }
-function pick(p) { p.press('', { 'data-opt': 'language' }); }
+function open(p) { p.press('', { 'data-act': 'langopen', 'data-k': 'langopen' }); }
+function pick(p, code) { p.press('', { 'data-lang': code, 'data-k': 'lang:' + code }); }
+function count(html, what) { return html.split(what).length - 1; }
 
 var tests = [];
 function test(name, fn) { tests.push([name, fn]); }
 
-test('a Spanish TV: the row says Same as the TV, and OK goes to English and on to Spanish', function (done) {
+test('a Spanish TV: the row says Same as the TV and opens the page, where English and Spanish are picked', function (done) {
     var p = page(opts({ language: 'es-ES' }));
     p.settle(function () {
         eq(p.el('stateText').textContent, 'Lista', 'the TV\u2019s language at the start');
         p.press('gear');
         p.settle(function () {
-            has(p.html('sheet'), 'data-opt="language"', 'the row');
+            has(p.html('sheet'), 'data-act="langopen"', 'the row');
             has(p.html('sheet'), '(' + ES.name + ')', 'Same as the TV names the TV\u2019s language');
-            pick(p);
+            has(p.html('sheet'), '>Idioma<', 'the row in Spanish');
+            if (p.html('sheet').indexOf('data-opt="language"') >= 0) fail('the row still steps through the languages');
+            open(p);
             p.settle(function () {
-                eq(p.stored('a2s.store.settings').language, 'en', 'the pick is kept');
-                eq(p.el('stateText').textContent, 'Ready', 'the page in English');
-                has(p.html('sheet'), 'Settings', 'Settings in English');
-                has(p.html('sheet'), '>English<', 'the row names English');
-                eq(p.stored('a2s.lang'), null, 'no kept texts in English');
-                pick(p);
+                var html = p.html('sheet');
+                eq(count(html, 'data-lang="'), 3, 'the choices: Same as the TV, English, Spanish');
+                has(html, 'data-lang=""', 'Same as the TV'); has(html, 'data-lang="en"', 'English'); has(html, 'data-lang="es"', 'Spanish');
+                eq(count(html, 'class="radio on"'), 1, 'one choice marked');
+                has(html, 'class="opt f picked" tabindex="0" data-k="lang:"', 'Same as the TV is the one in use');
+                pick(p, 'en');
                 p.settle(function () {
-                    eq(p.stored('a2s.store.settings').language, 'es', 'Spanish picked');
-                    eq(p.el('stateText').textContent, 'Lista', 'the page in Spanish');
-                    has(p.html('sheet'), 'Ajustes', 'Settings in Spanish');
-                    pick(p);
+                    eq(p.stored('a2s.store.settings').language, 'en', 'the pick is kept');
+                    eq(p.el('stateText').textContent, 'Ready', 'the page in English');
+                    has(p.html('sheet'), '>Language<', 'the page of choices stays open, in English');
+                    has(p.html('sheet'), 'class="opt f picked" tabindex="0" data-k="lang:en"', 'English marked');
+                    eq(p.stored('a2s.lang'), null, 'no kept texts in English');
+                    pick(p, 'es');
                     p.settle(function () {
-                        eq(p.stored('a2s.store.settings').language, '', 'back to the TV\u2019s own');
-                        eq(p.el('stateText').textContent, 'Lista', 'the TV\u2019s language again');
-                        done();
+                        eq(p.stored('a2s.store.settings').language, 'es', 'Spanish picked');
+                        eq(p.el('stateText').textContent, 'Lista', 'the page in Spanish');
+                        has(p.html('sheet'), '>Idioma<', 'the choices in Spanish');
+                        pick(p, '');
+                        p.settle(function () {
+                            eq(p.stored('a2s.store.settings').language, '', 'back to the TV\u2019s own');
+                            eq(p.el('stateText').textContent, 'Lista', 'the TV\u2019s language again');
+                            pick(p, 'xx');
+                            eq(p.stored('a2s.store.settings').language, '', 'a language that is not a choice is not taken');
+                            p.key(10009);
+                            p.settle(function () { has(p.html('sheet'), 'data-act="langopen"', 'RETURN goes back to Settings'); done(); });
+                        });
                     });
                 });
             });

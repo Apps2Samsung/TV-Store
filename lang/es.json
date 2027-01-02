@@ -749,6 +749,13 @@
     "gains root on the TV and needs Host PC IP changed afterwards": "obtiene acceso root en la TV y requiere cambiar Host PC IP después",
     "asks for settings before it installs": "pide ajustes antes de instalarse",
     "is configured by Apps2Samsung while it installs": "se configura desde Apps2Samsung durante la instalación",
-    "has no published hash, so the TV cannot check the download": "no tiene un hash publicado, así que la TV no puede comprobar la descarga"
+    "has no published hash, so the TV cannot check the download": "no tiene un hash publicado, así que la TV no puede comprobar la descarga",
+    "Language": "Idioma",
+    "Same as the TV": "Igual que la TV",
+    "Same as the TV ({0})": "Igual que la TV ({0})",
+    "TV-Store shows the language of the TV’s menus when it has been translated. Pick another one here, or English.": "TV-Store se muestra en el idioma de los menús de la TV cuando está traducida. Elige aquí otro idioma, o inglés.",
+    "What TV-Store is shown in": "El idioma en el que se muestra TV-Store",
+    "Home screens & ambient": "Pantallas de inicio y ambiente",
+    "A manager for a rooted TV. OK opens Vetro; its own “Get apps” opens TV-Store again.": "Un gestor para una TV con root. OK abre Vetro; su «Get apps» vuelve a abrir TV-Store."
   }
 }

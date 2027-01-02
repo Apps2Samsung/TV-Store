@@ -8,6 +8,8 @@
  *   'type:<text>'       the search box
  *   'wait:<ms>'         let the page's clocks run
  *   'run:<name>'        one of RUN below, for what no key reaches
+ *   'focus:<selector>'  not a step but a check on the way: the focus is on that element
+ *   'see:<selector>'    the same for what the page shows: there is such an element
  */
 (function () {
     'use strict';
@@ -105,6 +107,8 @@
         Object.keys(cfg || {}).forEach(function (k) { c[k] = cfg[k]; });
         return { cfg: c, steps: steps || [] };
     }
+    var WITH_VETRO = { vetrotvapp: '1.0.0' };
+    Object.keys(ON_TV).forEach(function (k) { WITH_VETRO[k] = ON_TV[k]; });
     var JELLY = '[data-app="p:jellyfin-tizen-builds"]', MOON = '[data-app="p:moonfin"]', TUBE = '[data-app="c:TizenTube"]';
 
     window.LAYOUT_FIXTURE = { catalog: catalog, source: source, plugin: plugin, ARMED: ARMED };
@@ -114,6 +118,12 @@
         'store-everything': scene(FULL, ['key:down', 'key:right']),
         // "Descriptions on the cards" on: the taller cards with two lines, the strip with one.
         'store-descriptions': scene({ settings: { cardDesc: true, hideSelfNotice: '9.9.9' } }, ['key:right', 'key:right']),
+        // Hubs: the store opens on the hub and the strip says that hub; up from any card of the
+        // row under the Hubs row goes to the hub that stands nearest, and the strip follows.
+        'store-hubs': scene({ installed: WITH_VETRO }, ['focus:[data-k="card:vetro"]', 'see:.selcard.hub', 'key:down', 'key:right', 'key:right', 'key:right', 'see:.selcard:not(.hub)', 'key:up', 'focus:[data-k="card:vetro"]', 'see:.selcard.hub']),
+        // Three rows down and along, and up again: every press goes one row up, also to a row
+        // that has scrolled out of the list, and ends on the hub.
+        'store-rows-up': scene({ installed: WITH_VETRO }, ['key:down', 'key:down', 'key:down', 'key:right', 'key:right', 'key:right', 'key:up', 'key:up', 'key:up', 'focus:[data-k="card:vetro"]', 'see:.selcard.hub']),
         'store-category': scene({}, ['click:[data-chip="media"]', 'key:down']),
         'store-search': scene({}, ['type:fin']),
         'store-search-nothing': scene({}, ['type:zzzz']),
@@ -143,6 +153,9 @@
         'settings-everything': scene(FULL, ['click:#gear']),
         // a language picked in Settings: its name stands in the row
         'settings-language': scene({ settings: { language: 'es', hideSelfNotice: '9.9.9' } }, ['click:#gear']),
+        // the page behind that row: every choice on a line of its own, the focus on the one in use
+        'language': scene({}, ['click:#gear', 'click:[data-act="langopen"]', 'focus:[data-k="lang:"]', 'see:.opt.picked[data-lang=""] .radio.on']),
+        'language-picked': scene({ settings: { language: 'es', hideSelfNotice: '9.9.9' } }, ['click:#gear', 'click:[data-act="langopen"]', 'focus:[data-k="lang:es"]', 'key:up', 'focus:[data-k="lang:en"]']),
         'settings-adult': scene({}, ['click:#gear', 'click:[data-opt="showAdult"]']),
         'settings-certificate': scene(FULL, ['click:#gear', 'click:[data-certrow]']),
         'settings-certificate-remove': scene(FULL, ['click:#gear', 'click:[data-certrow]', 'click:[data-act="certremove"]']),
