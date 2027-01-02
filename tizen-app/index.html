@@ -323,6 +323,10 @@
   .opts{background:rgba(244,247,251,.06);border-radius:18px;overflow:hidden;margin-top:24px;flex:none}
   .opt{display:flex;align-items:center;padding:18px 20px;border-bottom:1px solid rgba(244,247,251,.10);cursor:pointer}
   .opt:last-child{border-bottom:0}
+  /* The first and the last row take the list's corners, so the focus ring is round there too: it was cut off by them. */
+  .opts>.opt:first-child{border-radius:18px 18px 0 0}
+  .opts>.opt:last-child{border-radius:0 0 18px 18px}
+  .opts>.opt:first-child:last-child{border-radius:18px}
   .opt .ot{flex:1;min-width:0;margin-right:20px}
   .opt .ont{font-size:21px;font-weight:500}
   .opt .oh{font-size:17px;color:#9FB0C6;margin-top:4px;line-height:1.4}
