@@ -40,7 +40,7 @@ function makeLookup(state, dnsLookup) {
         lookupFn(host, { all: true, family: 4 }, function (err, addrs) {
             if (err || !addrs || !addrs.length) return lookupFn(host, options, cb);
             var pool = pickPool(addrs);
-            if (state) state.lastIp = pool[0].address;
+            if (state) { state.lastIp = pool[0].address; state.poolSize = addrs.length; }
             if (options.all) return cb(null, pool);
             cb(null, pool[0].address, pool[0].family || 4);
         });
@@ -70,10 +70,4 @@ function attachConnectTimeout(req, state, ms) {
 
 function reset() { BAD = {}; }
 
-exports.TTL_MS = TTL_MS;
-exports.isBad = isBad;
-exports.markBad = markBad;
-exports.pickPool = pickPool;
-exports.makeLookup = makeLookup;
-exports.attachConnectTimeout = attachConnectTimeout;
-exports.reset = reset;
+module.exports = { TTL_MS: TTL_MS, isBad: isBad, markBad: markBad, pickPool: pickPool, makeLookup: makeLookup, attachConnectTimeout: attachConnectTimeout, reset: reset };

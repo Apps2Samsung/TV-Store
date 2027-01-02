@@ -28,16 +28,26 @@ var fakeDns = function (host, opts, cb) {
     if (opts && opts.all) return cb(null, addrs);
     cb(null, '185.199.109.133', 4);
 };
-var state = { lastIp: null };
+var state = { lastIp: null, poolSize: 0 };
 var lookup = f.makeLookup(state, fakeDns);
 lookup('release-assets.githubusercontent.com', {}, function (err, ip, fam) {
-    if (err || ip !== '185.199.108.133' || fam !== 4 || state.lastIp !== '185.199.108.133') {
-        fail('single lookup failed: ' + err + ' ' + ip + ' ' + fam + ' ' + state.lastIp);
+    if (err || ip !== '185.199.108.133' || fam !== 4 || state.lastIp !== '185.199.108.133' || state.poolSize !== 3) {
+        fail('single lookup failed: ' + err + ' ' + ip + ' ' + fam + ' ' + state.lastIp + ' ' + state.poolSize);
     }
 });
 lookup('release-assets.githubusercontent.com', { all: true }, function (err, list) {
     if (err || !Array.isArray(list) || list.length !== 2 || list[0].address !== '185.199.108.133') {
         fail('all lookup failed: ' + JSON.stringify(list));
+    }
+});
+var singleState = { lastIp: null, poolSize: 0 };
+var singleLookup = f.makeLookup(singleState, function (host, opts, cb) {
+    if (opts && opts.all) return cb(null, [a4('10.0.0.1')]);
+    cb(null, '10.0.0.1', 4);
+});
+singleLookup('single.example', {}, function (err, ip) {
+    if (err || ip !== '10.0.0.1' || singleState.poolSize !== 1) {
+        fail('single-IP poolSize check failed: ' + err + ' ' + ip + ' ' + singleState.poolSize);
     }
 });
 

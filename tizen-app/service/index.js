@@ -1275,7 +1275,7 @@ function get(u, cb, hops, lim, attempt) {
     hops = hops || 0; lim = lim || {}; attempt = attempt || 0;
     if (lim.deadlineMs && !lim.until) lim = { maxBytes: lim.maxBytes, until: Date.now() + lim.deadlineMs };
     if (hops > 5) return cb(new Error('too many redirects for ' + u));
-    var done = false, gotRes = false, timer = null, req, state = { lastIp: null };
+    var done = false, gotRes = false, timer = null, req, state = { lastIp: null, poolSize: 0 };
     function fin(err, buf) { if (done) return; done = true; if (timer) clearTimeout(timer); cb(err, buf); }
     function tooBig() { var e = new Error('the answer from ' + u + ' is larger than ' + lim.maxBytes + ' bytes'); e.reason = 'size'; return e; }
     var ro = requestOpts(u, state);
@@ -1300,7 +1300,7 @@ function get(u, cb, hops, lim, attempt) {
     });
     if (ro.opts.lookup) ipfailover.attachConnectTimeout(req, state, CONNECT_TIMEOUT_MS);
     req.on('error', function (err) {
-        if (!done && !gotRes && ro.opts.lookup && state.lastIp && attempt < FAILOVER_RETRIES && (!lim.until || Date.now() < lim.until)) {
+        if (!done && !gotRes && ro.opts.lookup && state.lastIp && state.poolSize > 1 && attempt < FAILOVER_RETRIES && (!lim.until || Date.now() < lim.until)) {
             done = true; if (timer) clearTimeout(timer);
             ipfailover.markBad(state.lastIp);
             log('http: ' + state.lastIp + ' failed (' + err.message + '); retrying on another IP');
@@ -1316,7 +1316,7 @@ function get(u, cb, hops, lim, attempt) {
 function getToFile(u, file, cb, hops, attempt) {
     hops = hops || 0; attempt = attempt || 0;
     if (hops > 5) return cb(new Error('too many redirects for ' + u));
-    var done = false, gotRes = false, state = { lastIp: null };
+    var done = false, gotRes = false, state = { lastIp: null, poolSize: 0 };
     function fin(err, r) { if (done) return; done = true; cb(err, r); }
     var ro = requestOpts(u, state);
     var req = ro.mod.get(ro.opts, function (res) {
@@ -1331,7 +1331,7 @@ function getToFile(u, file, cb, hops, attempt) {
     });
     if (ro.opts.lookup) ipfailover.attachConnectTimeout(req, state, CONNECT_TIMEOUT_MS);
     req.on('error', function (err) {
-        if (!done && !gotRes && ro.opts.lookup && state.lastIp && attempt < FAILOVER_RETRIES) {
+        if (!done && !gotRes && ro.opts.lookup && state.lastIp && state.poolSize > 1 && attempt < FAILOVER_RETRIES) {
             done = true;
             ipfailover.markBad(state.lastIp);
             log('http: ' + state.lastIp + ' failed (' + err.message + '); retrying on another IP');
