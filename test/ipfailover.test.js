@@ -31,7 +31,7 @@ var fakeDns = function (host, opts, cb) {
 var state = { lastIp: null, poolSize: 0 };
 var lookup = f.makeLookup(state, fakeDns);
 lookup('release-assets.githubusercontent.com', {}, function (err, ip, fam) {
-    if (err || ip !== '185.199.108.133' || fam !== 4 || state.lastIp !== '185.199.108.133' || state.poolSize !== 3) {
+    if (err || ip !== '185.199.108.133' || fam !== 4 || state.lastIp !== '185.199.108.133' || state.poolSize !== 2) {
         fail('single lookup failed: ' + err + ' ' + ip + ' ' + fam + ' ' + state.lastIp + ' ' + state.poolSize);
     }
 });
@@ -40,6 +40,15 @@ lookup('release-assets.githubusercontent.com', { all: true }, function (err, lis
         fail('all lookup failed: ' + JSON.stringify(list));
     }
 });
+addrs.forEach(function (x) { f.markBad(x.address); });
+var allBadState = { lastIp: null, poolSize: -1 };
+var allBadLookup = f.makeLookup(allBadState, fakeDns);
+allBadLookup('release-assets.githubusercontent.com', {}, function (err, ip) {
+    if (err || ip !== addrs[0].address || allBadState.poolSize !== 0) {
+        fail('all-bad poolSize check failed: ' + err + ' ' + ip + ' ' + allBadState.poolSize);
+    }
+});
+f.reset();
 var singleState = { lastIp: null, poolSize: 0 };
 var singleLookup = f.makeLookup(singleState, function (host, opts, cb) {
     if (opts && opts.all) return cb(null, [a4('10.0.0.1')]);

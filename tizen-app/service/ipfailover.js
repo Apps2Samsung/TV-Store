@@ -39,8 +39,9 @@ function makeLookup(state, dnsLookup) {
         options = options || {};
         lookupFn(host, { all: true, family: 4 }, function (err, addrs) {
             if (err || !addrs || !addrs.length) return lookupFn(host, options, cb);
-            var pool = pickPool(addrs);
-            if (state) { state.lastIp = pool[0].address; state.poolSize = addrs.length; }
+            var good = addrs.filter(function (a) { return !isBad(a.address); });
+            var pool = good.length ? good : addrs;
+            if (state) { state.lastIp = pool[0].address; state.poolSize = good.length; }
             if (options.all) return cb(null, pool);
             cb(null, pool[0].address, pool[0].family || 4);
         });
